@@ -1,0 +1,104 @@
+import AppKit
+import SideClickCore
+import SwiftUI
+
+struct MenuBarView: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.openWindow) private var openWindow
+
+    private var enabledMappings: [ButtonMapping] {
+        appState.config.mappings.filter(\.isEnabled)
+    }
+
+    var body: some View {
+        Text("\(L10n.text(.appName)) — \(appState.statusTitle)")
+            .font(.headline)
+
+        if let last = appState.lastTriggeredSummary {
+            Text("\(L10n.text(.menuLastTriggered)): \(last)")
+                .font(.caption)
+        }
+
+        Divider()
+
+        if !appState.permissionStatus.minimumGranted {
+            Button(L10n.text(.menuConfigurePermissions)) {
+                appState.selectedTab = .permissions
+                openSettingsWindow()
+            }
+        } else {
+            Toggle(L10n.text(.menuSmoothScroll), isOn: Binding(
+                get: { appState.config.scroll.smoothScrollEnabled },
+                set: { value in appState.updateScrollConfig { $0.smoothScrollEnabled = value } }
+            ))
+
+            Toggle(L10n.text(.menuReverseScroll), isOn: Binding(
+                get: { appState.config.scroll.reverseScrollEnabled },
+                set: { value in appState.updateScrollConfig { $0.reverseScrollEnabled = value } }
+            ))
+
+            if !enabledMappings.isEmpty {
+                Divider()
+                Menu(L10n.text(.menuActiveShortcutsHeader)) {
+                    ForEach(enabledMappings) { mapping in
+                        let badge = MouseButtonLabel.shortBadge(for: mapping.trigger.buttonNumber)
+                        let descPart = mapping.note.isEmpty ? mapping.action.displayTitle : "\(mapping.note) (\(mapping.action.displayTitle))"
+                        Button("\(badge) • \(descPart)") {
+                            appState.selectedTab = .mappings
+                            openSettingsWindow()
+                        }
+                    }
+                }
+            }
+
+            Divider()
+
+            Button(appState.config.isPaused ? L10n.text(.menuResume) : L10n.text(.menuPause)) {
+                appState.togglePaused()
+            }
+            .keyboardShortcut("p")
+        }
+
+        Button(L10n.text(.menuOpenMonitor)) {
+            openMonitorWindow()
+        }
+        .keyboardShortcut("m")
+
+        Button(L10n.text(.menuThemeSettings)) {
+            appState.selectedTab = .general
+            openSettingsWindow()
+        }
+
+        Button(L10n.text(.menuContactFeedback)) {
+            appState.selectedTab = .contact
+            openSettingsWindow()
+        }
+
+        Button(L10n.text(.menuEmailMe)) {
+            appState.openDirectEmailToDeveloper()
+        }
+
+        Button(L10n.text(.menuOpenPreferences)) {
+            appState.selectedTab = .mappings
+            openSettingsWindow()
+        }
+        .keyboardShortcut(",")
+
+        Divider()
+
+        Button(L10n.text(.quitApp)) {
+            appState.shutdownAndQuit()
+        }
+        .keyboardShortcut("q")
+    }
+
+    private func openSettingsWindow() {
+        openWindow(id: SideClickWindowID.settings)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func openMonitorWindow() {
+        openWindow(id: SideClickWindowID.monitor)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}

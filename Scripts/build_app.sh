@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP_NAME="SideClick"
+VERSION="${VERSION:-1.0.0}"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+DIST_DIR="${ROOT_DIR}/dist"
+APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
+CONTENTS_DIR="${APP_BUNDLE}/Contents"
+MACOS_DIR="${CONTENTS_DIR}/MacOS"
+RESOURCES_DIR="${CONTENTS_DIR}/Resources"
+
+echo "==> SideClick ${VERSION} (${BUILD_NUMBER}) derleniyor (arm64)..."
+swift build \
+    --disable-sandbox \
+    --package-path "${ROOT_DIR}" \
+    -c release \
+    --arch arm64
+
+BIN_PATH="${ROOT_DIR}/.build/arm64-apple-macosx/release/${APP_NAME}"
+if [[ ! -f "${BIN_PATH}" ]]; then
+    BIN_PATH="${ROOT_DIR}/.build/release/${APP_NAME}"
+fi
+
+if [[ ! -f "${BIN_PATH}" ]]; then
+    echo "HATA: Derlenmis binary bulunamadi: ${BIN_PATH}" >&2
+    exit 1
+fi
+
+echo "==> .app paketi olusturuluyor: ${APP_BUNDLE}"
+rm -rf "${APP_BUNDLE}"
+mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
+
+cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
+chmod +x "${MACOS_DIR}/${APP_NAME}"
+
+# Info.plist kopyala ve surum bilgilerini guncelle
+cp "${ROOT_DIR}/Resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "${CONTENTS_DIR}/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${CONTENTS_DIR}/Info.plist"
+
+# Uygulama ikonu uret (.icns)
+echo "==> Uygulama ikonu (AppIcon.icns) uretiliyor..."
+swift "${ROOT_DIR}/Resources/generate_icon.swift" "${RESOURCES_DIR}/AppIcon.icns"
+
+# Kod imzalama (varsayilan: Ad-Hoc '-'; Developer ID ile --options runtime eklenir)
+echo "==> Kod imzalaniyor (kimlik: ${SIGN_IDENTITY})..."
+if [[ "${SIGN_IDENTITY}" == "-" ]]; then
+    codesign --force --deep --sign - "${APP_BUNDLE}"
+else
+    codesign --force --deep --options runtime --timestamp --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
+fi
+
+echo "==> Imza dogrulaniyor..."
+codesign --verify --deep --strict "${APP_BUNDLE}"
+
+echo "==> Hazir: ${APP_BUNDLE}"

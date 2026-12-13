@@ -1,0 +1,566 @@
+import AppKit
+import Combine
+import Darwin
+import Foundation
+import SideClickCore
+import UniformTypeIdentifiers
+
+public enum SettingsTab: String, CaseIterable, Identifiable {
+    case mappings
+    case scroll
+    case exceptions
+    case monitor
+    case permissions
+    case general
+    case contact
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .mappings: return L10n.text(.tabMappings)
+        case .scroll: return L10n.text(.tabScroll)
+        case .exceptions: return L10n.text(.tabExceptions)
+        case .monitor: return L10n.text(.tabMonitor)
+        case .permissions: return L10n.text(.tabPermissions)
+        case .general: return L10n.text(.tabGeneral)
+        case .contact: return L10n.text(.tabContact)
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .mappings: return "computermouse"
+        case .scroll: return "waveform.path"
+        case .exceptions: return "app.badge.checkmark"
+        case .monitor: return "waveform.path.ecg"
+        case .permissions: return "lock.shield"
+        case .general: return "gearshape"
+        case .contact: return "envelope"
+        }
+    }
+}
+
+/// Uygulamanın merkezi durumu; UI ile EventTapManager / ScrollEngine / ActiveAppObserver / ConfigStore köprüsü.
+@MainActor
+public final class AppState: ObservableObject {
+    @Published public var config: AppConfig
+    @Published public var permissionStatus: PermissionStatus
+    @Published public var tapState: EventTapState = .stopped
+    @Published public var selectedTab: SettingsTab = .mappings
+    @Published public var isCapturingButton: Bool = false
+    @Published public var capturedTrigger: MouseTrigger?
+    @Published public var lastTriggeredSummary: String?
+    @Published public var statusMessage: String?
+    @Published public var showOnboarding: Bool
+    @Published public var languageRenderToken: UUID = UUID()
+
+    // Canlı Monitör ve Ön Plan Uygulaması (Mos Monitor)
+    @Published public var frontmostApp: FrontmostAppInfo
+    @Published public var scrollSamples: [ScrollMonitorSample] = []
+    @Published public var monitorEntries: [MouseMonitorEntry] = []
+    @Published public var isMonitorPaused: Bool = false
+    @Published public var monitorOpenRequestCount: Int = 0
+
+    public let configStore: ConfigStore
+    public let eventTapManager: EventTapManager
+    public let launchAtLogin: LaunchAtLoginManager
+
+    private var permissionPollTask: Task<Void, Never>?
+    private var appActiveTask: Task<Void, Never>?
+    private var activeMonitorViewCount: Int = 0
+
+    private static let onboardingCompletedKey = "SideClick.hasCompletedOnboarding"
+    private let maxScrollSamples = 120
+    private let maxMonitorEntries = 80
+
+    public init(configStore: ConfigStore = ConfigStore()) {
+        self.configStore = configStore
+        let loaded = configStore.load()
+        AppLanguage.setOverride(loaded.theme.languageOverride)
+        self.config = loaded
+        let initialPermissions = PermissionManager.currentStatus()
+        self.permissionStatus = initialPermissions
+        let hasCompletedOnboarding = UserDefaults.standard.bool(forKey: Self.onboardingCompletedKey)
+        self.showOnboarding = !hasCompletedOnboarding || !initialPermissions.minimumGranted
+
+        let manager = EventTapManager(config: loaded)
+        self.eventTapManager = manager
+        self.frontmostApp = manager.activeAppObserver.frontmostApp
+        self.launchAtLogin = LaunchAtLoginManager()
+
+        if !initialPermissions.minimumGranted {
+            self.selectedTab = .permissions
+        }
+
+        configureCallbacks()
+        startEngineIfPermitted()
+        startPermissionPolling()
+        observeAppActivation()
+    }
+
+    deinit {
+        permissionPollTask?.cancel()
+        appActiveTask?.cancel()
+    }
+
+    public func completeOnboarding() {
+        UserDefaults.standard.set(true, forKey: Self.onboardingCompletedKey)
+        showOnboarding = false
+        selectedTab = .mappings
+        startEngineIfPermitted()
+    }
+
+    public func reopenOnboarding() {
+        refreshPermissions()
+        showOnboarding = true
+    }
+
+    /// Tüm event tap ve arka plan görevlerini temizleyip süreci Activity Monitor'de kalmayacak şekilde kapatır.
+    public func shutdownAndQuit() {
+        permissionPollTask?.cancel()
+        appActiveTask?.cancel()
+        eventTapManager.stop()
+
+        for window in NSApp.windows {
+            if let sheet = window.attachedSheet {
+                window.endSheet(sheet)
+            }
+            window.orderOut(nil)
+        }
+
+        Task { @MainActor in
+            await Task.yield()
+            NSApp.terminate(nil)
+        }
+
+        // macOS MenuBarExtra / sheet durumunda terminate yutulursa çekirdek düzeyinde kesin sonlandır.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            Darwin._exit(0)
+        }
+    }
+
+    public var activeMappingsCount: Int {
+        config.mappings.filter(\.isEnabled).count
+    }
+
+    public var currentEffectivePolicy: EffectiveAppPolicy {
+        EffectiveAppPolicy.resolve(bundleIdentifier: frontmostApp.bundleIdentifier, config: config)
+    }
+
+    public var menuBarIconName: String {
+        if !permissionStatus.minimumGranted {
+            return "exclamationmark.triangle"
+        }
+        if config.isPaused || tapState != .running {
+            return "computermouse"
+        }
+        return "computermouse.fill"
+    }
+
+    public var statusTitle: String {
+        if !permissionStatus.minimumGranted {
+            return L10n.text(.permissionRequired)
+        }
+        if config.isPaused {
+            return L10n.text(.paused)
+        }
+        switch tapState {
+        case .running:
+            return L10n.activeShortcutsStatus(activeMappingsCount)
+        case .stopped:
+            return L10n.text(.stopped)
+        case .failedToCreateTap:
+            return L10n.text(.failedToStartCheckPermissions)
+        }
+    }
+
+    // MARK: - Engine & Callbacks
+
+    private func configureCallbacks() {
+        eventTapManager.onStateChanged = { [weak self] newState in
+            Task { @MainActor in
+                self?.tapState = newState
+            }
+        }
+
+        eventTapManager.onButtonCaptured = { [weak self] trigger in
+            Task { @MainActor in
+                guard let self else { return }
+                self.capturedTrigger = trigger
+                self.stopButtonCapture()
+            }
+        }
+
+        eventTapManager.onMappingTriggered = { [weak self] mapping in
+            Task { @MainActor in
+                self?.lastTriggeredSummary = "\(mapping.trigger.displayTitle) → \(mapping.action.displayTitle)"
+            }
+        }
+
+        eventTapManager.onInternalAction = { [weak self] internalAction in
+            Task { @MainActor in
+                self?.handleInternalAction(internalAction)
+            }
+        }
+
+        eventTapManager.activeAppObserver.onFrontmostAppChanged = { [weak self] appInfo in
+            Task { @MainActor in
+                self?.frontmostApp = appInfo
+            }
+        }
+
+        eventTapManager.scrollEngine.onMonitorSample = { [weak self] sample in
+            Task { @MainActor in
+                guard let self, self.activeMonitorViewCount > 0, !self.isMonitorPaused else { return }
+                self.scrollSamples.append(sample)
+                if self.scrollSamples.count > self.maxScrollSamples {
+                    self.scrollSamples.removeFirst(self.scrollSamples.count - self.maxScrollSamples)
+                }
+            }
+        }
+
+        eventTapManager.onMonitorEntry = { [weak self] entry in
+            Task { @MainActor in
+                guard let self, self.activeMonitorViewCount > 0, !self.isMonitorPaused else { return }
+                self.monitorEntries.insert(entry, at: 0)
+                if self.monitorEntries.count > self.maxMonitorEntries {
+                    self.monitorEntries.removeLast(self.monitorEntries.count - self.maxMonitorEntries)
+                }
+            }
+        }
+    }
+
+    private func handleInternalAction(_ action: SystemAction) {
+        switch action {
+        case .toggleSmoothScroll:
+            toggleSmoothScroll()
+        case .toggleReverseScroll:
+            toggleReverseScroll()
+        case .openMonitor:
+            monitorOpenRequestCount += 1
+        default:
+            break
+        }
+    }
+
+    public func registerMonitorObserver() {
+        activeMonitorViewCount += 1
+        eventTapManager.setMonitorLoggingEnabled(activeMonitorViewCount > 0 && !isMonitorPaused)
+    }
+
+    public func unregisterMonitorObserver() {
+        activeMonitorViewCount = max(0, activeMonitorViewCount - 1)
+        eventTapManager.setMonitorLoggingEnabled(activeMonitorViewCount > 0 && !isMonitorPaused)
+    }
+
+    public func toggleMonitorPaused() {
+        isMonitorPaused.toggle()
+        eventTapManager.setMonitorLoggingEnabled(activeMonitorViewCount > 0 && !isMonitorPaused)
+    }
+
+    public func clearMonitor() {
+        scrollSamples.removeAll()
+        monitorEntries.removeAll()
+    }
+
+    public func refreshPermissions() {
+        let updated = PermissionManager.currentStatus()
+        let wasGranted = permissionStatus.minimumGranted
+        permissionStatus = updated
+
+        if updated.minimumGranted {
+            if tapState != .running {
+                startEngineIfPermitted()
+            }
+            if !wasGranted && selectedTab == .permissions {
+                selectedTab = .mappings
+            }
+        } else if tapState == .running {
+            eventTapManager.stop()
+        }
+    }
+
+    public func startEngineIfPermitted() {
+        permissionStatus = PermissionManager.currentStatus()
+        guard permissionStatus.minimumGranted else {
+            eventTapManager.stop()
+            return
+        }
+        eventTapManager.updateConfig(config)
+        _ = eventTapManager.start()
+    }
+
+    private func startPermissionPolling() {
+        permissionPollTask?.cancel()
+        permissionPollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let intervalSeconds: Double = (self?.showOnboarding == true) ? 0.8 : 2.0
+                try? await Task.sleep(for: .seconds(intervalSeconds))
+                guard !Task.isCancelled, let self else { break }
+                if self.showOnboarding || !self.permissionStatus.minimumGranted || self.tapState != .running {
+                    self.refreshPermissions()
+                }
+            }
+        }
+    }
+
+    private func observeAppActivation() {
+        appActiveTask?.cancel()
+        appActiveTask = Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                guard !Task.isCancelled, let self else { break }
+                self.refreshPermissions()
+            }
+        }
+    }
+
+    // MARK: - Button Capture
+
+    public func startButtonCapture() {
+        capturedTrigger = nil
+        isCapturingButton = true
+        eventTapManager.setButtonCaptureMode(true)
+    }
+
+    public func stopButtonCapture() {
+        isCapturingButton = false
+        eventTapManager.setButtonCaptureMode(false)
+    }
+
+    // MARK: - Mapping Mutations
+
+    public func togglePaused() {
+        config.isPaused.toggle()
+        persistAndSync()
+    }
+
+    public func upsertMapping(_ mapping: ButtonMapping) {
+        if let idx = config.mappings.firstIndex(where: { $0.id == mapping.id }) {
+            config.mappings[idx] = mapping
+        } else {
+            config.mappings.append(mapping)
+        }
+        persistAndSync()
+    }
+
+    public func toggleMapping(id: UUID) {
+        guard let idx = config.mappings.firstIndex(where: { $0.id == id }) else { return }
+        config.mappings[idx].isEnabled.toggle()
+        persistAndSync()
+    }
+
+    public func deleteMapping(id: UUID) {
+        config.mappings.removeAll { $0.id == id }
+        persistAndSync()
+    }
+
+    public func applyPreset(_ preset: MappingPreset) {
+        config.mappings = preset.mappings
+        config.isPaused = false
+        persistAndSync()
+        startEngineIfPermitted()
+        statusMessage = L10n.presetApplied(preset.title)
+    }
+
+    public func applyScrollPreset(_ preset: ScrollPreset) {
+        updateScrollConfig { scroll in
+            preset.apply(to: &scroll)
+        }
+        statusMessage = L10n.presetApplied(preset.title)
+    }
+
+    public func updateTheme(_ mutate: (inout ThemeConfig) -> Void) {
+        mutate(&config.theme)
+        AppLanguage.setOverride(config.theme.languageOverride)
+        persistAndSync()
+    }
+
+    public func setLanguageOverride(_ language: AppLanguage?) {
+        config.theme.languageOverride = language
+        AppLanguage.setOverride(language)
+        languageRenderToken = UUID()
+        persistAndSync()
+    }
+
+    /// macOS'a tanımlı varsayılan Mail uygulamasını To: koray.mers@outlook.com ile açar.
+    public func openDirectEmailToDeveloper() {
+        guard let url = DeveloperContact.directEmailURL(subject: "SideClick Feedback") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    public func hasConflictingTrigger(_ trigger: MouseTrigger, excluding id: UUID?) -> Bool {
+        config.mappings.contains { mapping in
+            mapping.id != id
+                && mapping.isEnabled
+                && mapping.trigger == trigger
+        }
+    }
+
+    // MARK: - Scroll Mutations (Mos)
+
+    public func toggleSmoothScroll() {
+        config.scroll.smoothScrollEnabled.toggle()
+        persistAndSync()
+    }
+
+    public func toggleReverseScroll() {
+        config.scroll.reverseScrollEnabled.toggle()
+        persistAndSync()
+    }
+
+    public func updateScrollConfig(_ mutate: (inout ScrollConfig) -> Void) {
+        mutate(&config.scroll)
+        persistAndSync()
+    }
+
+    public func resetScrollDefaults() {
+        config.scroll = ScrollConfig()
+        persistAndSync()
+        statusMessage = L10n.text(.statusScrollDefaultsRestored)
+    }
+
+    // MARK: - Exception Mutations (Mos Blacklist/Whitelist)
+
+    public func setExceptionMode(_ mode: ExceptionListMode) {
+        config.exceptions.mode = mode
+        persistAndSync()
+    }
+
+    public func upsertException(_ exception: AppException) {
+        if let idx = config.exceptions.apps.firstIndex(where: {
+            $0.id == exception.id || $0.bundleIdentifier == exception.bundleIdentifier
+        }) {
+            config.exceptions.apps[idx] = exception
+        } else {
+            config.exceptions.apps.append(exception)
+        }
+        persistAndSync()
+    }
+
+    public func deleteException(id: UUID) {
+        config.exceptions.apps.removeAll { $0.id == id }
+        persistAndSync()
+    }
+
+    public func addFrontmostAppAsException() {
+        guard let bundleId = frontmostApp.bundleIdentifier,
+              bundleId != Bundle.main.bundleIdentifier else {
+            return
+        }
+        let defaultSmooth = (config.exceptions.mode == .whitelist)
+        let exception = AppException(
+            bundleIdentifier: bundleId,
+            appName: frontmostApp.appName,
+            appPath: frontmostApp.bundlePath,
+            smoothScrollEnabled: defaultSmooth,
+            reverseScrollEnabled: true,
+            buttonRemappingEnabled: true
+        )
+        upsertException(exception)
+        statusMessage = L10n.exceptionAdded(frontmostApp.appName)
+    }
+
+    public func pickApplicationExceptionWithPanel() {
+        let panel = NSOpenPanel()
+        panel.title = L10n.text(.statusPickAppTitle)
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let bundle = Bundle(url: url), let bundleId = bundle.bundleIdentifier else {
+            statusMessage = L10n.text(.statusAppBundleError)
+            return
+        }
+
+        let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            ?? url.deletingPathExtension().lastPathComponent
+
+        let defaultSmooth = (config.exceptions.mode == .whitelist)
+        let exception = AppException(
+            bundleIdentifier: bundleId,
+            appName: name,
+            appPath: url.path,
+            smoothScrollEnabled: defaultSmooth,
+            reverseScrollEnabled: true,
+            buttonRemappingEnabled: true
+        )
+        upsertException(exception)
+        statusMessage = L10n.exceptionAdded(name)
+    }
+
+    public func runningUserApplications() -> [FrontmostAppInfo] {
+        let ownBundleId = Bundle.main.bundleIdentifier
+        let apps = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil && $0.bundleIdentifier != ownBundleId }
+            .map { app in
+                FrontmostAppInfo(
+                    bundleIdentifier: app.bundleIdentifier,
+                    appName: app.localizedName ?? app.bundleIdentifier ?? L10n.text(.statusUnknownApp),
+                    bundlePath: app.bundleURL?.path
+                )
+            }
+
+        var seen = Set<String>()
+        return apps.filter { info in
+            guard let id = info.bundleIdentifier else { return false }
+            return seen.insert(id).inserted
+        }
+        .sorted { $0.appName.localizedCaseInsensitiveCompare($1.appName) == .orderedAscending }
+    }
+
+    // MARK: - Persistence & Import/Export
+
+    public func resetToDefaults() {
+        config = AppConfig()
+        persistAndSync()
+        statusMessage = L10n.text(.statusDefaultsRestored)
+    }
+
+    private func persistAndSync() {
+        eventTapManager.updateConfig(config)
+        do {
+            try configStore.save(config)
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    public func exportConfigWithPanel() {
+        let panel = NSSavePanel()
+        panel.title = L10n.text(.statusExportTitle)
+        panel.nameFieldStringValue = "sideclick-config.json"
+        panel.allowedContentTypes = [.json]
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try configStore.exportData(for: config)
+            try data.write(to: url, options: [.atomic])
+            statusMessage = L10n.exportedFile(url.lastPathComponent)
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    public func importConfigWithPanel() {
+        let panel = NSOpenPanel()
+        panel.title = L10n.text(.statusImportTitle)
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            let imported = try configStore.importConfig(from: data)
+            config = imported
+            persistAndSync()
+            statusMessage = L10n.importedSummary(mappings: imported.mappings.count, exceptions: imported.exceptions.apps.count)
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+}

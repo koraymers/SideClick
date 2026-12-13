@@ -1,0 +1,47 @@
+name: Build & Release SideClick DMG
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Install create-dmg
+        run: brew install create-dmg
+
+      - name: Build .app bundle
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          chmod +x Scripts/*.sh
+          ./Scripts/build_app.sh
+
+      - name: Create DMG & SHA-256
+        env:
+          VERSION: ${{ inputs.version }}
+        run: ./Scripts/create_dmg.sh
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          files: |
+            dist/SideClick-${{ inputs.version }}.dmg
+            dist/SideClick-${{ inputs.version }}.dmg.sha256
+          generate_release_notes: true

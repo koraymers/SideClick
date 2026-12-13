@@ -1,0 +1,299 @@
+import Carbon.HIToolbox
+import Foundation
+
+/// Bir fare butonuna (opsiyonel klavye modifier'ları ile) basılmasını temsil eder.
+public struct MouseTrigger: Codable, Hashable, Sendable {
+    public var buttonNumber: Int
+    public var modifiers: ModifierFlags
+
+    public init(buttonNumber: Int, modifiers: ModifierFlags = []) {
+        self.buttonNumber = buttonNumber
+        self.modifiers = modifiers
+    }
+
+    public var displayTitle: String {
+        localizedTitle(language: AppLanguage.current)
+    }
+
+    public func localizedTitle(language: AppLanguage) -> String {
+        let base = MouseButtonLabel.title(for: buttonNumber, language: language)
+        if modifiers.isEmpty {
+            return base
+        }
+        return "\(modifiers.displaySymbols) + \(base)"
+    }
+}
+
+/// Bir klavye kısayol kombinasyonunu temsil eder.
+public struct KeyCombo: Codable, Hashable, Sendable {
+    public var keyCode: UInt16
+    public var modifiers: ModifierFlags
+
+    public init(keyCode: UInt16, modifiers: ModifierFlags = []) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+    }
+
+    public var displayTitle: String {
+        "\(modifiers.displaySymbols)\(KeyCodeLookup.displayName(for: keyCode))"
+    }
+}
+
+/// Fare tuşu tetiklendiğinde çalıştırılacak aksiyon türü.
+public enum ShortcutAction: Codable, Hashable, Sendable {
+    case keyCombo(KeyCombo)
+    case systemAction(SystemAction)
+    case disabled
+
+    public var displayTitle: String {
+        localizedTitle(language: AppLanguage.current)
+    }
+
+    public func localizedTitle(language: AppLanguage) -> String {
+        switch self {
+        case .keyCombo(let combo):
+            return combo.displayTitle
+        case .systemAction(let action):
+            return action.localizedTitle(language: language)
+        case .disabled:
+            return L10n.text(.actionDisableClick, language: language)
+        }
+    }
+
+    public var sfSymbolName: String {
+        switch self {
+        case .keyCombo:
+            return "keyboard"
+        case .systemAction(let action):
+            return action.sfSymbolName
+        case .disabled:
+            return "hand.raised.slash"
+        }
+    }
+}
+
+/// Tek bir fare tuşu -> kısayol/aksiyon eşleştirmesi.
+public struct ButtonMapping: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var trigger: MouseTrigger
+    public var action: ShortcutAction
+    public var isEnabled: Bool
+    public var note: String
+
+    public init(
+        id: UUID = UUID(),
+        trigger: MouseTrigger,
+        action: ShortcutAction,
+        isEnabled: Bool = true,
+        note: String = ""
+    ) {
+        self.id = id
+        self.trigger = trigger
+        self.action = action
+        self.isEnabled = isEnabled
+        self.note = note
+    }
+}
+
+/// Tek tıkla uygulanabilen ön tanımlı fare kısayol şablonları.
+public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
+    case standardFiveButton
+    case productivityDeveloper
+    case mediaAndClipboard
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        localizedTitle(language: AppLanguage.current)
+    }
+
+    public func localizedTitle(language: AppLanguage) -> String {
+        switch self {
+        case .standardFiveButton: return L10n.text(.presetStandardTitle, language: language)
+        case .productivityDeveloper: return L10n.text(.presetProductivityTitle, language: language)
+        case .mediaAndClipboard: return L10n.text(.presetMediaTitle, language: language)
+        }
+    }
+
+    public var subtitle: String {
+        localizedSubtitle(language: AppLanguage.current)
+    }
+
+    public func localizedSubtitle(language: AppLanguage) -> String {
+        switch self {
+        case .standardFiveButton: return L10n.text(.presetStandardSubtitle, language: language)
+        case .productivityDeveloper: return L10n.text(.presetProductivitySubtitle, language: language)
+        case .mediaAndClipboard: return L10n.text(.presetMediaSubtitle, language: language)
+        }
+    }
+
+    public var mappings: [ButtonMapping] {
+        localizedMappings(language: AppLanguage.current)
+    }
+
+    public func localizedMappings(language: AppLanguage) -> [ButtonMapping] {
+        func n(_ tr: String, _ en: String, _ es: String, _ zh: String, _ de: String, _ fr: String) -> String {
+            switch language {
+            case .turkish: return tr
+            case .english: return en
+            case .spanish: return es
+            case .simplifiedChinese: return zh
+            case .german: return de
+            case .french: return fr
+            }
+        }
+
+        switch self {
+        case .standardFiveButton:
+            return AppConfig.defaultMappings(language: language)
+
+        case .productivityDeveloper:
+            return [
+                ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: 2),
+                    action: .systemAction(.missionControl),
+                    note: n("Orta tık ile Mission Control", "Middle click for Mission Control", "Clic central para Mission Control", "中键打开调度中心", "Mittelklick für Mission Control", "Clic central pour Mission Control")
+                ),
+                ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: 3),
+                    action: .systemAction(.navigateBack),
+                    note: n("Tarayıcı / IDE'de geri git", "Navigate back in Browser / IDE", "Atrás en navegador / IDE", "在浏览器或 IDE 中后退", "Im Browser / IDE zurück", "Précédent dans le navigateur / IDE")
+                ),
+                ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: 4),
+                    action: .systemAction(.navigateForward),
+                    note: n("Tarayıcı / IDE'de ileri git", "Navigate forward in Browser / IDE", "Adelante en navegador / IDE", "在浏览器或 IDE 中前进", "Im Browser / IDE vorwärts", "Suivant dans le navigateur / IDE")
+                ),
+                ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: 3, modifiers: [.command]),
+                    action: .systemAction(.spaceLeft),
+                    note: n("⌘ + Yan 1 ile sol masaüstüne geç", "⌘ + Side 1 to move left a Space", "⌘ + Lateral 1 al espacio izquierdo", "⌘ + 侧键 1 切换到左桌面", "⌘ + Seite 1 zum linken Space", "⌘ + Latéral 1 vers l'espace gauche")
+                ),
+                ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: 4, modifiers: [.command]),
+                    action: .systemAction(.spaceRight),
+                    note: n("⌘ + Yan 2 ile sağ masaüstüne geç", "⌘ + Side 2 to move right a Space", "⌘ + Lateral 2 al espacio derecho", "⌘ + 侧键 2 切换到右桌面", "⌘ + Seite 2 zum rechten Space", "⌘ + Latéral 2 vers l'espace droit")
+                ),
+                ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: 2, modifiers: [.shift]),
+                    action: .systemAction(.showDesktop),
+                    note: n("⇧ + Orta tık ile masaüstünü göster", "⇧ + Middle click to show Desktop", "⇧ + Clic central para escritorio", "⇧ + 中键显示桌面", "⇧ + Mittelklick für Schreibtisch", "⇧ + Clic central pour le bureau")
+                )
+            ]
+
+        case .mediaAndClipboard:
+            return [
+                ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: 3),
+                    action: .systemAction(.copy),
+                    note: n("Yan 1 ile hızlı kopyala", "Side 1 for quick copy", "Lateral 1 para copiar", "侧键 1 快速复制", "Seite 1 zum Kopieren", "Latéral 1 pour copier")
+                ),
+                ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: 4),
+                    action: .systemAction(.paste),
+                    note: n("Yan 2 ile hızlı yapıştır", "Side 2 for quick paste", "Lateral 2 para pegar", "侧键 2 快速粘贴", "Seite 2 zum Einfügen", "Latéral 2 pour coller")
+                ),
+                ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: 2, modifiers: [.shift]),
+                    action: .systemAction(.mediaPlayPause),
+                    note: n("⇧ + Orta tık ile oynat / duraklat", "⇧ + Middle click to Play / Pause", "⇧ + Clic central reproducir/pausar", "⇧ + 中键播放/暂停", "⇧ + Mittelklick für Wiedergabe/Pause", "⇧ + Clic central pour Lecture/Pause")
+                ),
+                ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: 3, modifiers: [.shift]),
+                    action: .systemAction(.mediaPrevious),
+                    note: n("⇧ + Yan 1 ile önceki parça", "⇧ + Side 1 for previous track", "⇧ + Lateral 1 pista anterior", "⇧ + 侧键 1 上一曲", "⇧ + Seite 1 vorheriger Titel", "⇧ + Latéral 1 piste précédente")
+                ),
+                ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: 4, modifiers: [.shift]),
+                    action: .systemAction(.mediaNext),
+                    note: n("⇧ + Yan 2 ile sonraki parça", "⇧ + Side 2 for next track", "⇧ + Lateral 2 pista siguiente", "⇧ + 侧键 2 下一曲", "⇧ + Seite 2 nächster Titel", "⇧ + Latéral 2 piste suivante")
+                )
+            ]
+        }
+    }
+}
+
+/// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
+public struct AppConfig: Codable, Equatable, Sendable {
+    public static let currentSchemaVersion = 3
+
+    public var schemaVersion: Int
+    public var isPaused: Bool
+    public var mappings: [ButtonMapping]
+    public var scroll: ScrollConfig
+    public var exceptions: ExceptionConfig
+    public var theme: ThemeConfig
+
+    public init(
+        schemaVersion: Int = AppConfig.currentSchemaVersion,
+        isPaused: Bool = false,
+        mappings: [ButtonMapping] = AppConfig.defaultMappings,
+        scroll: ScrollConfig = ScrollConfig(),
+        exceptions: ExceptionConfig = ExceptionConfig(),
+        theme: ThemeConfig = ThemeConfig()
+    ) {
+        self.schemaVersion = schemaVersion
+        self.isPaused = isPaused
+        self.mappings = mappings
+        self.scroll = scroll
+        self.exceptions = exceptions
+        self.theme = theme
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case isPaused
+        case mappings
+        case scroll
+        case exceptions
+        case theme
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        self.isPaused = try container.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
+        self.mappings = try container.decodeIfPresent([ButtonMapping].self, forKey: .mappings) ?? AppConfig.defaultMappings
+        self.scroll = try container.decodeIfPresent(ScrollConfig.self, forKey: .scroll) ?? ScrollConfig()
+        self.exceptions = try container.decodeIfPresent(ExceptionConfig.self, forKey: .exceptions) ?? ExceptionConfig()
+        self.theme = try container.decodeIfPresent(ThemeConfig.self, forKey: .theme) ?? ThemeConfig()
+    }
+
+    public static var defaultMappings: [ButtonMapping] {
+        defaultMappings(language: AppLanguage.current)
+    }
+
+    public static func defaultMappings(language: AppLanguage) -> [ButtonMapping] {
+        func n(_ tr: String, _ en: String, _ es: String, _ zh: String, _ de: String, _ fr: String) -> String {
+            switch language {
+            case .turkish: return tr
+            case .english: return en
+            case .spanish: return es
+            case .simplifiedChinese: return zh
+            case .german: return de
+            case .french: return fr
+            }
+        }
+
+        return [
+            ButtonMapping(
+                trigger: MouseTrigger(buttonNumber: 3),
+                action: .systemAction(.navigateBack),
+                isEnabled: true,
+                note: n("Tarayıcı ve Finder'da geri git", "Go back in Browser and Finder", "Atrás en navegador y Finder", "在浏览器和访达中后退", "Im Browser und Finder zurück", "Précédent dans le navigateur et le Finder")
+            ),
+            ButtonMapping(
+                trigger: MouseTrigger(buttonNumber: 4),
+                action: .systemAction(.navigateForward),
+                isEnabled: true,
+                note: n("Tarayıcı ve Finder'da ileri git", "Go forward in Browser and Finder", "Adelante en navegador y Finder", "在浏览器和访达中前进", "Im Browser und Finder vorwärts", "Suivant dans le navigateur et le Finder")
+            ),
+            ButtonMapping(
+                trigger: MouseTrigger(buttonNumber: 2, modifiers: [.command]),
+                action: .systemAction(.missionControl),
+                isEnabled: true,
+                note: n("⌘ + Orta Tık ile Mission Control", "⌘ + Middle Click for Mission Control", "⌘ + Clic central para Mission Control", "⌘ + 中键打开调度中心", "⌘ + Mittelklick für Mission Control", "⌘ + Clic central pour Mission Control")
+            )
+        ]
+    }
+}

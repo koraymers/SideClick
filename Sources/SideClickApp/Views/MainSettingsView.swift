@@ -1,0 +1,341 @@
+import AppKit
+import SideClickCore
+import SwiftUI
+
+/// Native macOS Sistem Ayarları (System Settings) görünümünde iki bölmeli ana pencere:
+/// Sol kenar çubuğu (ana kategoriler + en altta İletişim, Ayarlar ikonu ve Buy Me a Coffee) | Sağ detay alanı.
+struct MainSettingsView: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var colorScheme
+
+    private let primaryTabs: [SettingsTab] = [
+        .mappings,
+        .scroll,
+        .exceptions,
+        .monitor,
+        .permissions
+    ]
+
+    private var theme: ThemeConfig {
+        appState.config.theme
+    }
+
+    private var accentColor: Color {
+        theme.accentColor.swiftUIColor
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebarPane
+                .frame(width: 244)
+
+            Divider()
+
+            detailPane
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear {
+            appState.refreshPermissions()
+        }
+        .onChange(of: appState.monitorOpenRequestCount) { _ in
+            openWindow(id: SideClickWindowID.monitor)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    // MARK: - Sol Bölüm (Native macOS Kenar Çubuğu)
+
+    private var sidebarPane: some View {
+        VStack(spacing: 0) {
+            // Üst marka & canlı durum başlığı
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(accentColor.opacity(0.22))
+                        .frame(width: 32, height: 32)
+                    Image(systemName: "computermouse.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(accentColor)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.text(.appName))
+                        .font(.headline)
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(statusColor)
+                            .frame(width: 7, height: 7)
+                        Text(appState.statusTitle)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 12)
+
+            Divider()
+                .padding(.horizontal, 12)
+
+            // Ana menü öğeleri (macOS Sistem Ayarları tarzı renkli yuvarlak kare ikonlarla)
+            ScrollView {
+                VStack(spacing: 3) {
+                    ForEach(primaryTabs) { tab in
+                        sidebarRow(for: tab)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 10)
+            }
+
+            Spacer(minLength: 0)
+
+            Divider()
+                .padding(.horizontal, 12)
+
+            // Sol alt sabit alan: İletişim + hemen altında [Ayarlar ikonu] [Buy Me a Coffee]
+            VStack(spacing: 8) {
+                sidebarRow(for: .contact)
+
+                HStack(spacing: 8) {
+                    settingsIconButton
+                    buyMeACoffeeButton
+                }
+                .padding(.horizontal, 2)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
+        }
+        .background(sidebarBackground)
+    }
+
+    private var sidebarBackground: some View {
+        Group {
+            if theme.surfaceStyle.usesFrostedBlur {
+                (colorScheme == .dark ? Color.black.opacity(0.22) : Color.white.opacity(0.26))
+            } else {
+                Color(nsColor: .underPageBackgroundColor).opacity(0.6)
+            }
+        }
+    }
+
+    private func sidebarRow(for tab: SettingsTab) -> some View {
+        let isSelected = (appState.selectedTab == tab)
+
+        return Button {
+            appState.selectedTab = tab
+        } label: {
+            HStack(spacing: 10) {
+                macOSSettingsIconBadge(for: tab)
+
+                Text(tab.title)
+                    .font(.callout.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+
+                if tab == .permissions && !appState.permissionStatus.minimumGranted {
+                    Circle()
+                        .fill(Color.orange)
+                        .frame(width: 8, height: 8)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(isSelected ? accentColor.opacity(colorScheme == .dark ? 0.28 : 0.20) : Color.clear)
+            )
+            .overlay {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(accentColor.opacity(0.45), lineWidth: 1)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var settingsIconButton: some View {
+        let isSelected = (appState.selectedTab == .general)
+
+        return Button {
+            appState.selectedTab = .general
+        } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isSelected ? Color.white : .primary)
+                .frame(width: 38, height: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(isSelected ? accentColor : Color.secondary.opacity(0.18))
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9)
+                        .stroke(isSelected ? accentColor.opacity(0.8) : Color.secondary.opacity(0.22), lineWidth: 1)
+                }
+        }
+        .buttonStyle(.plain)
+        .help(L10n.text(.tabGeneral))
+        .accessibilityLabel(L10n.text(.tabGeneral))
+    }
+
+    private var buyMeACoffeeButton: some View {
+        Button {
+            if let url = DeveloperContact.buyMeACoffeeURL {
+                NSWorkspace.shared.open(url)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "cup.and.saucer.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(L10n.text(.buyMeACoffeeButton))
+                    .font(.caption.weight(.bold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color(red: 0.10, green: 0.08, blue: 0.02))
+            .frame(maxWidth: .infinity)
+            .frame(height: 34)
+            .background(
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.87, blue: 0.12),
+                                Color(red: 0.98, green: 0.76, blue: 0.06)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 9)
+                    .stroke(Color.white.opacity(0.35), lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .help(L10n.text(.buyMeACoffeeTooltip))
+        .accessibilityLabel(L10n.text(.buyMeACoffeeTooltip))
+    }
+
+    private func macOSSettingsIconBadge(for tab: SettingsTab) -> some View {
+        let badgeColor = iconBadgeColor(for: tab)
+        let symbolName = (tab == .permissions) ? "hand.raised.fill" : tab.iconName
+
+        return ZStack {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(
+                    LinearGradient(
+                        colors: [badgeColor.opacity(0.95), badgeColor.opacity(0.75)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: 24, height: 24)
+
+            Image(systemName: symbolName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+    }
+
+    private func iconBadgeColor(for tab: SettingsTab) -> Color {
+        switch tab {
+        case .mappings: return accentColor
+        case .scroll: return Color(red: 0.06, green: 0.65, blue: 0.88)
+        case .exceptions: return Color(red: 0.55, green: 0.36, blue: 0.96)
+        case .monitor: return Color(red: 0.08, green: 0.72, blue: 0.48)
+        case .permissions: return appState.permissionStatus.minimumGranted
+            ? Color(red: 0.16, green: 0.52, blue: 0.98)
+            : Color.orange
+        case .general: return Color(red: 0.48, green: 0.52, blue: 0.58)
+        case .contact: return Color(red: 0.12, green: 0.58, blue: 0.96)
+        }
+    }
+
+    // MARK: - Sağ Bölüm (Detay İçerik Alanı)
+
+    private var detailPane: some View {
+        VStack(spacing: 0) {
+            detailHeaderBar
+
+            Divider()
+
+            Group {
+                switch appState.selectedTab {
+                case .mappings:
+                    MappingsListView()
+                case .scroll:
+                    ScrollSettingsView()
+                case .exceptions:
+                    ExceptionsView()
+                case .monitor:
+                    MonitorView(isStandaloneWindow: false)
+                case .permissions:
+                    PermissionsView()
+                case .general:
+                    GeneralSettingsView()
+                case .contact:
+                    ContactView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var detailHeaderBar: some View {
+        HStack(spacing: 12) {
+            macOSSettingsIconBadge(for: appState.selectedTab)
+
+            Text(appState.selectedTab.title)
+                .font(.title3.weight(.bold))
+
+            Spacer()
+
+            Button {
+                openWindow(id: SideClickWindowID.monitor)
+                NSApp.activate(ignoringOtherApps: true)
+            } label: {
+                Label(L10n.text(.monitorDetachedButton), systemImage: "macwindow.badge.plus")
+            }
+            .controlSize(.small)
+            .help(L10n.text(.monitorDetachedHelp))
+
+            Toggle(isOn: Binding(
+                get: { !appState.config.isPaused },
+                set: { enabled in
+                    if appState.config.isPaused == enabled {
+                        appState.togglePaused()
+                    }
+                }
+            )) {
+                Text(appState.config.isPaused ? L10n.text(.paused) : L10n.text(.active))
+                    .font(.subheadline)
+            }
+            .toggleStyle(.switch)
+            .disabled(!appState.permissionStatus.minimumGranted)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial)
+    }
+
+    private var statusColor: Color {
+        if !appState.permissionStatus.minimumGranted {
+            return .orange
+        }
+        if appState.config.isPaused {
+            return .gray
+        }
+        return appState.tapState == .running ? .green : .red
+    }
+}
