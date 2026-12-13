@@ -39,6 +39,7 @@ struct MainSettingsView: View {
             appState.refreshPermissions()
         }
         .onChange(of: appState.monitorOpenRequestCount) { _ in
+            DockVisibilityController.showInDock()
             openWindow(id: SideClickWindowID.monitor)
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -98,17 +99,13 @@ struct MainSettingsView: View {
             Divider()
                 .padding(.horizontal, 12)
 
-            // Sol alt sabit alan: İletişim + hemen altında [Ayarlar ikonu] [Buy Me a Coffee]
-            VStack(spacing: 8) {
-                sidebarRow(for: .contact)
-
-                HStack(spacing: 8) {
-                    settingsIconButton
-                    buyMeACoffeeButton
-                }
-                .padding(.horizontal, 2)
+            // Sol alt sabit alan: [Ayarlar ikonu] [Buy Me a Coffee ikonu]
+            HStack(spacing: 8) {
+                settingsIconButton
+                buyMeACoffeeButton
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.vertical, 10)
         }
         .background(sidebarBackground)
@@ -194,33 +191,27 @@ struct MainSettingsView: View {
                 NSWorkspace.shared.open(url)
             }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "cup.and.saucer.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                Text(L10n.text(.buyMeACoffeeButton))
-                    .font(.caption.weight(.bold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(Color(red: 0.10, green: 0.08, blue: 0.02))
-            .frame(maxWidth: .infinity)
-            .frame(height: 34)
-            .background(
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 1.0, green: 0.87, blue: 0.12),
-                                Color(red: 0.98, green: 0.76, blue: 0.06)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
+            Image(systemName: "cup.and.saucer.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color(red: 0.10, green: 0.08, blue: 0.02))
+                .frame(width: 38, height: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 1.0, green: 0.87, blue: 0.12),
+                                    Color(red: 0.98, green: 0.76, blue: 0.06)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
                         )
-                    )
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 9)
-                    .stroke(Color.white.opacity(0.35), lineWidth: 1)
-            }
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9)
+                        .stroke(Color.white.opacity(0.35), lineWidth: 1)
+                }
         }
         .buttonStyle(.plain)
         .help(L10n.text(.buyMeACoffeeTooltip))
@@ -258,7 +249,6 @@ struct MainSettingsView: View {
             ? Color(red: 0.16, green: 0.52, blue: 0.98)
             : Color.orange
         case .general: return Color(red: 0.48, green: 0.52, blue: 0.58)
-        case .contact: return Color(red: 0.12, green: 0.58, blue: 0.96)
         }
     }
 
@@ -284,8 +274,6 @@ struct MainSettingsView: View {
                     PermissionsView()
                 case .general:
                     GeneralSettingsView()
-                case .contact:
-                    ContactView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

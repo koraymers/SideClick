@@ -3,13 +3,13 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.0.1}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 DMG_NAME="${APP_NAME}-${VERSION}.dmg"
 DMG_PATH="${DIST_DIR}/${DMG_NAME}"
 SHA_PATH="${DMG_PATH}.sha256"
-BG_IMAGE="${DIST_DIR}/dmg-background.png"
+BG_IMAGE="${ROOT_DIR}/Resources/dmg-background.png"
 VOL_NAME="${APP_NAME} Installer"
 
 if [[ ! -d "${APP_BUNDLE}" ]]; then
@@ -17,10 +17,12 @@ if [[ ! -d "${APP_BUNDLE}" ]]; then
     exit 1
 fi
 
-rm -f "${DMG_PATH}" "${SHA_PATH}" "${BG_IMAGE}"
+if [[ ! -f "${BG_IMAGE}" ]]; then
+    echo "HATA: DMG arka plan gorseli bulunamadi: ${BG_IMAGE}" >&2
+    exit 1
+fi
 
-echo "==> DMG surukle-birak arka plan gorseli uretiliyor..."
-swift "${ROOT_DIR}/Resources/generate_dmg_bg.swift" "${BG_IMAGE}"
+rm -f "${DMG_PATH}" "${SHA_PATH}"
 
 if command -v create-dmg >/dev/null 2>&1; then
     echo "==> create-dmg ile surukle-birak DMG kurulum paketi olusturuluyor..."
@@ -29,12 +31,12 @@ if command -v create-dmg >/dev/null 2>&1; then
         --volicon "${APP_BUNDLE}/Contents/Resources/AppIcon.icns" \
         --background "${BG_IMAGE}" \
         --window-pos 220 140 \
-        --window-size 660 420 \
-        --icon-size 112 \
-        --text-size 13 \
-        --icon "${APP_NAME}.app" 175 220 \
+        --window-size 580 360 \
+        --icon-size 88 \
+        --text-size 12 \
+        --icon "${APP_NAME}.app" 105 158 \
         --hide-extension "${APP_NAME}.app" \
-        --app-drop-link 485 220 \
+        --app-drop-link 412 158 \
         --no-internet-enable \
         "${DMG_PATH}" \
         "${APP_BUNDLE}"
@@ -82,14 +84,14 @@ tell application "Finder"
         set current view of container window to icon view
         set toolbar visible of container window to false
         set statusbar visible of container window to false
-        set the bounds of container window to {220, 140, 880, 560}
+        set the bounds of container window to {220, 140, 800, 500}
         set viewOptions to the icon view options of container window
         set arrangement of viewOptions to not arranged
-        set icon size of viewOptions to 112
-        set text size of viewOptions to 13
+        set icon size of viewOptions to 88
+        set text size of viewOptions to 12
         set background picture of viewOptions to file ".background:background.png"
-        set position of item "${APP_NAME}.app" of container window to {175, 220}
-        set position of item "Applications" of container window to {485, 220}
+        set position of item "${APP_NAME}.app" of container window to {105, 158}
+        set position of item "Applications" of container window to {412, 158}
         update without registering applications
         delay 2
         close
@@ -108,8 +110,6 @@ EOF
 
     rm -rf "${STAGING_DIR}" "${RW_DMG}"
 fi
-
-rm -f "${BG_IMAGE}"
 
 SHA256="$(shasum -a 256 "${DMG_PATH}" | awk '{print $1}')"
 echo "${SHA256}  ${DMG_NAME}" > "${SHA_PATH}"

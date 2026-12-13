@@ -32,10 +32,10 @@ final class CenteringNSView: NSView {
         Task { @MainActor [weak self] in
             guard let self, let window = self.window else { return }
             self.applyWindowGlassStyle()
+            DockVisibilityController.showInDock()
             if shouldCenter {
                 window.center()
                 window.makeKeyAndOrderFront(nil)
-                NSApp.activate(ignoringOtherApps: true)
             }
         }
     }

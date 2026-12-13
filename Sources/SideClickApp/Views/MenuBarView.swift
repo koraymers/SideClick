@@ -70,7 +70,8 @@ struct MenuBarView: View {
         }
 
         Button(L10n.text(.menuContactFeedback)) {
-            appState.selectedTab = .contact
+            appState.selectedTab = .general
+            appState.scrollToAboutContactToken += 1
             openSettingsWindow()
         }
 
@@ -93,11 +94,13 @@ struct MenuBarView: View {
     }
 
     private func openSettingsWindow() {
+        DockVisibilityController.showInDock()
         openWindow(id: SideClickWindowID.settings)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     private func openMonitorWindow() {
+        DockVisibilityController.showInDock()
         openWindow(id: SideClickWindowID.monitor)
         NSApp.activate(ignoringOtherApps: true)
     }

@@ -92,6 +92,7 @@ struct OnboardingView: View {
                 Spacer()
 
                 Button {
+                    appState.beginInteractiveOnboarding()
                     appState.refreshPermissions()
                     showPermissionPopup = true
                 } label: {

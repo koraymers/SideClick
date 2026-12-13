@@ -153,6 +153,14 @@ do {
     let postOnly = PermissionStatus(accessibilityGranted: false, postEventGranted: true, inputMonitoringGranted: false, canCreateEventTap: false)
     check(postOnly.minimumGranted && !postOnly.allGranted && postOnly.needsInputMonitoring, "PermissionStatus: postEvent only satisfies minimumGranted")
 
+    check(
+        none.shouldPresentOnboarding(hasCompletedOnboarding: false) &&
+        !none.shouldPresentOnboarding(hasCompletedOnboarding: true) &&
+        !scoped.shouldPresentOnboarding(hasCompletedOnboarding: false) &&
+        !postOnly.shouldPresentOnboarding(hasCompletedOnboarding: false),
+        "PermissionStatus: shouldPresentOnboarding skips onboarding when granted or already completed"
+    )
+
     let allMods: ModifierFlags = [.control, .option, .shift, .command]
     check(allMods.displaySymbols == "⌃⌥⇧⌘" && allMods.specificityCount == 4, "ModifierFlags displaySymbols & specificityCount")
     check(ModifierFlags(cgEventFlags: allMods.cgEventFlags) == allMods, "ModifierFlags CGEventFlags round-trip")

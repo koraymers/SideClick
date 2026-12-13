@@ -1,3 +1,4 @@
+import AppKit
 import SideClickCore
 import SwiftUI
 
@@ -5,139 +6,275 @@ struct GeneralSettingsView: View {
     @EnvironmentObject private var appState: AppState
     @State private var showResetConfirmation = false
 
+    // Birleştirilmiş Hakkında & İletişim (Mail üzerinden geri bildirim) durumu
+    @State private var feedbackCategory: DeveloperContact.FeedbackCategory = .feedback
+    @State private var feedbackSubject: String = ""
+    @State private var feedbackMessage: String = ""
+    @State private var includeSystemInfo: Bool = true
+    @State private var contactNoticeText: String?
+
+    private static let aboutContactSectionID = "about-contact-section"
+
     private var theme: ThemeConfig {
         appState.config.theme
     }
 
     private var appVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
         return "\(short) (\(build))"
     }
 
     var body: some View {
-        Form {
-            // Tema & Buzlu Cam Ayarları + 8 Renk Paleti
-            Section(L10n.text(.themeSectionTitle)) {
-                Picker(L10n.text(.themeSurfaceStyleLabel), selection: Binding(
-                    get: { theme.surfaceStyle },
-                    set: { style in appState.updateTheme { $0.surfaceStyle = style } }
-                )) {
-                    ForEach(AppSurfaceStyle.allCases) { style in
-                        Text(style.title).tag(style)
+        ScrollViewReader { proxy in
+            Form {
+                // 1. Tema & Buzlu Cam Ayarları + 8 Renk Paleti + Dil
+                Section(L10n.text(.themeSectionTitle)) {
+                    Picker(L10n.text(.themeSurfaceStyleLabel), selection: Binding(
+                        get: { theme.surfaceStyle },
+                        set: { style in appState.updateTheme { $0.surfaceStyle = style } }
+                    )) {
+                        ForEach(AppSurfaceStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+
+                    if theme.surfaceStyle.usesFrostedBlur {
+                        let safeGlassIntensity = ConfigStore.clampFinite(theme.glassIntensity, to: 0.2...1.0, default: 0.65)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(L10n.text(.themeGlassIntensityLabel))
+                                Spacer()
+                                Text("\(Int((safeGlassIntensity * 100).rounded()))%")
+                                    .font(.callout.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(
+                                value: Binding(
+                                    get: { safeGlassIntensity },
+                                    set: { value in appState.updateTheme { $0.glassIntensity = ConfigStore.clampFinite(value, to: 0.2...1.0, default: 0.65) } }
+                                ),
+                                in: 0.2...1.0,
+                                step: 0.05
+                            )
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.text(.themeAccentColorLabel))
+                            .font(.callout.weight(.medium))
+
+                        LazyVGrid(
+                            columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
+                            spacing: 10
+                        ) {
+                            ForEach(AppAccentColor.allCases) { colorOption in
+                                colorSwatchButton(colorOption)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+
+                    Picker(L10n.text(.generalLanguageLabel), selection: Binding(
+                        get: { theme.languageOverride },
+                        set: { lang in appState.setLanguageOverride(lang) }
+                    )) {
+                        Text("\(L10n.text(.themeLanguageAuto)) (\(AppLanguage.resolve().nativeName))")
+                            .tag(Optional<AppLanguage>.none)
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.nativeName).tag(Optional(lang))
+                        }
                     }
                 }
 
-                if theme.surfaceStyle.usesFrostedBlur {
-                    let safeGlassIntensity = ConfigStore.clampFinite(theme.glassIntensity, to: 0.2...1.0, default: 0.65)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(L10n.text(.themeGlassIntensityLabel))
-                            Spacer()
-                            Text("\(Int((safeGlassIntensity * 100).rounded()))%")
-                                .font(.callout.monospacedDigit())
+                // 2. Başlangıç
+                Section(L10n.text(.generalSectionStartup)) {
+                    Toggle(L10n.text(.generalLaunchAtLogin), isOn: Binding(
+                        get: { appState.launchAtLogin.isEnabled },
+                        set: { appState.launchAtLogin.setEnabled($0) }
+                    ))
+
+                    if let error = appState.launchAtLogin.lastError {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                // 3. Yedekleme ve Sıfırlama
+                Section(L10n.text(.generalSectionBackup)) {
+                    HStack(spacing: 12) {
+                        Button {
+                            appState.exportConfigWithPanel()
+                        } label: {
+                            Label(L10n.text(.generalExportJSON), systemImage: "square.and.arrow.up")
+                        }
+
+                        Button {
+                            appState.importConfigWithPanel()
+                        } label: {
+                            Label(L10n.text(.generalImportJSON), systemImage: "square.and.arrow.down")
+                        }
+
+                        Spacer()
+
+                        Button(role: .destructive) {
+                            showResetConfirmation = true
+                        } label: {
+                            Label(L10n.text(.generalResetAll), systemImage: "arrow.counterclockwise")
+                        }
+                    }
+
+                    LabeledContent(L10n.text(.generalConfigFilePath)) {
+                        Text(appState.configStore.fileURL.path)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+
+                    if let statusMessage = appState.statusMessage {
+                        Text(statusMessage)
+                            .font(.caption)
+                            .foregroundStyle(theme.accentColor.swiftUIColor)
+                    }
+                }
+
+                // 4. En Altta Birleştirilmiş Hakkında & İletişim Bölümü
+                Section("\(L10n.text(.generalSectionAbout)) & \(L10n.text(.tabContact))") {
+                    LabeledContent(L10n.text(.generalAppLabel), value: L10n.text(.appName))
+                    LabeledContent(L10n.text(.contactDeveloperLabel), value: DeveloperContact.developerName)
+                    LabeledContent(L10n.text(.generalVersionLabel), value: appVersion)
+                    LabeledContent(L10n.text(.generalArchLabel), value: "Apple Silicon (arm64)")
+                    LabeledContent(L10n.text(.generalDistLabel), value: "DMG / Homebrew Cask")
+
+                    // Doğrudan geliştirici e-posta satırı + Kopyala / Email Me butonları
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(theme.accentColor.swiftUIColor.opacity(0.18))
+                                .frame(width: 36, height: 36)
+                            Image(systemName: "envelope.fill")
+                                .font(.callout)
+                                .foregroundStyle(theme.accentColor.swiftUIColor)
+                        }
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(DeveloperContact.developerName)
+                                .font(.callout.weight(.semibold))
+                            Text(DeveloperContact.developerEmail)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+
+                        Spacer()
+
+                        Button {
+                            copyEmailAddress()
+                        } label: {
+                            Label(L10n.text(.contactCopyEmailButton), systemImage: "doc.on.doc")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button {
+                            appState.openDirectEmailToDeveloper()
+                            contactNoticeText = L10n.text(.contactMailOpenedNotice)
+                        } label: {
+                            Label(L10n.text(.contactEmailMeButton), systemImage: "paperplane.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                    .padding(.vertical, 4)
+
+                    // Yorum & Geri Bildirim (Mail üzerinden gönderim formu)
+                    VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(L10n.text(.contactFormSectionTitle), systemImage: "text.bubble.fill")
+                                .font(.callout.weight(.semibold))
+                            Text(L10n.text(.contactHeaderSubtitle))
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(
-                            value: Binding(
-                                get: { safeGlassIntensity },
-                                set: { value in appState.updateTheme { $0.glassIntensity = ConfigStore.clampFinite(value, to: 0.2...1.0, default: 0.65) } }
-                            ),
-                            in: 0.2...1.0,
-                            step: 0.05
-                        )
+
+                        Picker(L10n.text(.contactCategoryLabel), selection: $feedbackCategory) {
+                            ForEach(DeveloperContact.FeedbackCategory.allCases) { item in
+                                Text(item.title).tag(item)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        TextField(L10n.text(.contactSubjectPlaceholder), text: $feedbackSubject)
+                            .textFieldStyle(.roundedBorder)
+
+                        ZStack(alignment: .topLeading) {
+                            TextEditor(text: $feedbackMessage)
+                                .font(.body)
+                                .scrollContentBackground(.hidden)
+                                .padding(8)
+                                .frame(minHeight: 96)
+                                .background(Color.secondary.opacity(0.08))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                            if feedbackMessage.isEmpty {
+                                Text(L10n.text(.contactMessagePlaceholder))
+                                    .font(.body)
+                                    .foregroundStyle(.tertiary)
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 10)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+
+                        Toggle(L10n.text(.contactIncludeSystemInfo), isOn: $includeSystemInfo)
+                            .font(.callout)
+
+                        HStack {
+                            if let contactNoticeText {
+                                Label(contactNoticeText, systemImage: "checkmark.circle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.green)
+                            }
+
+                            Spacer()
+
+                            Button {
+                                sendFeedbackViaMail()
+                            } label: {
+                                Label(L10n.text(.contactSendViaMailButton), systemImage: "envelope.badge.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.regular)
+                        }
                     }
+                    .padding(.vertical, 4)
+                    .id(Self.aboutContactSectionID)
                 }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L10n.text(.themeAccentColorLabel))
-                        .font(.callout.weight(.medium))
-
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
-                        spacing: 10
-                    ) {
-                        ForEach(AppAccentColor.allCases) { colorOption in
-                            colorSwatchButton(colorOption)
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .onAppear {
+                if appState.scrollToAboutContactToken > 0 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                        withAnimation {
+                            proxy.scrollTo(Self.aboutContactSectionID, anchor: .bottom)
                         }
                     }
                 }
-                .padding(.vertical, 4)
-
-                Picker(L10n.text(.generalLanguageLabel), selection: Binding(
-                    get: { theme.languageOverride },
-                    set: { lang in appState.setLanguageOverride(lang) }
-                )) {
-                    Text("\(L10n.text(.themeLanguageAuto)) (\(AppLanguage.resolve().nativeName))")
-                        .tag(Optional<AppLanguage>.none)
-                    ForEach(AppLanguage.allCases) { lang in
-                        Text(lang.nativeName).tag(Optional(lang))
-                    }
-                }
             }
-
-            Section(L10n.text(.generalSectionStartup)) {
-                Toggle(L10n.text(.generalLaunchAtLogin), isOn: Binding(
-                    get: { appState.launchAtLogin.isEnabled },
-                    set: { appState.launchAtLogin.setEnabled($0) }
-                ))
-
-                if let error = appState.launchAtLogin.lastError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+            .onChange(of: appState.scrollToAboutContactToken) { _ in
+                withAnimation {
+                    proxy.scrollTo(Self.aboutContactSectionID, anchor: .bottom)
                 }
-            }
-
-            Section(L10n.text(.generalSectionBackup)) {
-                HStack(spacing: 12) {
-                    Button {
-                        appState.exportConfigWithPanel()
-                    } label: {
-                        Label(L10n.text(.generalExportJSON), systemImage: "square.and.arrow.up")
-                    }
-
-                    Button {
-                        appState.importConfigWithPanel()
-                    } label: {
-                        Label(L10n.text(.generalImportJSON), systemImage: "square.and.arrow.down")
-                    }
-
-                    Spacer()
-
-                    Button(role: .destructive) {
-                        showResetConfirmation = true
-                    } label: {
-                        Label(L10n.text(.generalResetAll), systemImage: "arrow.counterclockwise")
-                    }
-                }
-
-                LabeledContent(L10n.text(.generalConfigFilePath)) {
-                    Text(appState.configStore.fileURL.path)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-
-                if let statusMessage = appState.statusMessage {
-                    Text(statusMessage)
-                        .font(.caption)
-                        .foregroundStyle(theme.accentColor.swiftUIColor)
-                }
-            }
-
-            Section(L10n.text(.generalSectionAbout)) {
-                LabeledContent(L10n.text(.generalAppLabel), value: L10n.text(.appName))
-                LabeledContent(L10n.text(.contactDeveloperLabel), value: DeveloperContact.developerName)
-                LabeledContent(L10n.text(.generalVersionLabel), value: appVersion)
-                LabeledContent(L10n.text(.generalArchLabel), value: "Apple Silicon (arm64)")
-                LabeledContent(L10n.text(.generalDistLabel), value: "DMG / Homebrew Cask")
             }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
         .confirmationDialog(
             L10n.text(.generalResetConfirmTitle),
             isPresented: $showResetConfirmation,
@@ -148,6 +285,28 @@ struct GeneralSettingsView: View {
             }
             Button(L10n.text(.cancel), role: .cancel) {}
         }
+    }
+
+    private func sendFeedbackViaMail() {
+        let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
+        guard let url = DeveloperContact.feedbackEmailURL(
+            category: feedbackCategory,
+            subject: feedbackSubject,
+            message: feedbackMessage,
+            appVersion: appVersion,
+            osVersion: osVersion,
+            includeSystemInfo: includeSystemInfo
+        ) else {
+            return
+        }
+        NSWorkspace.shared.open(url)
+        contactNoticeText = L10n.text(.contactMailOpenedNotice)
+    }
+
+    private func copyEmailAddress() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(DeveloperContact.developerEmail, forType: .string)
+        contactNoticeText = L10n.text(.contactEmailCopied)
     }
 
     private func colorSwatchButton(_ option: AppAccentColor) -> some View {

@@ -26,6 +26,15 @@ public struct PermissionStatus: Equatable, Sendable {
         !inputMonitoringGranted && !canCreateEventTap
     }
 
+    /// Açılışta onboarding sihirbazının gösterilip gösterilmeyeceğine karar verir:
+    /// İzinler zaten verilmişse veya kullanıcı kurulumu daha önce tamamladıysa onboarding tekrar açılmaz.
+    public func shouldPresentOnboarding(hasCompletedOnboarding: Bool) -> Bool {
+        if minimumGranted {
+            return false
+        }
+        return !hasCompletedOnboarding
+    }
+
     public init(
         accessibilityGranted: Bool,
         postEventGranted: Bool = false,

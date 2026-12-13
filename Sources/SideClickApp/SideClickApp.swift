@@ -77,10 +77,84 @@ private struct RootContentView: View {
     }
 }
 
+/// Pencere açıkken Dock ikonunu gösterir (.regular), tüm pencereler kapatıldığında Dock'tan gizleyip yalnızca menü çubuğunda çalıştırır (.accessory).
+@MainActor
+enum DockVisibilityController {
+    static func isMainAppWindow(_ window: NSWindow) -> Bool {
+        window.level == .normal &&
+        window.styleMask.contains(.titled) &&
+        window.styleMask.contains(.closable) &&
+        !(window is NSPanel)
+    }
+
+    static func showInDock() {
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    static func hideFromDockIfNoWindowsVisible(excludingWindowNumber: Int? = nil) {
+        let hasVisibleWindow = NSApp.windows.contains { win in
+            if let excluded = excludingWindowNumber, win.windowNumber == excluded {
+                return false
+            }
+            return isMainAppWindow(win) && (win.isVisible || win.isMiniaturized)
+        }
+        if !hasVisibleWindow {
+            if NSApp.activationPolicy() != .accessory {
+                NSApp.setActivationPolicy(.accessory)
+            }
+            NSApp.deactivate()
+        }
+    }
+}
+
 final class SideClickAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        // İlk açılışta ana pencere açıldığı için Dock'ta görünür başla.
+        DockVisibilityController.showInDock()
+
+        let center = NotificationCenter.default
+        center.addObserver(
+            self,
+            selector: #selector(handleWindowDidBecomeKey(_:)),
+            name: NSWindow.didBecomeKeyNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(handleWindowWillClose(_:)),
+            name: NSWindow.willCloseNotification,
+            object: nil
+        )
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc @MainActor
+    private func handleWindowDidBecomeKey(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow,
+              DockVisibilityController.isMainAppWindow(win) else {
+            return
+        }
+        DockVisibilityController.showInDock()
+    }
+
+    @objc @MainActor
+    private func handleWindowWillClose(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow,
+              DockVisibilityController.isMainAppWindow(win) else {
+            return
+        }
+        let closingNumber = win.windowNumber
+        DockVisibilityController.hideFromDockIfNoWindowsVisible(excludingWindowNumber: closingNumber)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(80))
+            DockVisibilityController.hideFromDockIfNoWindowsVisible()
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -92,6 +166,7 @@ final class SideClickAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        DockVisibilityController.showInDock()
         if !flag {
             for window in sender.windows where window.title == L10n.text(.appName) {
                 window.center()

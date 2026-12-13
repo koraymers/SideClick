@@ -12,7 +12,6 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     case monitor
     case permissions
     case general
-    case contact
 
     public var id: String { rawValue }
 
@@ -24,7 +23,6 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .monitor: return L10n.text(.tabMonitor)
         case .permissions: return L10n.text(.tabPermissions)
         case .general: return L10n.text(.tabGeneral)
-        case .contact: return L10n.text(.tabContact)
         }
     }
 
@@ -36,7 +34,6 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .monitor: return "waveform.path.ecg"
         case .permissions: return "lock.shield"
         case .general: return "gearshape"
-        case .contact: return "envelope"
         }
     }
 }
@@ -61,14 +58,16 @@ public final class AppState: ObservableObject {
     @Published public var monitorEntries: [MouseMonitorEntry] = []
     @Published public var isMonitorPaused: Bool = false
     @Published public var monitorOpenRequestCount: Int = 0
+    @Published public var scrollToAboutContactToken: Int = 0
 
     public let configStore: ConfigStore
     public let eventTapManager: EventTapManager
     public let launchAtLogin: LaunchAtLoginManager
 
     private var permissionPollTask: Task<Void, Never>?
-    private var appActiveTask: Task<Void, Never>?
+    nonisolated(unsafe) private var appActiveObserver: NSObjectProtocol?
     private var activeMonitorViewCount: Int = 0
+    private var didStartInteractiveOnboarding: Bool = false
 
     private static let onboardingCompletedKey = "SideClick.hasCompletedOnboarding"
     private let maxScrollSamples = 120
@@ -81,8 +80,11 @@ public final class AppState: ObservableObject {
         self.config = loaded
         let initialPermissions = PermissionManager.currentStatus()
         self.permissionStatus = initialPermissions
+        if initialPermissions.minimumGranted {
+            UserDefaults.standard.set(true, forKey: Self.onboardingCompletedKey)
+        }
         let hasCompletedOnboarding = UserDefaults.standard.bool(forKey: Self.onboardingCompletedKey)
-        self.showOnboarding = !hasCompletedOnboarding || !initialPermissions.minimumGranted
+        self.showOnboarding = initialPermissions.shouldPresentOnboarding(hasCompletedOnboarding: hasCompletedOnboarding)
 
         let manager = EventTapManager(config: loaded)
         self.eventTapManager = manager
@@ -97,21 +99,35 @@ public final class AppState: ObservableObject {
         startEngineIfPermitted()
         startPermissionPolling()
         observeAppActivation()
+
+        // Soğuk açılışta TCC oturumu birkaç yüz milisaniye geç yanıt verirse izinleri hemen yeniden doğrula.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            self?.refreshPermissions()
+        }
     }
 
     deinit {
         permissionPollTask?.cancel()
-        appActiveTask?.cancel()
+        if let observer = appActiveObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     public func completeOnboarding() {
         UserDefaults.standard.set(true, forKey: Self.onboardingCompletedKey)
+        didStartInteractiveOnboarding = false
         showOnboarding = false
         selectedTab = .mappings
         startEngineIfPermitted()
     }
 
+    public func beginInteractiveOnboarding() {
+        didStartInteractiveOnboarding = true
+    }
+
     public func reopenOnboarding() {
+        didStartInteractiveOnboarding = true
         refreshPermissions()
         showOnboarding = true
     }
@@ -119,7 +135,10 @@ public final class AppState: ObservableObject {
     /// Tüm event tap ve arka plan görevlerini temizleyip süreci Activity Monitor'de kalmayacak şekilde kapatır.
     public func shutdownAndQuit() {
         permissionPollTask?.cancel()
-        appActiveTask?.cancel()
+        if let observer = appActiveObserver {
+            NotificationCenter.default.removeObserver(observer)
+            appActiveObserver = nil
+        }
         eventTapManager.stop()
 
         for window in NSApp.windows {
@@ -271,6 +290,12 @@ public final class AppState: ObservableObject {
         permissionStatus = updated
 
         if updated.minimumGranted {
+            UserDefaults.standard.set(true, forKey: Self.onboardingCompletedKey)
+            // Kullanıcı aktif olarak sihirbaza başlamadıysa ve izinler zaten verildiyse onboarding'i otomatik kapat.
+            if showOnboarding && !didStartInteractiveOnboarding {
+                showOnboarding = false
+                selectedTab = .mappings
+            }
             if tapState != .running {
                 startEngineIfPermitted()
             }
@@ -307,11 +332,17 @@ public final class AppState: ObservableObject {
     }
 
     private func observeAppActivation() {
-        appActiveTask?.cancel()
-        appActiveTask = Task { [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
-                guard !Task.isCancelled, let self else { break }
-                self.refreshPermissions()
+        if let observer = appActiveObserver {
+            NotificationCenter.default.removeObserver(observer)
+            appActiveObserver = nil
+        }
+        appActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshPermissions()
             }
         }
     }

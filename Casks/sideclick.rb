@@ -1,6 +1,6 @@
 cask "sideclick" do
-  version "1.0.0"
-  sha256 "9c766b1551d07d16dbc096c01a1f87ef45d220e942d64511e3edffa1984624bb"
+  version "1.0.1"
+  sha256 "004f72c07802642f1ae377313619f734adcaafde5ce1bd8b0ca1459d3938ff99"
 
   url "https://github.com/koraymers/SideClick/releases/download/v#{version}/SideClick-#{version}.dmg"
   name "SideClick"

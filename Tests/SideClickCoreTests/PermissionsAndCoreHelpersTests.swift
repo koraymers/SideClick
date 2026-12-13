@@ -28,6 +28,13 @@ struct PermissionsAndCoreHelpersTests {
         #expect(full.minimumGranted)
         #expect(full.allGranted)
         #expect(!full.needsInputMonitoring)
+
+        // Onboarding açılış kararı: izinler zaten verildiyse veya daha önce tamamlandıysa tekrar açılmaz
+        #expect(none.shouldPresentOnboarding(hasCompletedOnboarding: false) == true)
+        #expect(none.shouldPresentOnboarding(hasCompletedOnboarding: true) == false)
+        #expect(scopedTap.shouldPresentOnboarding(hasCompletedOnboarding: false) == false)
+        #expect(full.shouldPresentOnboarding(hasCompletedOnboarding: false) == false)
+        #expect(full.shouldPresentOnboarding(hasCompletedOnboarding: true) == false)
     }
 
     @Test("ModifierFlags converts to/from CGEventFlags and NSEvent.ModifierFlags accurately")
