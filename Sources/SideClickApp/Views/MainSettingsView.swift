@@ -11,10 +11,12 @@ struct MainSettingsView: View {
 
     private let primaryTabs: [SettingsTab] = [
         .mappings,
+        .appWheel,
         .scroll,
         .exceptions,
         .monitor,
-        .permissions
+        .permissions,
+        .general
     ]
 
     private var theme: ThemeConfig {
@@ -46,6 +48,12 @@ struct MainSettingsView: View {
     }
 
     // MARK: - Sol Bölüm (Native macOS Kenar Çubuğu)
+
+    private var appVersionLabel: String {
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.3"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
+        return "v\(short) (\(build))"
+    }
 
     private var sidebarPane: some View {
         VStack(spacing: 0) {
@@ -99,10 +107,19 @@ struct MainSettingsView: View {
             Divider()
                 .padding(.horizontal, 12)
 
-            // Sol alt sabit alan: [Ayarlar ikonu] [Buy Me a Coffee ikonu]
-            HStack(spacing: 8) {
-                settingsIconButton
+            // Sol alt sabit alan: [Buy Me a Coffee ikonu] ... [v1.0.3 (6)]
+            HStack(spacing: 10) {
                 buyMeACoffeeButton
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(L10n.text(.appName))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(appVersionLabel)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
@@ -161,30 +178,6 @@ struct MainSettingsView: View {
         .buttonStyle(.plain)
     }
 
-    private var settingsIconButton: some View {
-        let isSelected = (appState.selectedTab == .general)
-
-        return Button {
-            appState.selectedTab = .general
-        } label: {
-            Image(systemName: "gearshape.fill")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(isSelected ? Color.white : .primary)
-                .frame(width: 38, height: 34)
-                .background(
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(isSelected ? accentColor : Color.secondary.opacity(0.18))
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 9)
-                        .stroke(isSelected ? accentColor.opacity(0.8) : Color.secondary.opacity(0.22), lineWidth: 1)
-                }
-        }
-        .buttonStyle(.plain)
-        .help(L10n.text(.tabGeneral))
-        .accessibilityLabel(L10n.text(.tabGeneral))
-    }
-
     private var buyMeACoffeeButton: some View {
         Button {
             if let url = DeveloperContact.buyMeACoffeeURL {
@@ -220,7 +213,12 @@ struct MainSettingsView: View {
 
     private func macOSSettingsIconBadge(for tab: SettingsTab) -> some View {
         let badgeColor = iconBadgeColor(for: tab)
-        let symbolName = (tab == .permissions) ? "hand.raised.fill" : tab.iconName
+        let symbolName: String
+        switch tab {
+        case .permissions: symbolName = "hand.raised.fill"
+        case .general: symbolName = "gearshape.fill"
+        default: symbolName = tab.iconName
+        }
 
         return ZStack {
             RoundedRectangle(cornerRadius: 6)
@@ -242,6 +240,7 @@ struct MainSettingsView: View {
     private func iconBadgeColor(for tab: SettingsTab) -> Color {
         switch tab {
         case .mappings: return accentColor
+        case .appWheel: return Color(red: 0.36, green: 0.44, blue: 0.98)
         case .scroll: return Color(red: 0.06, green: 0.65, blue: 0.88)
         case .exceptions: return Color(red: 0.55, green: 0.36, blue: 0.96)
         case .monitor: return Color(red: 0.08, green: 0.72, blue: 0.48)
@@ -264,6 +263,8 @@ struct MainSettingsView: View {
                 switch appState.selectedTab {
                 case .mappings:
                     MappingsListView()
+                case .appWheel:
+                    RadialLauncherSettingsView()
                 case .scroll:
                     ScrollSettingsView()
                 case .exceptions:

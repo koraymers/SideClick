@@ -216,7 +216,7 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
 
 /// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 4
+    public static let currentSchemaVersion = 5
     /// Varsayılan global duraklatma kısayolu: ⌃⌥⌘P
     public static let defaultPauseHotkey = KeyCombo(
         keyCode: UInt16(kVK_ANSI_P),
@@ -231,6 +231,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var theme: ThemeConfig
     public var osdHudEnabled: Bool
     public var pauseHotkey: KeyCombo?
+    public var hideMenuBarIcon: Bool
+    public var showPreferencesOnLaunch: Bool
+    public var radialLauncher: RadialLauncherConfig
 
     public init(
         schemaVersion: Int = AppConfig.currentSchemaVersion,
@@ -240,7 +243,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         exceptions: ExceptionConfig = ExceptionConfig(),
         theme: ThemeConfig = ThemeConfig(),
         osdHudEnabled: Bool = true,
-        pauseHotkey: KeyCombo? = AppConfig.defaultPauseHotkey
+        pauseHotkey: KeyCombo? = AppConfig.defaultPauseHotkey,
+        hideMenuBarIcon: Bool = false,
+        showPreferencesOnLaunch: Bool = true,
+        radialLauncher: RadialLauncherConfig = RadialLauncherConfig()
     ) {
         self.schemaVersion = schemaVersion
         self.isPaused = isPaused
@@ -250,6 +256,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.theme = theme
         self.osdHudEnabled = osdHudEnabled
         self.pauseHotkey = pauseHotkey
+        self.hideMenuBarIcon = hideMenuBarIcon
+        self.showPreferencesOnLaunch = showPreferencesOnLaunch
+        self.radialLauncher = radialLauncher
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -261,6 +270,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case theme
         case osdHudEnabled
         case pauseHotkey
+        case hideMenuBarIcon
+        case showPreferencesOnLaunch
+        case radialLauncher
     }
 
     public init(from decoder: Decoder) throws {
@@ -277,6 +289,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         } else {
             self.pauseHotkey = AppConfig.defaultPauseHotkey
         }
+        self.hideMenuBarIcon = try container.decodeIfPresent(Bool.self, forKey: .hideMenuBarIcon) ?? false
+        self.showPreferencesOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .showPreferencesOnLaunch) ?? true
+        self.radialLauncher = try container.decodeIfPresent(RadialLauncherConfig.self, forKey: .radialLauncher) ?? RadialLauncherConfig()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -290,6 +305,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         try container.encode(osdHudEnabled, forKey: .osdHudEnabled)
         // nil değerini açıkça JSON'a null olarak yaz (eski sürümlerle farkı korumak için).
         try container.encode(pauseHotkey, forKey: .pauseHotkey)
+        try container.encode(hideMenuBarIcon, forKey: .hideMenuBarIcon)
+        try container.encode(showPreferencesOnLaunch, forKey: .showPreferencesOnLaunch)
+        try container.encode(radialLauncher, forKey: .radialLauncher)
     }
 
     public static var defaultMappings: [ButtonMapping] {

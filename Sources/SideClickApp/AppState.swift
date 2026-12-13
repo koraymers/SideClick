@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 public enum SettingsTab: String, CaseIterable, Identifiable {
     case mappings
+    case appWheel
     case scroll
     case exceptions
     case monitor
@@ -18,6 +19,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     public var title: String {
         switch self {
         case .mappings: return L10n.text(.tabMappings)
+        case .appWheel: return L10n.text(.tabAppWheel)
         case .scroll: return L10n.text(.tabScroll)
         case .exceptions: return L10n.text(.tabExceptions)
         case .monitor: return L10n.text(.tabMonitor)
@@ -29,6 +31,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     public var iconName: String {
         switch self {
         case .mappings: return "computermouse"
+        case .appWheel: return "dial.medium.fill"
         case .scroll: return "waveform.path"
         case .exceptions: return "app.badge.checkmark"
         case .monitor: return "waveform.path.ecg"
@@ -66,13 +69,20 @@ public final class AppState: ObservableObject {
     public let launchAtLogin: LaunchAtLoginManager
     public let globalHotkeyManager: GlobalHotkeyManager
     public let hudController: OSDHudController
+    public let radialLauncherController: RadialLauncherPanelController
+    public let menuBarController: MenuBarStatusItemController
+
+    private var openWindowHandler: ((String) -> Void)?
 
     private var permissionPollTask: Task<Void, Never>?
+    private var pendingSaveTask: Task<Void, Never>?
     nonisolated(unsafe) private var appActiveObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var reopenSettingsObserver: NSObjectProtocol?
     private var livePulseTasks: [Int: Task<Void, Never>] = [:]
     private var activeMonitorViewCount: Int = 0
     private var didStartInteractiveOnboarding: Bool = false
 
+    public static let showMenuBarIconKey = "SideClick.showMenuBarIcon"
     private static let onboardingCompletedKey = "SideClick.hasCompletedOnboarding"
     private let maxScrollSamples = 120
     private let maxMonitorEntries = 80
@@ -81,6 +91,7 @@ public final class AppState: ObservableObject {
         self.configStore = configStore
         let loaded = configStore.load()
         AppLanguage.setOverride(loaded.theme.languageOverride)
+        UserDefaults.standard.set(!loaded.hideMenuBarIcon, forKey: Self.showMenuBarIconKey)
         self.config = loaded
         let initialPermissions = PermissionManager.currentStatus()
         self.permissionStatus = initialPermissions
@@ -96,13 +107,17 @@ public final class AppState: ObservableObject {
         self.launchAtLogin = LaunchAtLoginManager()
         self.globalHotkeyManager = GlobalHotkeyManager()
         self.hudController = OSDHudController()
+        self.radialLauncherController = RadialLauncherPanelController()
+        self.menuBarController = MenuBarStatusItemController()
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
         }
 
         configureCallbacks()
+        self.menuBarController.attach(to: self)
         _ = globalHotkeyManager.register(loaded.pauseHotkey)
+        syncAppWheelHotkey()
         startEngineIfPermitted()
         startPermissionPolling()
         observeAppActivation()
@@ -116,10 +131,14 @@ public final class AppState: ObservableObject {
 
     deinit {
         permissionPollTask?.cancel()
+        pendingSaveTask?.cancel()
         if let observer = appActiveObserver {
             NotificationCenter.default.removeObserver(observer)
         }
-        globalHotkeyManager.unregister()
+        if let observer = reopenSettingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        globalHotkeyManager.unregisterAll()
     }
 
     public func completeOnboarding() {
@@ -143,6 +162,11 @@ public final class AppState: ObservableObject {
     /// Tüm event tap ve arka plan görevlerini temizleyip süreci Activity Monitor'de kalmayacak şekilde kapatır.
     public func shutdownAndQuit() {
         permissionPollTask?.cancel()
+        if pendingSaveTask != nil {
+            pendingSaveTask?.cancel()
+            pendingSaveTask = nil
+            try? configStore.save(config)
+        }
         for task in livePulseTasks.values {
             task.cancel()
         }
@@ -151,7 +175,12 @@ public final class AppState: ObservableObject {
             NotificationCenter.default.removeObserver(observer)
             appActiveObserver = nil
         }
-        globalHotkeyManager.unregister()
+        if let observer = reopenSettingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+            reopenSettingsObserver = nil
+        }
+        globalHotkeyManager.unregisterAll()
+        radialLauncherController.cancelAndClose()
         hudController.dismiss(animated: false)
         eventTapManager.stop()
 
@@ -238,6 +267,31 @@ public final class AppState: ObservableObject {
             }
         }
 
+        globalHotkeyManager.onAppWheelPressed = { [weak self] in
+            Task { @MainActor in
+                guard let self, self.config.radialLauncher.isEnabled, !self.config.isPaused else { return }
+                switch self.config.radialLauncher.activationMode {
+                case .holdAndRelease:
+                    self.openAppWheel()
+                case .tapToToggle:
+                    self.toggleAppWheel()
+                }
+            }
+        }
+
+        globalHotkeyManager.onAppWheelReleased = { [weak self] in
+            Task { @MainActor in
+                guard let self, self.config.radialLauncher.activationMode == .holdAndRelease else { return }
+                self.radialLauncherController.commitAndClose()
+            }
+        }
+
+        eventTapManager.onFnTriggerAction = { [weak self] action in
+            Task { @MainActor in
+                self?.handleFnTriggerAction(action)
+            }
+        }
+
         eventTapManager.onMappingTriggered = { [weak self] mapping in
             Task { @MainActor in
                 self?.lastTriggeredSummary = "\(mapping.trigger.displayTitle) → \(mapping.action.displayTitle)"
@@ -284,7 +338,9 @@ public final class AppState: ObservableObject {
         case .toggleReverseScroll:
             toggleReverseScroll()
         case .openMonitor:
-            monitorOpenRequestCount += 1
+            openMonitorWindow()
+        case .openAppWheel:
+            toggleAppWheel()
         default:
             break
         }
@@ -362,6 +418,10 @@ public final class AppState: ObservableObject {
             NotificationCenter.default.removeObserver(observer)
             appActiveObserver = nil
         }
+        if let observer = reopenSettingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+            reopenSettingsObserver = nil
+        }
         appActiveObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
             object: nil,
@@ -369,6 +429,20 @@ public final class AppState: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.refreshPermissions()
+            }
+        }
+
+        if let observer = reopenSettingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+            reopenSettingsObserver = nil
+        }
+        reopenSettingsObserver = NotificationCenter.default.addObserver(
+            forName: .sideClickReopenSettingsRequested,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.openSettingsWindow()
             }
         }
     }
@@ -417,8 +491,49 @@ public final class AppState: ObservableObject {
         showHudIfEnabled(.smoothScrollToggled(enabled: config.scroll.smoothScrollEnabled), force: true)
     }
 
+    public func registerOpenWindowHandler(_ handler: @escaping (String) -> Void) {
+        openWindowHandler = handler
+    }
+
+    public func openSettingsWindow() {
+        DockVisibilityController.showInDock()
+        if let openWindowHandler {
+            openWindowHandler(SideClickWindowID.settings)
+        } else {
+            for window in NSApp.windows where DockVisibilityController.isMainAppWindow(window) {
+                window.center()
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    public func openMonitorWindow() {
+        DockVisibilityController.showInDock()
+        if let openWindowHandler {
+            openWindowHandler(SideClickWindowID.monitor)
+        } else {
+            monitorOpenRequestCount += 1
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     public func setOSDHudEnabled(_ enabled: Bool) {
+        guard config.osdHudEnabled != enabled else { return }
         config.osdHudEnabled = enabled
+        persistAndSync()
+    }
+
+    public func setHideMenuBarIcon(_ hidden: Bool) {
+        guard config.hideMenuBarIcon != hidden else { return }
+        config.hideMenuBarIcon = hidden
+        UserDefaults.standard.set(!hidden, forKey: Self.showMenuBarIconKey)
+        persistAndSync()
+    }
+
+    public func setShowPreferencesOnLaunch(_ show: Bool) {
+        guard config.showPreferencesOnLaunch != show else { return }
+        config.showPreferencesOnLaunch = show
         persistAndSync()
     }
 
@@ -621,6 +736,199 @@ public final class AppState: ObservableObject {
         .sorted { $0.appName.localizedCaseInsensitiveCompare($1.appName) == .orderedAscending }
     }
 
+    // MARK: - App Wheel (Radial Launcher)
+
+    private func handleFnTriggerAction(_ action: FnTriggerAction) {
+        switch action {
+        case .none:
+            break
+        case .openWheel:
+            openAppWheel()
+        case .commitAndCloseWheel:
+            radialLauncherController.commitAndClose()
+        case .cancelWheel:
+            radialLauncherController.cancelAndClose()
+        case .toggleWheel:
+            toggleAppWheel()
+        }
+    }
+
+    private func syncAppWheelHotkey() {
+        guard config.radialLauncher.isEnabled,
+              !config.isPaused,
+              case .keyCombo(let combo) = config.radialLauncher.trigger else {
+            globalHotkeyManager.unregisterAppWheelHotkey()
+            return
+        }
+        _ = globalHotkeyManager.registerAppWheelHotkey(combo)
+    }
+
+    public func openAppWheel() {
+        guard config.radialLauncher.isEnabled, !config.isPaused else { return }
+        radialLauncherController.open(config: config.radialLauncher, theme: config.theme)
+    }
+
+    public func toggleAppWheel() {
+        guard config.radialLauncher.isEnabled, !config.isPaused else { return }
+        radialLauncherController.toggle(config: config.radialLauncher, theme: config.theme)
+    }
+
+    /// Ayarlar sekmesindeki "Test Wheel" butonu veya menü çubuğundan anında test etmek için tekerleği açar.
+    public func testOpenAppWheel() {
+        radialLauncherController.open(config: config.radialLauncher, theme: config.theme)
+    }
+
+    public func updateRadialLauncher(debounceSave: Bool = false, _ mutate: (inout RadialLauncherConfig) -> Void) {
+        mutate(&config.radialLauncher)
+        if debounceSave {
+            syncRuntimeOnly()
+            scheduleDebouncedSave()
+        } else {
+            persistAndSync()
+        }
+    }
+
+    @discardableResult
+    public func setRadialTrigger(_ trigger: RadialTriggerKind) -> Bool {
+        if case .keyCombo(let combo) = trigger, !GlobalHotkeyManager.isValidGlobalHotkey(combo) {
+            return false
+        }
+        config.radialLauncher.trigger = trigger
+        persistAndSync()
+        return true
+    }
+
+    public func addRadialItem(_ item: RadialWheelItem) {
+        guard config.radialLauncher.items.count < RadialLauncherConfig.maxItemsCount else { return }
+        let alreadyExists = config.radialLauncher.items.contains { existing in
+            if let bid = item.bundleIdentifier, let existingBid = existing.bundleIdentifier,
+               bid.caseInsensitiveCompare(existingBid) == .orderedSame {
+                return true
+            }
+            if let path = item.path, let existingPath = existing.path,
+               path == existingPath {
+                return true
+            }
+            return false
+        }
+        guard !alreadyExists else { return }
+        config.radialLauncher.items.append(item)
+        persistAndSync()
+    }
+
+    public func addRadialItemFromURL(_ url: URL) {
+        guard let item = AppLauncherService.makeItem(from: url) else { return }
+        addRadialItem(item)
+    }
+
+    public func addRadialAppWithPanel() {
+        let panel = NSOpenPanel()
+        panel.title = L10n.text(.wheelAddAppButton)
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            addRadialItemFromURL(url)
+        }
+    }
+
+    public func addRadialFileOrFolderWithPanel() {
+        let panel = NSOpenPanel()
+        panel.title = L10n.text(.wheelAddFileOrFolderButton)
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            addRadialItemFromURL(url)
+        }
+    }
+
+    public func addRunningAppToWheel(_ app: FrontmostAppInfo) {
+        let item = RadialWheelItem(
+            kind: .application,
+            displayName: app.appName,
+            bundleIdentifier: app.bundleIdentifier,
+            path: app.bundlePath
+        )
+        addRadialItem(item)
+    }
+
+    public func updateRadialItem(_ item: RadialWheelItem) {
+        guard let idx = config.radialLauncher.items.firstIndex(where: { $0.id == item.id }) else { return }
+        config.radialLauncher.items[idx] = item
+        persistAndSync()
+    }
+
+    public func removeRadialItem(id: UUID) {
+        config.radialLauncher.items.removeAll { $0.id == id }
+        persistAndSync()
+    }
+
+    public func moveRadialItem(id: UUID, offset: Int) {
+        guard let currentIndex = config.radialLauncher.items.firstIndex(where: { $0.id == id }) else { return }
+        let targetIndex = max(0, min(config.radialLauncher.items.count - 1, currentIndex + offset))
+        guard targetIndex != currentIndex else { return }
+        let item = config.radialLauncher.items.remove(at: currentIndex)
+        config.radialLauncher.items.insert(item, at: targetIndex)
+        persistAndSync()
+    }
+
+    public func resetRadialDefaults() {
+        config.radialLauncher.items = RadialLauncherConfig.defaultPoCItems()
+        persistAndSync()
+    }
+
+    public func resetRadialAllSettings() {
+        config.radialLauncher = RadialLauncherConfig()
+        persistAndSync()
+    }
+
+    public func applyRadialSizePreset(_ preset: RadialWheelSizePreset) {
+        updateRadialLauncher { cfg in
+            preset.apply(to: &cfg)
+        }
+    }
+
+    public func exportRadialPaletteWithPanel() {
+        let panel = NSSavePanel()
+        panel.title = L10n.text(.wheelExportPaletteTooltip)
+        panel.nameFieldStringValue = "sideclick-wheel-palette.json"
+        panel.allowedContentTypes = [.json]
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try LaunchyWheelCodec.exportLaunchyJSON(config.radialLauncher.items)
+            try data.write(to: url, options: [.atomic])
+            statusMessage = L10n.exportedFile(url.lastPathComponent)
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    public func importRadialPaletteWithPanel() {
+        let panel = NSOpenPanel()
+        panel.title = L10n.text(.wheelImportPaletteTooltip)
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try configStore.readBoundedData(from: url)
+            let importedItems = try LaunchyWheelCodec.importItems(from: data)
+            config.radialLauncher.items = importedItems
+            persistAndSync()
+            statusMessage = "\(importedItems.count) • \(url.lastPathComponent)"
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
     // MARK: - Persistence & Import/Export
 
     public func resetToDefaults() {
@@ -629,9 +937,34 @@ public final class AppState: ObservableObject {
         statusMessage = L10n.text(.statusDefaultsRestored)
     }
 
-    private func persistAndSync() {
+    private func syncRuntimeOnly() {
+        UserDefaults.standard.set(!config.hideMenuBarIcon, forKey: Self.showMenuBarIconKey)
         eventTapManager.updateConfig(config)
         _ = globalHotkeyManager.register(config.pauseHotkey)
+        syncAppWheelHotkey()
+        if config.isPaused || !config.radialLauncher.isEnabled {
+            radialLauncherController.cancelAndClose()
+        }
+    }
+
+    private func scheduleDebouncedSave() {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self else { return }
+            self.pendingSaveTask = nil
+            do {
+                try self.configStore.save(self.config)
+            } catch {
+                self.statusMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func persistAndSync() {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+        syncRuntimeOnly()
         do {
             try configStore.save(config)
         } catch {

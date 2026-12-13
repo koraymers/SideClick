@@ -46,22 +46,14 @@ struct SideClickApp: App {
         }
         .defaultSize(width: 600, height: 480)
         .windowResizability(.contentMinSize)
-
-        MenuBarExtra {
-            MenuBarView()
-                .environmentObject(appState)
-                .id(appState.languageRenderToken)
-        } label: {
-            Image(systemName: appState.menuBarIconName)
-                .accessibilityLabel(L10n.text(.appName))
-        }
-        .menuBarExtraStyle(.menu)
     }
 }
 
 private struct RootContentView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var didHandleInitialLaunchVisibility = false
 
     var body: some View {
         Group {
@@ -74,6 +66,23 @@ private struct RootContentView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: appState.showOnboarding)
+        .onAppear {
+            appState.registerOpenWindowHandler { windowID in
+                openWindow(id: windowID)
+            }
+            guard !didHandleInitialLaunchVisibility else { return }
+            didHandleInitialLaunchVisibility = true
+            // Kullanıcı "Başlangıçta tercihleri göster" seçeneğini kapattıysa ve izinler tamsa pencereyi sessizce gizle.
+            if !appState.config.showPreferencesOnLaunch && !appState.showOnboarding {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    for window in NSApp.windows where DockVisibilityController.isMainAppWindow(window) {
+                        window.close()
+                    }
+                    DockVisibilityController.hideFromDockIfNoWindowsVisible()
+                }
+            }
+        }
     }
 }
 
@@ -108,6 +117,10 @@ enum DockVisibilityController {
             NSApp.deactivate()
         }
     }
+}
+
+extension Notification.Name {
+    static let sideClickReopenSettingsRequested = Notification.Name("SideClick.reopenSettingsRequested")
 }
 
 final class SideClickAppDelegate: NSObject, NSApplicationDelegate {
@@ -168,7 +181,8 @@ final class SideClickAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         DockVisibilityController.showInDock()
         if !flag {
-            for window in sender.windows where window.title == L10n.text(.appName) {
+            NotificationCenter.default.post(name: .sideClickReopenSettingsRequested, object: nil)
+            for window in sender.windows where DockVisibilityController.isMainAppWindow(window) {
                 window.center()
                 window.makeKeyAndOrderFront(nil)
             }

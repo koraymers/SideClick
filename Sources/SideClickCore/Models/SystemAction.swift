@@ -65,6 +65,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
     case middleClick
 
     // SideClick Kontrol
+    case openAppWheel
     case toggleSmoothScroll
     case toggleReverseScroll
     case openMonitor
@@ -73,7 +74,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
 
     public var isInternalSideClickAction: Bool {
         switch self {
-        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor:
+        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel:
             return true
         default:
             return false
@@ -146,6 +147,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleSmoothScroll: return "Yumuşak Kaydırmayı Aç / Kapat"
             case .toggleReverseScroll: return "Ters Kaydırmayı Aç / Kapat"
             case .openMonitor: return "Fare Testini Aç"
+            case .openAppWheel: return "Uygulama Tekerleğini Aç"
             }
 
         case .english:
@@ -208,6 +210,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleSmoothScroll: return "Toggle Smooth Scrolling"
             case .toggleReverseScroll: return "Toggle Reverse Scrolling"
             case .openMonitor: return "Open Mouse Test"
+            case .openAppWheel: return "Open App Wheel"
             }
 
         case .spanish:
@@ -270,6 +273,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleSmoothScroll: return "Activar / Desactivar desplazamiento suave"
             case .toggleReverseScroll: return "Activar / Desactivar desplazamiento invertido"
             case .openMonitor: return "Abrir prueba de ratón"
+            case .openAppWheel: return "Abrir rueda de apps"
             }
 
         case .simplifiedChinese:
@@ -332,6 +336,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleSmoothScroll: return "开启 / 关闭平滑滚动"
             case .toggleReverseScroll: return "开启 / 关闭反向滚动"
             case .openMonitor: return "打开鼠标测试"
+            case .openAppWheel: return "打开应用转盘"
             }
 
         case .german:
@@ -394,6 +399,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleSmoothScroll: return "Sanftes Scrollen ein / aus"
             case .toggleReverseScroll: return "Umgekehrtes Scrollen ein / aus"
             case .openMonitor: return "Maustest öffnen"
+            case .openAppWheel: return "App-Rad öffnen"
             }
 
         case .french:
@@ -456,6 +462,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleSmoothScroll: return "Activer / Désactiver le défilement fluide"
             case .toggleReverseScroll: return "Activer / Désactiver l'inversion"
             case .openMonitor: return "Ouvrir le test souris"
+            case .openAppWheel: return "Ouvrir la roue d'apps"
             }
         }
     }
@@ -483,7 +490,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             return L10n.text(.catSystemTools, language: language)
         case .doubleClick, .middleClick:
             return L10n.text(.catMouseMacros, language: language)
-        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor:
+        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel:
             return L10n.text(.catSideClickControl, language: language)
         }
     }
@@ -548,6 +555,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
         case .toggleSmoothScroll: return "waveform.path"
         case .toggleReverseScroll: return "arrow.up.arrow.down"
         case .openMonitor: return "waveform.path.ecg"
+        case .openAppWheel: return "dial.medium.fill"
         }
     }
 

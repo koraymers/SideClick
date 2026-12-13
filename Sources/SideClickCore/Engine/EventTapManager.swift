@@ -16,6 +16,8 @@ public final class EventTapManager: @unchecked Sendable {
     private var isCapturingButton: Bool = false
     private var consumedButtons: Set<Int> = []
     private var isMonitorLoggingEnabled: Bool = false
+    private var fnStateMachine = FnTriggerStateMachine()
+    private var wheelHoldMouseButton: Int?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -28,6 +30,7 @@ public final class EventTapManager: @unchecked Sendable {
     public var onMouseButtonActivity: (@Sendable (Int, Bool) -> Void)?
     public var onMappingTriggered: (@Sendable (ButtonMapping) -> Void)?
     public var onInternalAction: (@Sendable (SystemAction) -> Void)?
+    public var onFnTriggerAction: (@Sendable (FnTriggerAction) -> Void)?
     public var onMonitorEntry: (@Sendable (MouseMonitorEntry) -> Void)?
     public var onStateChanged: (@Sendable (EventTapState) -> Void)?
 
@@ -58,15 +61,34 @@ public final class EventTapManager: @unchecked Sendable {
 
     public func updateConfig(_ newConfig: AppConfig) {
         lock.lock()
+        let wasPaused = self.config.isPaused
+        let mappingsChanged = self.config.mappings != newConfig.mappings
+        let shouldCancelFn = (newConfig.isPaused || !newConfig.radialLauncher.isEnabled || !newConfig.radialLauncher.trigger.isFnKey)
+            && fnStateMachine.isWheelActiveFromFn
+        if newConfig.isPaused || !newConfig.radialLauncher.isEnabled || !newConfig.radialLauncher.trigger.isFnKey {
+            fnStateMachine.reset()
+        }
+        let shouldCancelMouseWheel = (newConfig.isPaused || !newConfig.radialLauncher.isEnabled) && wheelHoldMouseButton != nil
+        if newConfig.isPaused || !newConfig.radialLauncher.isEnabled {
+            wheelHoldMouseButton = nil
+        }
         self.config = newConfig
-        self.consumedButtons.removeAll()
+        if mappingsChanged || newConfig.isPaused {
+            self.consumedButtons.removeAll()
+        }
         lock.unlock()
+
+        if (shouldCancelFn || shouldCancelMouseWheel), let fnCallback = onFnTriggerAction {
+            DispatchQueue.main.async {
+                fnCallback(.cancelWheel)
+            }
+        }
 
         if newConfig.isPaused || !newConfig.scroll.smoothScrollEnabled {
             scrollEngine.stop()
         }
-        // Yeni şablon veya kısayol eklendiğinde pasifleşmiş olabilecek tap'i anında tazele.
-        if let tap = eventTap, !newConfig.isPaused {
+        // Yalnızca duraklatmadan çıkıldığında veya kısayollar değiştiğinde tap'i yeniden etkinleştir (her slider hareketinde IPC yapma).
+        if let tap = eventTap, !newConfig.isPaused, (wasPaused || mappingsChanged) {
             CGEvent.tapEnable(tap: tap, enable: true)
         }
     }
@@ -96,7 +118,8 @@ public final class EventTapManager: @unchecked Sendable {
         let mask: CGEventMask =
             (1 << CGEventType.otherMouseDown.rawValue) |
             (1 << CGEventType.otherMouseUp.rawValue) |
-            (1 << CGEventType.scrollWheel.rawValue)
+            (1 << CGEventType.scrollWheel.rawValue) |
+            (1 << CGEventType.flagsChanged.rawValue)
 
         let userInfo = Unmanaged.passUnretained(self).toOpaque()
 
@@ -145,6 +168,8 @@ public final class EventTapManager: @unchecked Sendable {
 
         lock.lock()
         consumedButtons.removeAll()
+        fnStateMachine.reset()
+        wheelHoldMouseButton = nil
         lock.unlock()
 
         state = .stopped
@@ -194,6 +219,34 @@ public final class EventTapManager: @unchecked Sendable {
         let currentConfig = config
         let logMonitor = isMonitorLoggingEnabled
         lock.unlock()
+
+        // 0. Yardımcı Tuş (Modifier / Fn) Değişimi — Yalnızca App Wheel Fn (Globe) tetikleyicisi için (asla keyDown dinlemez).
+        if type == .flagsChanged {
+            let isFnPressed = event.flags.contains(.maskSecondaryFn)
+            let hasOtherModifiers = !modifiers.isEmpty
+            let fnEnabled = currentConfig.radialLauncher.isEnabled
+                && currentConfig.radialLauncher.trigger.isFnKey
+                && !currentConfig.isPaused
+                && !capturing
+
+            lock.lock()
+            let fnAction = fnStateMachine.handleFlagsChanged(
+                isFnPressed: isFnPressed,
+                hasOtherModifiers: hasOtherModifiers,
+                mode: currentConfig.radialLauncher.activationMode,
+                isEnabled: fnEnabled,
+                doublePressToTrigger: currentConfig.radialLauncher.doublePressToTrigger,
+                timestamp: ProcessInfo.processInfo.systemUptime
+            )
+            lock.unlock()
+
+            if fnAction != .none, let fnCallback = onFnTriggerAction {
+                DispatchQueue.main.async {
+                    fnCallback(fnAction)
+                }
+            }
+            return Unmanaged.passUnretained(event)
+        }
 
         let policy = EffectiveAppPolicy.resolve(bundleIdentifier: frontApp.bundleIdentifier, config: currentConfig)
 
@@ -274,25 +327,82 @@ public final class EventTapManager: @unchecked Sendable {
 
         // 2. Normal çalışma modu: mouseUp için önceki mouseDown tüketildiyse bunu da tüket.
         if type == .otherMouseUp {
+            lock.lock()
+            let wasWheelHoldButton = (wheelHoldMouseButton == buttonNumber)
+            if wasWheelHoldButton {
+                wheelHoldMouseButton = nil
+            }
+            lock.unlock()
+
+            if wasWheelHoldButton, let wheelCallback = onFnTriggerAction {
+                DispatchQueue.main.async {
+                    wheelCallback(.commitAndCloseWheel)
+                }
+            }
             return wasConsumed ? nil : Unmanaged.passUnretained(event)
         }
 
-        // 3. mouseDown: aktif uygulama politikası izin veriyorsa kural eşleştirmesi yap.
+        // 3. mouseDown: aktif uygulama politikası izin veriyorsa önce hazır Orta Tık App Wheel switch'ini, sonra kuralları kontrol et.
         if type == .otherMouseDown {
+            // 3a. App Wheel sekmesindeki hazır "Fare Orta Tık (M3) ile App Wheel Aç" anahtarı
+            if policy.buttonRemappingEnabled,
+               buttonNumber == 2,
+               modifiers.isEmpty,
+               currentConfig.radialLauncher.isEnabled,
+               currentConfig.radialLauncher.middleClickOpensWheel
+            {
+                lock.lock()
+                consumedButtons.insert(buttonNumber)
+                let isHoldMode = (currentConfig.radialLauncher.activationMode == .holdAndRelease)
+                if isHoldMode {
+                    wheelHoldMouseButton = buttonNumber
+                }
+                lock.unlock()
+
+                let wheelAction: FnTriggerAction = isHoldMode ? .openWheel : .toggleWheel
+                if let wheelCallback = onFnTriggerAction {
+                    DispatchQueue.main.async {
+                        wheelCallback(wheelAction)
+                    }
+                }
+                if logMonitor {
+                    emitMonitorEntry(
+                        kind: .buttonMatched,
+                        summary: MouseTrigger(buttonNumber: 2).displayTitle,
+                        detail: "→ \(SystemAction.openAppWheel.title)",
+                        appName: frontApp.appName
+                    )
+                }
+                return nil
+            }
+
             if policy.buttonRemappingEnabled,
                let mapping = RuleMatcher.match(buttonNumber: buttonNumber, modifiers: modifiers, in: currentConfig)
             {
                 lock.lock()
                 consumedButtons.insert(buttonNumber)
+                let isWheelHoldMapping = (mapping.action == .systemAction(.openAppWheel)
+                    && currentConfig.radialLauncher.activationMode == .holdAndRelease)
+                if isWheelHoldMapping {
+                    wheelHoldMouseButton = buttonNumber
+                }
                 lock.unlock()
 
-                let action = mapping.action
-                let internalHandler = onInternalAction
-                DispatchQueue.global(qos: .userInteractive).async {
-                    ActionDispatcher.dispatch(action) { internalAction in
-                        if let internalHandler {
-                            DispatchQueue.main.async {
-                                internalHandler(internalAction)
+                if isWheelHoldMapping {
+                    if let wheelCallback = onFnTriggerAction {
+                        DispatchQueue.main.async {
+                            wheelCallback(.openWheel)
+                        }
+                    }
+                } else {
+                    let action = mapping.action
+                    let internalHandler = onInternalAction
+                    DispatchQueue.global(qos: .userInteractive).async {
+                        ActionDispatcher.dispatch(action) { internalAction in
+                            if let internalHandler {
+                                DispatchQueue.main.async {
+                                    internalHandler(internalAction)
+                                }
                             }
                         }
                     }

@@ -106,3 +106,58 @@ struct SCStatusPill: View {
         }
     }
 }
+
+/// App Wheel ve İnteraktif Fare Şeması demo/önizleme alanlarını kontrollerden ayrıştıran
+/// noktalı ızgara arka planlı vitrin (stage) bileşeni.
+struct SCDottedGridStage<Content: View>: View {
+    let tokens: SideClickTokens
+    var isHighlighted: Bool = false
+    var minHeight: CGFloat = 220
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ZStack {
+            SCDottedGridPattern(isDark: tokens.isDark)
+                .equatable()
+                .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous))
+
+            content()
+        }
+        .frame(maxWidth: .infinity, minHeight: minHeight)
+        .background(
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
+                .fill(tokens.isDark ? Color.black.opacity(0.28) : Color.black.opacity(0.04))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
+                .stroke(
+                    isHighlighted ? tokens.accentBorder : tokens.borderSubtle,
+                    lineWidth: isHighlighted ? 1.4 : 1
+                )
+        }
+    }
+}
+
+/// Hafif 14 pt aralıklı noktalı ızgara tuvali (Equatable + Metal drawingGroup önbellekli).
+struct SCDottedGridPattern: View, Equatable {
+    let isDark: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let spacing: CGFloat = 14
+            let dotSize: CGFloat = 1.6
+            let color = isDark ? Color.white.opacity(0.11) : Color.black.opacity(0.10)
+            var y: CGFloat = spacing / 2
+            while y < size.height {
+                var x: CGFloat = spacing / 2
+                while x < size.width {
+                    let rect = CGRect(x: x - dotSize / 2, y: y - dotSize / 2, width: dotSize, height: dotSize)
+                    context.fill(Path(ellipseIn: rect), with: .color(color))
+                    x += spacing
+                }
+                y += spacing
+            }
+        }
+        .drawingGroup()
+    }
+}

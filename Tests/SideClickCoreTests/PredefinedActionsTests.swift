@@ -25,7 +25,8 @@ struct PredefinedActionsTests {
         let expectedInternal: Set<SystemAction> = [
             .toggleSmoothScroll,
             .toggleReverseScroll,
-            .openMonitor
+            .openMonitor,
+            .openAppWheel
         ]
         let actualInternal = Set(SystemAction.allCases.filter(\.isInternalSideClickAction))
         #expect(actualInternal == expectedInternal)

@@ -21,8 +21,8 @@ struct GeneralSettingsView: View {
     }
 
     private var appVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.2"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "4"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.3"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
         return "\(short) (\(build))"
     }
 
@@ -161,7 +161,7 @@ struct GeneralSettingsView: View {
                     .padding(.vertical, 2)
                 }
 
-                // 3. Başlangıç
+                // 3. Başlangıç & Pencere / Menü Çubuğu Görünürlüğü
                 Section(L10n.text(.generalSectionStartup)) {
                     Toggle(L10n.text(.generalLaunchAtLogin), isOn: Binding(
                         get: { appState.launchAtLogin.isEnabled },
@@ -172,6 +172,26 @@ struct GeneralSettingsView: View {
                         Text(error)
                             .font(.caption)
                             .foregroundStyle(.orange)
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Toggle(L10n.text(.generalHideMenuBarIcon), isOn: Binding(
+                            get: { appState.config.hideMenuBarIcon },
+                            set: { appState.setHideMenuBarIcon($0) }
+                        ))
+                        Text(L10n.text(.generalHideMenuBarIconDesc))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Toggle(L10n.text(.generalShowPreferencesOnLaunch), isOn: Binding(
+                            get: { appState.config.showPreferencesOnLaunch },
+                            set: { appState.setShowPreferencesOnLaunch($0) }
+                        ))
+                        Text(L10n.text(.generalShowPreferencesOnLaunchDesc))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
 

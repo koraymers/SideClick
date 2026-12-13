@@ -432,6 +432,96 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case pauseHotkeyRequiresModifier
     case pauseHotkeyRecordPrompt
     case pauseHotkeyResetDefault
+
+    // Radyal Uygulama Tekerleği (App Wheel)
+    case tabAppWheel
+    case menuOpenAppWheel
+    case wheelHeaderTitle
+    case wheelHeaderSubtitle
+    case wheelEnableToggle
+    case wheelTestButton
+    case wheelTriggerSectionTitle
+    case wheelTriggerKeyLabel
+    case wheelTriggerFnOption
+    case wheelTriggerCustomOption
+    case wheelTriggerDisabledOption
+    case wheelActivationModeLabel
+    case wheelModeHoldAndRelease
+    case wheelModeTapToToggle
+    case wheelSourceModeLabel
+    case wheelSourceCustom
+    case wheelSourceRunning
+    case wheelPositionModeLabel
+    case wheelPositionCursor
+    case wheelPositionCenter
+    case wheelFnGlobeTip
+    case wheelPaletteSectionTitle
+    case wheelAddAppButton
+    case wheelAddFileOrFolderButton
+    case wheelAddRunningMenu
+    case wheelResetDefaultApps
+    case wheelDropZoneHint
+    case wheelHideOthersOption
+    case wheelToggleHideOption
+    case wheelActivateAllWindowsOption
+    case wheelAppearanceSectionTitle
+    case wheelDiameterLabel
+    case wheelThicknessLabel
+    case wheelIconSizeLabel
+    case wheelToleranceLabel
+    case wheelShowCenterLabelToggle
+    case wheelShowRunningDotsToggle
+    case wheelInstantAppearanceToggle
+    case wheelCenterCancelHint
+    case wheelCenterRunningBadge
+    case wheelCenterHiddenBadge
+    case wheelKeyboardLegend
+    case wheelEmptyRunningApps
+    case wheelStatusInstalledMissing
+
+    // Genel Ayarlar & Gelişmiş App Wheel Tercihleri
+    case generalHideMenuBarIcon
+    case generalHideMenuBarIconDesc
+    case generalShowPreferencesOnLaunch
+    case generalShowPreferencesOnLaunchDesc
+    case wheelHideOtherAppsGlobal
+    case wheelHideOtherAppsGlobalDesc
+    case wheelDoublePressToggle
+    case wheelDoublePressDesc
+    case wheelResetTriggerButton
+    case wheelSizeTiny
+    case wheelSizeSmall
+    case wheelSizeMedium
+    case wheelSizeLarge
+    case wheelSizeXLarge
+    case wheelDisplayModeLabel
+    case wheelAddNewItemButton
+    case wheelShowAppNamesToggle
+    case wheelOtherPreferencesTitle
+    case wheelShowWithAnimationToggle
+    case wheelAnimateSelectionToggle
+    case wheelKeepVisibleAfterSwitchToggle
+    case wheelAllowKeyboardSelectionToggle
+    case wheelAllowKeyboardSelectionDesc
+    case wheelEnableHapticToggle
+    case wheelSelectionToleranceToggle
+    case wheelSelectionDistanceLabel
+    case wheelExcludeFromRunningOption
+    case wheelImportPaletteTooltip
+    case wheelExportPaletteTooltip
+    case wheelResetAllButton
+    case wheelResetAllConfirmTitle
+    case wheelHapticIntensityLabel
+    case wheelHapticLight
+    case wheelHapticMedium
+    case wheelHapticStrong
+    case wheelHapticTestButton
+    case wheelMiddleClickToggle
+    case wheelMiddleClickDesc
+    case wheelAnimationSpeedLabel
+    case wheelAnimSpeedFast
+    case wheelAnimSpeedMedium
+    case wheelAnimSpeedSlow
 }
 
 /// 6 dilli (TR / EN / ES / zh-Hans / DE / FR) tip-güvenli yerelleştirme motoru.
@@ -566,6 +656,31 @@ public enum L10n {
         case .simplifiedChinese: return "已导入 \(mappings) 个快捷键和 \(exceptions) 条应用例外。"
         case .german: return "\(mappings) Kurzbefehle und \(exceptions) Ausnahmen importiert."
         case .french: return "\(mappings) raccourcis et \(exceptions) exceptions importés."
+        }
+    }
+
+    public static func wheelItemKind(_ kind: RadialWheelItemKind, language: AppLanguage = AppLanguage.current) -> String {
+        switch (kind, language) {
+        case (.application, .turkish): return "Uygulama"
+        case (.application, .english): return "App"
+        case (.application, .spanish): return "App"
+        case (.application, .simplifiedChinese): return "应用"
+        case (.application, .german): return "App"
+        case (.application, .french): return "App"
+
+        case (.folder, .turkish): return "Klasör"
+        case (.folder, .english): return "Folder"
+        case (.folder, .spanish): return "Carpeta"
+        case (.folder, .simplifiedChinese): return "文件夹"
+        case (.folder, .german): return "Ordner"
+        case (.folder, .french): return "Dossier"
+
+        case (.file, .turkish): return "Dosya"
+        case (.file, .english): return "File"
+        case (.file, .spanish): return "Archivo"
+        case (.file, .simplifiedChinese): return "文件"
+        case (.file, .german): return "Datei"
+        case (.file, .french): return "Fichier"
         }
     }
 }

@@ -174,6 +174,67 @@ public final class ConfigStore: Sendable {
             result.pauseHotkey = GlobalHotkeyManager.isValidGlobalHotkey(normalized) ? normalized : nil
         }
 
+        // Radyal Uygulama Tekerleği (App Wheel) sayısal sınırlar, tetikleyici ve öğe sanitizasyonu.
+        result.radialLauncher.diameter = clampFinite(
+            result.radialLauncher.diameter,
+            to: 220.0...420.0,
+            default: RadialLauncherConfig.defaultDiameter
+        )
+        result.radialLauncher.ringThickness = clampFinite(
+            result.radialLauncher.ringThickness,
+            to: 56.0...120.0,
+            default: RadialLauncherConfig.defaultRingThickness
+        )
+        result.radialLauncher.iconSize = clampFinite(
+            result.radialLauncher.iconSize,
+            to: 32.0...64.0,
+            default: RadialLauncherConfig.defaultIconSize
+        )
+        result.radialLauncher.selectionTolerance = clampFinite(
+            result.radialLauncher.selectionTolerance,
+            to: 0.0...360.0,
+            default: RadialLauncherConfig.defaultSelectionTolerance
+        )
+        result.radialLauncher.hapticIntensity = clampFinite(
+            result.radialLauncher.hapticIntensity,
+            to: 0.0...1.0,
+            default: RadialLauncherConfig.defaultHapticIntensity
+        )
+        if case .keyCombo(let combo) = result.radialLauncher.trigger {
+            let normalized = KeyCombo(
+                keyCode: combo.keyCode,
+                modifiers: combo.modifiers.intersection(.allSupported)
+            )
+            result.radialLauncher.trigger = GlobalHotkeyManager.isValidGlobalHotkey(normalized)
+                ? .keyCombo(normalized)
+                : .fnKey
+        }
+        var sanitizedWheelItems: [RadialWheelItem] = []
+        sanitizedWheelItems.reserveCapacity(min(result.radialLauncher.items.count, RadialLauncherConfig.maxItemsCount))
+        for item in result.radialLauncher.items {
+            var copy = item
+            copy.displayName = truncateString(
+                item.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+                maxLength: Self.maxStringLength
+            )
+            if let bid = item.bundleIdentifier {
+                let clean = truncateString(bid.trimmingCharacters(in: .whitespacesAndNewlines), maxLength: Self.maxStringLength)
+                copy.bundleIdentifier = clean.isEmpty ? nil : clean
+            }
+            if let path = item.path {
+                let clean = truncateString(path.trimmingCharacters(in: .whitespacesAndNewlines), maxLength: Self.maxStringLength)
+                copy.path = clean.isEmpty ? nil : clean
+            }
+            guard !copy.displayName.isEmpty, copy.bundleIdentifier != nil || copy.path != nil else {
+                continue
+            }
+            sanitizedWheelItems.append(copy)
+            if sanitizedWheelItems.count >= RadialLauncherConfig.maxItemsCount {
+                break
+            }
+        }
+        result.radialLauncher.items = sanitizedWheelItems
+
         return result
     }
 

@@ -181,7 +181,7 @@ public enum ActionDispatcher {
             postSyntheticMiddleClick()
 
         // SideClick Kontrol (dispatch() tarafından onInternalAction ile ele alınır)
-        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor:
+        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel:
             break
         }
     }

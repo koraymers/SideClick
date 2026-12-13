@@ -357,8 +357,8 @@ do {
     check(grouped.count == SystemAction.allCases.count && Set(grouped).count == SystemAction.allCases.count, "All 47 SystemActions uniquely categorized")
     check(SystemAction.allCases.allSatisfy { !$0.title.isEmpty && !$0.category.isEmpty && !$0.sfSymbolName.isEmpty }, "All SystemActions have valid title/category/SF Symbol")
 
-    let expectedInternal: Set<SystemAction> = [.toggleSmoothScroll, .toggleReverseScroll, .openMonitor]
-    check(Set(SystemAction.allCases.filter(\.isInternalSideClickAction)) == expectedInternal, "Exactly 3 internal SideClick control actions flagged")
+    let expectedInternal: Set<SystemAction> = [.toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel]
+    check(Set(SystemAction.allCases.filter(\.isInternalSideClickAction)) == expectedInternal, "Exactly 4 internal SideClick control actions flagged")
 
     var allPresetsValid = true
     for preset in MappingPreset.allCases {
@@ -611,6 +611,286 @@ do {
     let unsafeHotkeyRaw = try JSONEncoder().encode(AppConfig(pauseHotkey: KeyCombo(keyCode: UInt16(kVK_ANSI_A), modifiers: [])))
     let sanitizedHotkey = try store.importConfig(from: unsafeHotkeyRaw)
     check(sanitizedHotkey.pauseHotkey == nil, "Security: importConfig strips modifier-less single-key pauseHotkey")
+
+    // [9] App Wheel (Radial Launcher)
+    print("\n[9] App Wheel (Radial Launcher)")
+    let defaultWheel = RadialLauncherConfig()
+    let pocItemsTR = RadialLauncherConfig.defaultPoCItems(language: .turkish)
+    check(
+        defaultWheel.isEnabled &&
+        defaultWheel.trigger == .fnKey &&
+        defaultWheel.activationMode == .holdAndRelease &&
+        defaultWheel.positionMode == .atCursor &&
+        defaultWheel.sourceMode == .customItems &&
+        pocItemsTR.count == 5 &&
+        pocItemsTR.compactMap(\.bundleIdentifier) == [
+            "com.google.Chrome",
+            "com.apple.mail",
+            "com.apple.calculator",
+            "com.apple.systempreferences",
+            "com.apple.finder"
+        ],
+        "RadialLauncherConfig: default Fn Hold & Release at cursor with 5 PoC apps"
+    )
+
+    let topPt = RadialWheelMath.itemOffset(index: 0, total: 4, ringMidRadius: 100)
+    let rightPt = RadialWheelMath.itemOffset(index: 1, total: 4, ringMidRadius: 100)
+    check(abs(topPt.x) < 0.001 && abs(topPt.y + 100) < 0.001 && abs(rightPt.x - 100) < 0.001 && abs(rightPt.y) < 0.001, "RadialWheelMath: itemOffset aligns 12 o'clock & 3 o'clock accurately")
+    check(
+        RadialWheelMath.sliceIndex(dx: 0, dy: 0, itemCount: 5, innerDeadZoneRadius: 50, outerMaxRadius: 200) == nil &&
+        RadialWheelMath.sliceIndex(dx: 0, dy: -260, itemCount: 5, innerDeadZoneRadius: 50, outerMaxRadius: 200) == nil &&
+        RadialWheelMath.sliceIndex(dx: 0, dy: -90, itemCount: 4, innerDeadZoneRadius: 40, outerMaxRadius: 200) == 0 &&
+        RadialWheelMath.sliceIndex(dx: 90, dy: 0, itemCount: 4, innerDeadZoneRadius: 40, outerMaxRadius: 200) == 1 &&
+        RadialWheelMath.sliceIndex(dx: 0, dy: 90, itemCount: 4, innerDeadZoneRadius: 40, outerMaxRadius: 200) == 2 &&
+        RadialWheelMath.sliceIndex(dx: -90, dy: 0, itemCount: 4, innerDeadZoneRadius: 40, outerMaxRadius: 200) == 3 &&
+        RadialWheelMath.sliceIndex(dx: .nan, dy: -80, itemCount: 4, innerDeadZoneRadius: 40) == nil,
+        "RadialWheelMath: sliceIndex handles 4 quadrants, center dead-zone, outer tolerance & NaN"
+    )
+
+    let screenRect = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let clampedTopRight = RadialWheelMath.clampedPanelOrigin(anchorCenter: CGPoint(x: 1435, y: 895), panelSize: CGSize(width: 300, height: 300), visibleFrame: screenRect, margin: 12)
+    let clampedBottomLeft = RadialWheelMath.clampedPanelOrigin(anchorCenter: CGPoint(x: 5, y: 5), panelSize: CGSize(width: 300, height: 300), visibleFrame: screenRect, margin: 12)
+    check(clampedTopRight == CGPoint(x: 1128, y: 588) && clampedBottomLeft == CGPoint(x: 12, y: 12), "RadialWheelMath: clampedPanelOrigin keeps wheel inside visible screen bounds")
+
+    let wheelNames = ["Google Chrome", "Mail", "Calculator", "Calendar", "Finder"]
+    check(
+        RadialWheelMath.steppedIndex(current: 4, delta: 1, count: 5) == 0 &&
+        RadialWheelMath.steppedIndex(current: 0, delta: -1, count: 5) == 4 &&
+        RadialWheelMath.matchingIndex(forCharacter: "c", in: wheelNames, after: nil) == 2 &&
+        RadialWheelMath.matchingIndex(forCharacter: "c", in: wheelNames, after: 2) == 3 &&
+        RadialWheelMath.matchingIndex(forCharacter: "z", in: wheelNames, after: nil) == nil,
+        "RadialWheelMath: Arrow wrap-around & A-Z cyclic matching"
+    )
+
+    var fnSM = FnTriggerStateMachine()
+    let fnHoldOk =
+        fnSM.handleFlagsChanged(isFnPressed: true, hasOtherModifiers: false, mode: .holdAndRelease, isEnabled: true) == .openWheel &&
+        fnSM.handleFlagsChanged(isFnPressed: false, hasOtherModifiers: false, mode: .holdAndRelease, isEnabled: true) == .commitAndCloseWheel
+    let fnChordCancelOk =
+        fnSM.handleFlagsChanged(isFnPressed: true, hasOtherModifiers: false, mode: .holdAndRelease, isEnabled: true) == .openWheel &&
+        fnSM.handleFlagsChanged(isFnPressed: true, hasOtherModifiers: true, mode: .holdAndRelease, isEnabled: true) == .cancelWheel &&
+        fnSM.handleFlagsChanged(isFnPressed: false, hasOtherModifiers: false, mode: .holdAndRelease, isEnabled: true) == .none
+    let fnTapOk =
+        fnSM.handleFlagsChanged(isFnPressed: true, hasOtherModifiers: false, mode: .tapToToggle, isEnabled: true) == .none &&
+        fnSM.handleFlagsChanged(isFnPressed: false, hasOtherModifiers: false, mode: .tapToToggle, isEnabled: true) == .toggleWheel
+    check(fnHoldOk && fnChordCancelOk && fnTapOk, "FnTriggerStateMachine: Hold & Release, chord cancellation, and Tap to Toggle")
+
+    let customWheelCombo = KeyCombo(keyCode: UInt16(kVK_Space), modifiers: [.option])
+    let v5Config = AppConfig(
+        radialLauncher: RadialLauncherConfig(
+            isEnabled: true,
+            trigger: .keyCombo(customWheelCombo),
+            activationMode: .tapToToggle,
+            sourceMode: .runningApps,
+            positionMode: .screenCenter,
+            diameter: 320,
+            ringThickness: 84,
+            iconSize: 48,
+            selectionTolerance: 180,
+            items: [RadialWheelItem(kind: .folder, displayName: "Shared", path: "/Users/Shared")]
+        )
+    )
+    try store.save(v5Config)
+    let reloadedV5 = store.load()
+    check(
+        reloadedV5.schemaVersion == AppConfig.currentSchemaVersion &&
+        reloadedV5.radialLauncher.trigger == .keyCombo(customWheelCombo) &&
+        reloadedV5.radialLauncher.positionMode == .screenCenter &&
+        reloadedV5.radialLauncher.items.count == 1 &&
+        reloadedV5.radialLauncher.items[0].kind == .folder,
+        "ConfigStore: persists v5 radialLauncher settings & folder items"
+    )
+
+    var tooManyWheelItems: [RadialWheelItem] = [
+        RadialWheelItem(kind: .application, displayName: "Invalid", bundleIdentifier: nil, path: nil)
+    ]
+    for i in 0..<24 {
+        tooManyWheelItems.append(RadialWheelItem(kind: .file, displayName: "F\(i)", path: "/tmp/f-\(i).txt"))
+    }
+    let untrustedWheel = AppConfig(
+        radialLauncher: RadialLauncherConfig(
+            trigger: .keyCombo(KeyCombo(keyCode: UInt16(kVK_ANSI_A), modifiers: [])),
+            diameter: 9999,
+            ringThickness: -10,
+            iconSize: .nan,
+            selectionTolerance: .infinity,
+            items: tooManyWheelItems
+        )
+    )
+    let sanitizedWheel = ConfigStore.sanitize(untrustedWheel)
+    check(
+        sanitizedWheel.radialLauncher.trigger == .fnKey &&
+        sanitizedWheel.radialLauncher.diameter == 420.0 &&
+        sanitizedWheel.radialLauncher.ringThickness == 56.0 &&
+        sanitizedWheel.radialLauncher.iconSize == RadialLauncherConfig.defaultIconSize &&
+        sanitizedWheel.radialLauncher.selectionTolerance == RadialLauncherConfig.defaultSelectionTolerance &&
+        sanitizedWheel.radialLauncher.items.count == RadialLauncherConfig.maxItemsCount,
+        "Security: ConfigStore.sanitize clamps App Wheel geometry, caps items at 16, and resets unsafe trigger"
+    )
+
+    let sampleFileURL = dir.appendingPathComponent("wheel-note.txt")
+    try Data("ok".utf8).write(to: sampleFileURL)
+    let madeFolder = AppLauncherService.makeItem(from: dir)
+    let madeFile = AppLauncherService.makeItem(from: sampleFileURL)
+    check(
+        madeFolder?.kind == .folder &&
+        madeFile?.kind == .file &&
+        madeFile != nil && AppLauncherService.resolveURL(for: madeFile!) != nil &&
+        AppLauncherService.resolveURL(for: RadialWheelItem(kind: .file, displayName: "Missing", path: "/nonexistent/sideclick-nope.txt")) == nil,
+        "AppLauncherService: classifies & resolves local folders/files safely"
+    )
+
+    let allWheelKindsLocalized = RadialWheelItemKind.allCases.allSatisfy { kind in
+        AppLanguage.allCases.allSatisfy { !L10n.wheelItemKind(kind, language: $0).isEmpty }
+    }
+    check(allWheelKindsLocalized, "L10n: wheelItemKind localized in all 6 languages")
+
+    // Size Presets (Tiny -> XLarge) & Icon Tiers
+    var sizedCfg = RadialLauncherConfig()
+    let allSizePresetsOk = RadialWheelSizePreset.allCases.count == 5 && RadialWheelSizePreset.allCases.allSatisfy { preset in
+        preset.apply(to: &sizedCfg)
+        return preset.matches(sizedCfg) && AppLanguage.allCases.allSatisfy { !preset.localizedTitle(language: $0).isEmpty }
+    }
+    check(
+        allSizePresetsOk &&
+        RadialWheelSizePreset.xlarge.diameter == 400.0 &&
+        RadialWheelSizePreset.xlarge.ringThickness == 120.0 &&
+        RadialWheelSizePreset.iconTier(for: 32) == .tiny &&
+        RadialWheelSizePreset.iconTier(for: 56) == .large &&
+        RadialWheelSizePreset.iconTier(for: 64) == .xlarge,
+        "RadialWheelSizePreset: Tiny..XLarge presets & icon tiers work cleanly in all 6 languages"
+    )
+
+    // Double-press & hold Fn trigger state machine
+    var dpSM = FnTriggerStateMachine()
+    let dpFirstIgnored =
+        dpSM.handleFlagsChanged(isFnPressed: true, hasOtherModifiers: false, mode: .holdAndRelease, isEnabled: true, doublePressToTrigger: true, timestamp: 10.0) == .none &&
+        dpSM.handleFlagsChanged(isFnPressed: false, hasOtherModifiers: false, mode: .holdAndRelease, isEnabled: true, doublePressToTrigger: true, timestamp: 10.10) == .none
+    let dpSecondOpensAndCommits =
+        dpSM.handleFlagsChanged(isFnPressed: true, hasOtherModifiers: false, mode: .holdAndRelease, isEnabled: true, doublePressToTrigger: true, timestamp: 10.25) == .openWheel &&
+        dpSM.handleFlagsChanged(isFnPressed: false, hasOtherModifiers: false, mode: .holdAndRelease, isEnabled: true, doublePressToTrigger: true, timestamp: 11.00) == .commitAndCloseWheel
+    let dpTimeoutIgnored =
+        dpSM.handleFlagsChanged(isFnPressed: true, hasOtherModifiers: false, mode: .holdAndRelease, isEnabled: true, doublePressToTrigger: true, timestamp: 20.0) == .none &&
+        dpSM.handleFlagsChanged(isFnPressed: false, hasOtherModifiers: false, mode: .holdAndRelease, isEnabled: true, doublePressToTrigger: true, timestamp: 20.10) == .none &&
+        dpSM.handleFlagsChanged(isFnPressed: true, hasOtherModifiers: false, mode: .holdAndRelease, isEnabled: true, doublePressToTrigger: true, timestamp: 20.80) == .none
+    check(dpFirstIgnored && dpSecondOpensAndCommits && dpTimeoutIgnored, "FnTriggerStateMachine: Double-press & hold window works and ignores slow taps")
+
+    // Launchy JSON Import/Export Codec & Security Scheme Guard
+    let sampleLaunchyJSON = """
+    [
+      {
+        "appData": {
+          "activateAllWindows": false,
+          "bundleId": "company.thebrowser.dia",
+          "excludeFromRunningApps": true,
+          "hideOtherApps": true,
+          "hides": false,
+          "launchArguments": "--ignored"
+        },
+        "url": "file:///Applications/Dia.app/"
+      },
+      {
+        "appData": {
+          "activateAllWindows": true,
+          "bundleId": "com.microsoft.Outlook",
+          "excludeFromRunningApps": false,
+          "hideOtherApps": false,
+          "hides": true,
+          "launchArguments": ""
+        },
+        "url": "file:///Applications/Microsoft%20Outlook.app/"
+      },
+      {
+        "url": "file:///Users/koray/Downloads/"
+      },
+      {
+        "url": "https://evil.example/app"
+      }
+    ]
+    """
+    let launchyImported = try LaunchyWheelCodec.importItems(from: Data(sampleLaunchyJSON.utf8))
+    let launchyExported = try LaunchyWheelCodec.exportLaunchyJSON(launchyImported)
+    let launchyRoundTrip = try LaunchyWheelCodec.importItems(from: launchyExported)
+    check(
+        launchyImported.count == 3 &&
+        launchyImported[0].bundleIdentifier == "company.thebrowser.dia" &&
+        launchyImported[0].excludeFromRunningApps == true &&
+        launchyImported[0].hideOthersOnLaunch == true &&
+        launchyImported[1].path == "/Applications/Microsoft Outlook.app" &&
+        launchyImported[2].kind == .folder &&
+        launchyImported[2].displayName == "Downloads" &&
+        launchyRoundTrip.count == 3,
+        "LaunchyWheelCodec: imports Launchy JSON (percent-encoded apps & folders), strips non-file URLs & round-trips"
+    )
+
+    // Extended AppConfig & RadialLauncherConfig Persistence
+    var extCfg = AppConfig(hideMenuBarIcon: true, showPreferencesOnLaunch: false)
+    extCfg.radialLauncher.doublePressToTrigger = true
+    extCfg.radialLauncher.hideOtherAppsOnSwitch = true
+    extCfg.radialLauncher.showAppNames = true
+    extCfg.radialLauncher.animateSelectionChanges = false
+    extCfg.radialLauncher.keepMenuVisibleAfterActivation = true
+    extCfg.radialLauncher.allowKeyboardSelection = false
+    extCfg.radialLauncher.enableHapticFeedback = false
+    extCfg.radialLauncher.hapticIntensity = RadialHapticPreset.strong.intensity
+    extCfg.radialLauncher.selectionToleranceEnabled = false
+    extCfg.radialLauncher.showLauncherWithAnimation = true
+    try store.save(extCfg)
+    let reloadedExt = store.load()
+    check(
+        reloadedExt.hideMenuBarIcon == true &&
+        reloadedExt.showPreferencesOnLaunch == false &&
+        reloadedExt.radialLauncher.doublePressToTrigger == true &&
+        reloadedExt.radialLauncher.hideOtherAppsOnSwitch == true &&
+        reloadedExt.radialLauncher.showAppNames == true &&
+        reloadedExt.radialLauncher.animateSelectionChanges == false &&
+        reloadedExt.radialLauncher.keepMenuVisibleAfterActivation == true &&
+        reloadedExt.radialLauncher.allowKeyboardSelection == false &&
+        reloadedExt.radialLauncher.enableHapticFeedback == false &&
+        reloadedExt.radialLauncher.hapticIntensity == RadialHapticPreset.strong.intensity &&
+        reloadedExt.radialLauncher.selectionToleranceEnabled == false &&
+        reloadedExt.radialLauncher.showLauncherWithAnimation == true,
+        "ConfigStore: persists hideMenuBarIcon, showPreferencesOnLaunch, and all extended App Wheel preferences"
+    )
+
+    // Haptic Intensity Presets (Az / Orta / Çok), default Light (0.25) & sanitization
+    let hapticPresetsOk = RadialHapticPreset.allCases.count == 3 && RadialHapticPreset.allCases.allSatisfy { preset in
+        AppLanguage.allCases.allSatisfy { !preset.localizedTitle(language: $0).isEmpty }
+    }
+    let hapticSanitized = ConfigStore.sanitize(AppConfig(radialLauncher: RadialLauncherConfig(hapticIntensity: 42.0))).radialLauncher.hapticIntensity
+    let hapticNaN = ConfigStore.sanitize(AppConfig(radialLauncher: RadialLauncherConfig(hapticIntensity: .nan))).radialLauncher.hapticIntensity
+    check(
+        hapticPresetsOk &&
+        RadialLauncherConfig().hapticIntensity == 0.25 &&
+        RadialHapticStep.resolve(intensity: 0.25, enabled: false) == .none &&
+        RadialHapticStep.resolve(intensity: 0.25, enabled: true) == .light &&
+        RadialHapticStep.resolve(intensity: 0.60, enabled: true) == .medium &&
+        RadialHapticStep.resolve(intensity: 0.80, enabled: true) == .strong &&
+        RadialHapticStep.resolve(intensity: 0.95, enabled: true) == .maximum &&
+        hapticSanitized == 1.0 &&
+        hapticNaN == 0.25,
+        "RadialHapticPreset & Step: defaults to Light (25%), resolves all tiers & clamps safely"
+    )
+
+    // Middle-Click Wheel Trigger, openAppWheel in Predefined List & Fade-in Animation Speed
+    let animSpeedsOk =
+        RadialAnimationSpeed.fast.durationSeconds < RadialAnimationSpeed.medium.durationSeconds &&
+        RadialAnimationSpeed.medium.durationSeconds < RadialAnimationSpeed.slow.durationSeconds &&
+        RadialAnimationSpeed.allCases.allSatisfy { speed in
+            AppLanguage.allCases.allSatisfy { !speed.localizedTitle(language: $0).isEmpty }
+        }
+    var midCfg = AppConfig()
+    midCfg.radialLauncher.middleClickOpensWheel = true
+    midCfg.radialLauncher.animationSpeed = .slow
+    try store.save(midCfg)
+    let reloadedMid = store.load()
+    check(
+        animSpeedsOk &&
+        SystemAction.groupedByCategory.flatMap(\.actions).contains(.openAppWheel) &&
+        reloadedMid.radialLauncher.middleClickOpensWheel == true &&
+        reloadedMid.radialLauncher.animationSpeed == .slow,
+        "App Wheel: middle-click switch, SystemAction.openAppWheel in list & fade-in speed (Fast/Medium/Slow)"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

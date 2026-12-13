@@ -3,14 +3,15 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
-VERSION="${VERSION:-1.0.2}"
+VERSION="${VERSION:-1.0.3}"
+BUILD_NUMBER="${BUILD_NUMBER:-9}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 DMG_NAME="${APP_NAME}-${VERSION}.dmg"
 DMG_PATH="${DIST_DIR}/${DMG_NAME}"
 SHA_PATH="${DMG_PATH}.sha256"
 BG_IMAGE="${ROOT_DIR}/Resources/dmg-background.png"
-VOL_NAME="${APP_NAME} Installer"
+VOL_NAME="${APP_NAME} ${VERSION} (${BUILD_NUMBER})"
 
 if [[ ! -d "${APP_BUNDLE}" ]]; then
     echo "HATA: ${APP_BUNDLE} bulunamadi. Once Scripts/build_app.sh calistirin." >&2

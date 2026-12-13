@@ -34,14 +34,27 @@ struct MappingsListView: View {
 
             ScrollView {
                 VStack(spacing: SideClickTokens.Space.lg) {
-                    // 1. İnteraktif Fare Şeması (Visual Mouse Map)
+                    // 1. İnteraktif Fare Şeması (Visual Mouse Map — App Wheel sahnesiyle birebir tasarım)
                     VisualMouseMapView(
                         model: mouseMapModel,
                         activePressedButtons: appState.livePressedButtons,
-                        theme: theme
-                    ) { buttonNumber in
-                        openEditorForButton(buttonNumber)
-                    }
+                        activeShortcutsCount: appState.activeMappingsCount,
+                        isHighlighted: !appState.config.isPaused,
+                        theme: theme,
+                        onSelectButton: { buttonNumber in
+                            openEditorForButton(buttonNumber)
+                        },
+                        onSelectPreset: { preset in
+                            if appState.config.mappings.isEmpty {
+                                appState.applyPreset(preset)
+                            } else {
+                                pendingPreset = preset
+                            }
+                        },
+                        onAddShortcut: {
+                            editorContext = MappingEditorContext(mapping: nil, initialButtonNumber: 3)
+                        }
+                    )
 
                     // 2. Kısayol Kuralları Listesi (veya boş durum)
                     if appState.config.mappings.isEmpty {

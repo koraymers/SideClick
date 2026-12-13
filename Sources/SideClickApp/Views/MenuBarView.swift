@@ -69,6 +69,12 @@ struct MenuBarView: View {
 
             Divider()
 
+            if appState.config.radialLauncher.isEnabled {
+                Button("\(L10n.text(.menuOpenAppWheel)) (\(appState.config.radialLauncher.trigger.displayTitle()))") {
+                    appState.testOpenAppWheel()
+                }
+            }
+
             Button(pauseMenuTitle) {
                 appState.togglePaused()
             }

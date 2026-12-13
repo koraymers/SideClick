@@ -8,8 +8,12 @@ import SwiftUI
 struct VisualMouseMapView: View {
     let model: VisualMouseMapModel
     let activePressedButtons: Set<Int>
+    let activeShortcutsCount: Int
+    let isHighlighted: Bool
     let theme: ThemeConfig
     let onSelectButton: (Int) -> Void
+    let onSelectPreset: (MappingPreset) -> Void
+    let onAddShortcut: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,16 +29,18 @@ struct VisualMouseMapView: View {
     }
 
     var body: some View {
-        SCSectionCard(tokens: tokens) {
-            // Üst Başlık & Canlı Basım Göstergesi
+        SCSectionCard(tokens: tokens, highlighted: isHighlighted) {
+            // Üst Başlık & Canlı Basım Göstergesi (App Wheel başlık kartıyla birebir uyumlu)
             HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Image(systemName: "computermouse.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(tokens.accent)
                         Text(L10n.text(.mouseMapTitle))
                             .font(.headline)
+                        SCKbdCap(
+                            text: "\(activeShortcutsCount)",
+                            tokens: tokens,
+                            isActive: isHighlighted
+                        )
                     }
                     Text(L10n.text(.mouseMapSubtitle))
                         .font(.caption)
@@ -62,42 +68,97 @@ struct VisualMouseMapView: View {
             }
             .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.8), value: activePressedButtons)
         } content: {
-            VStack(spacing: 12) {
-                // 3 Sütunlu Etkileşimli Şema: [Yan Tuş Çağrıları (M5/M4)] — [Fare Gövdesi] — [Orta Tuş Çağrısı (M3)]
-                HStack(alignment: .center, spacing: 16) {
-                    // Sol Sütun: Yan İleri (M5) ve Yan Geri (M4)
-                    VStack(spacing: 12) {
-                        calloutCard(for: model.sideForwardButton, alignment: .trailing)
-                        calloutCard(for: model.sideBackButton, alignment: .trailing)
-                    }
-                    .frame(maxWidth: .infinity)
-
-                    // Merkez: Şekillendirilmiş Ergonomik 2B Fare Şeması
-                    mouseSilhouette
-                        .frame(width: 146, height: 196)
-
-                    // Sağ Sütun: Orta Tuş / Tekerlek (M3) + Korumalı Sol/Sağ Bilgisi
-                    VStack(spacing: 12) {
-                        calloutCard(for: model.middleButton, alignment: .leading)
-
-                        HStack(spacing: 6) {
-                            Image(systemName: "lock.shield.fill")
-                                .font(.caption2)
-                                .foregroundStyle(tokens.statusPositive)
-                            Text(L10n.text(.mouseMapProtectedHint))
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.secondary)
+            VStack(spacing: 14) {
+                // App Wheel'deki "Display mode | Custom Palette ⌄" satırıyla birebir aynı üst kontrol şeridi
+                HStack {
+                    Text(L10n.text(.mappingsPresets))
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                    Menu {
+                        ForEach(MappingPreset.allCases) { preset in
+                            Button("\(preset.title) — \(preset.subtitle)") {
+                                onSelectPreset(preset)
+                            }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(L10n.text(.mappingsPresets))
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(tokens.accent)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(tokens.accent)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
                         .background(
-                            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                                .fill(tokens.surfaceControl)
+                            RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                                .fill(tokens.accentSoft.opacity(0.65))
                         )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                                .stroke(tokens.accentBorder.opacity(0.55), lineWidth: 1)
+                        }
                     }
-                    .frame(maxWidth: .infinity)
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
                 }
+
+                // App Wheel ile birebir aynı 254pt noktalı ızgara demo sahnesi — içinde canlı fare tıklama animasyonu
+                SCDottedGridStage(
+                    tokens: tokens,
+                    isHighlighted: !activePressedButtons.isEmpty,
+                    minHeight: 254
+                ) {
+                    // 3 Sütunlu Etkileşimli Şema: [Yan Tuş Çağrıları (M5/M4)] — [Fare Gövdesi] — [Orta Tuş Çağrısı (M3)]
+                    HStack(alignment: .center, spacing: 18) {
+                        // Sol Sütun: Yan İleri (M5) ve Yan Geri (M4)
+                        VStack(spacing: 12) {
+                            calloutCard(for: model.sideForwardButton, alignment: .trailing)
+                            calloutCard(for: model.sideBackButton, alignment: .trailing)
+                        }
+                        .frame(maxWidth: .infinity)
+
+                        // Merkez: Şekillendirilmiş Ergonomik 2B Fare Şeması
+                        mouseSilhouette
+                            .frame(width: 146, height: 196)
+
+                        // Sağ Sütun: Orta Tuş / Tekerlek (M3) + Korumalı Sol/Sağ Bilgisi
+                        VStack(spacing: 12) {
+                            calloutCard(for: model.middleButton, alignment: .leading)
+
+                            HStack(spacing: 6) {
+                                Image(systemName: "lock.shield.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(tokens.statusPositive)
+                                Text(L10n.text(.mouseMapProtectedHint))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                                    .fill(tokens.surfaceControl)
+                            )
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 16)
+                }
+
+                // App Wheel'deki tam genişlik "+ Add new item" barıyla birebir aynı "+ Yeni Kısayol" barı
+                Button {
+                    onAddShortcut()
+                } label: {
+                    Label(L10n.text(.mappingsAddNew), systemImage: "plus.circle.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(tokens.accent)
+                .controlSize(.regular)
 
                 // Ekstra Fare Tuşları (Button 5...31) — varsa veya canlı basılıyorsa gösterilir
                 if !model.extraButtons.isEmpty {
