@@ -162,10 +162,108 @@ struct ConfigStoreTests {
             ]
         )
 
-        let data = try store.exportData(for: unsafeConfig)
+        let data = try JSONEncoder().encode(unsafeConfig)
         let imported = try store.importConfig(from: data)
 
         #expect(imported.mappings.count == 1)
         #expect(imported.mappings.first?.trigger.buttonNumber == 3)
+    }
+
+    @Test("Import and load clamp extreme numeric config fields and cap collection sizes")
+    func importClampsExtremeNumericsAndCapsCollections() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigStore(fileURL: dir.appendingPathComponent("config.json"))
+
+        let longNote = String(repeating: "A", count: 1200)
+        var manyMappings: [ButtonMapping] = [
+            ButtonMapping(trigger: MouseTrigger(buttonNumber: 0), action: .disabled)
+        ]
+        for idx in 0..<320 {
+            manyMappings.append(ButtonMapping(trigger: MouseTrigger(buttonNumber: 3), action: .systemAction(.copy), note: idx == 0 ? longNote : ""))
+        }
+
+        var manyApps: [AppException] = [
+            AppException(bundleIdentifier: "com.example.dup", appName: "First", customStep: 1e30, customSpeed: -50.0, customDuration: 999.0),
+            AppException(bundleIdentifier: "com.example.dup", appName: "Duplicate", customStep: 50.0)
+        ]
+        for idx in 0..<320 {
+            manyApps.append(AppException(bundleIdentifier: "com.example.app.\(idx)", appName: "App \(idx)"))
+        }
+
+        let crafted = AppConfig(
+            isPaused: false,
+            mappings: manyMappings,
+            scroll: ScrollConfig(step: 1e30, speed: -99.0, duration: 1e10, dashMultiplier: 1e30),
+            exceptions: ExceptionConfig(mode: .blacklist, apps: manyApps),
+            theme: ThemeConfig(glassIntensity: 1e30)
+        )
+
+        let raw = try JSONEncoder().encode(crafted)
+        let imported = try store.importConfig(from: raw)
+
+        #expect(imported.theme.glassIntensity == 1.0)
+        #expect(imported.scroll.step == 100.0)
+        #expect(imported.scroll.speed == 1.0)
+        #expect(imported.scroll.duration == 5.0)
+        #expect(imported.scroll.dashMultiplier == 8.0)
+        #expect(imported.mappings.count == ConfigStore.maxMappingsCount)
+        #expect(imported.mappings.first?.note.count == ConfigStore.maxStringLength)
+        #expect(imported.exceptions.apps.count == ConfigStore.maxExceptionsCount)
+        #expect(imported.exceptions.apps.first?.customStep == 100.0)
+        #expect(imported.exceptions.apps.first?.customSpeed == 1.0)
+        #expect(imported.exceptions.apps.first?.customDuration == 5.0)
+    }
+
+    @Test("Import and bounded reader reject oversized payloads and non-regular files")
+    func importRejectsOversizedAndNonRegularFiles() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigStore(fileURL: dir.appendingPathComponent("config.json"))
+
+        let oversizedData = Data(repeating: 0x20, count: ConfigStore.maxConfigFileBytes + 1)
+        #expect(throws: ConfigStoreError.fileTooLarge(maxBytes: ConfigStore.maxConfigFileBytes)) {
+            _ = try store.importConfig(from: oversizedData)
+        }
+
+        let oversizedFile = dir.appendingPathComponent("huge.json")
+        try oversizedData.write(to: oversizedFile)
+        #expect(throws: ConfigStoreError.fileTooLarge(maxBytes: ConfigStore.maxConfigFileBytes)) {
+            _ = try store.readBoundedData(from: oversizedFile)
+        }
+
+        #expect(throws: ConfigStoreError.fileNotRegular) {
+            _ = try store.readBoundedData(from: dir)
+        }
+    }
+
+    @Test("ScrollEngine safeInt32 and transformTick never trap on extreme values")
+    func scrollEngineSafeBoundsOnExtremeValues() {
+        #expect(ScrollEngine.safeInt32(.infinity) == 0)
+        #expect(ScrollEngine.safeInt32(.nan) == 0)
+        #expect(ScrollEngine.safeInt32(1e30) == 10_000)
+        #expect(ScrollEngine.safeInt32(-1e30) == -10_000)
+
+        let stepNaN = ScrollEngine.computeSmoothingStep(remaining: .nan, duration: .infinity)
+        #expect(stepNaN.emit == 0.0 && stepNaN.nextRemaining == 0.0)
+
+        let extremeScroll = ScrollConfig(smoothScrollEnabled: false, reverseScrollEnabled: true, dashKey: .option, dashMultiplier: 1e30)
+        let policy = EffectiveAppPolicy.resolve(bundleIdentifier: nil, config: AppConfig(scroll: extremeScroll))
+        let tick = ScrollTickInput(rawLineY: 1e20, rawLineX: -1e20, isContinuous: false, modifiers: [.option])
+        let decision = ScrollEngine.transformTick(tick, scrollConfig: extremeScroll, policy: policy)
+        #expect(decision == .emitDirectLine(deltaY: -10_000, deltaX: -10_000, isDashActive: true, isHorizontalToggled: false))
+    }
+
+    @Test("ShortcutCaptureSession refuses capture when inactive or Secure Event Input is active")
+    func shortcutCaptureSecurityGuards() {
+        #expect(ShortcutCaptureSession.shouldAcceptCapture(isAppActive: true, isSecureInputEnabled: false) == true)
+        #expect(ShortcutCaptureSession.shouldAcceptCapture(isAppActive: false, isSecureInputEnabled: false) == false)
+        #expect(ShortcutCaptureSession.shouldAcceptCapture(isAppActive: true, isSecureInputEnabled: true) == false)
+
+        let inactiveSession = ShortcutCaptureSession(isActiveAppCheck: { false }, isSecureInputCheck: { false })
+        #expect(inactiveSession.start() == false)
+
+        let secureInputSession = ShortcutCaptureSession(isActiveAppCheck: { true }, isSecureInputCheck: { true })
+        #expect(secureInputSession.start() == false)
     }
 }

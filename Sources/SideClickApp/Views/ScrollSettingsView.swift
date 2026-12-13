@@ -56,18 +56,22 @@ struct ScrollSettingsView: View {
             }
 
             Section(L10n.text(.scrollSectionPhysics)) {
+                let safeStep = ConfigStore.clampFinite(scroll.step, to: 10.0...100.0, default: ScrollPreset.iphoneWeighted.step)
+                let safeSpeed = ConfigStore.clampFinite(scroll.speed, to: 1.0...10.0, default: ScrollPreset.iphoneWeighted.speed)
+                let safeDuration = ConfigStore.clampFinite(scroll.duration, to: 0.5...5.0, default: ScrollPreset.iphoneWeighted.duration)
+
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(L10n.text(.scrollStep))
                         Spacer()
-                        Text("\(Int(scroll.step.rounded())) px")
+                        Text("\(Int(safeStep.rounded())) px")
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     Slider(
                         value: Binding(
-                            get: { scroll.step },
-                            set: { value in appState.updateScrollConfig { $0.step = value } }
+                            get: { safeStep },
+                            set: { value in appState.updateScrollConfig { $0.step = ConfigStore.clampFinite(value, to: 10.0...100.0, default: ScrollPreset.iphoneWeighted.step) } }
                         ),
                         in: 10...100,
                         step: 1
@@ -79,14 +83,14 @@ struct ScrollSettingsView: View {
                     HStack {
                         Text(L10n.text(.scrollSpeed))
                         Spacer()
-                        Text(String(format: "%.1fx", scroll.speed))
+                        Text(String(format: "%.1fx", safeSpeed))
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     Slider(
                         value: Binding(
-                            get: { scroll.speed },
-                            set: { value in appState.updateScrollConfig { $0.speed = value } }
+                            get: { safeSpeed },
+                            set: { value in appState.updateScrollConfig { $0.speed = ConfigStore.clampFinite(value, to: 1.0...10.0, default: ScrollPreset.iphoneWeighted.speed) } }
                         ),
                         in: 1.0...10.0,
                         step: 0.2
@@ -98,14 +102,14 @@ struct ScrollSettingsView: View {
                     HStack {
                         Text(L10n.text(.scrollDuration))
                         Spacer()
-                        Text(String(format: "%.1f", scroll.duration))
+                        Text(String(format: "%.1f", safeDuration))
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     Slider(
                         value: Binding(
-                            get: { scroll.duration },
-                            set: { value in appState.updateScrollConfig { $0.duration = value } }
+                            get: { safeDuration },
+                            set: { value in appState.updateScrollConfig { $0.duration = ConfigStore.clampFinite(value, to: 0.5...5.0, default: ScrollPreset.iphoneWeighted.duration) } }
                         ),
                         in: 0.5...5.0,
                         step: 0.1
@@ -134,18 +138,19 @@ struct ScrollSettingsView: View {
                 }
 
                 if scroll.dashKey != .none {
+                    let safeDashMultiplier = ConfigStore.clampFinite(scroll.dashMultiplier, to: 1.5...8.0, default: 3.0)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(L10n.text(.scrollDashMultiplier))
                             Spacer()
-                            Text(String(format: "%.1fx", scroll.dashMultiplier))
+                            Text(String(format: "%.1fx", safeDashMultiplier))
                                 .font(.callout.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                         Slider(
                             value: Binding(
-                                get: { scroll.dashMultiplier },
-                                set: { value in appState.updateScrollConfig { $0.dashMultiplier = value } }
+                                get: { safeDashMultiplier },
+                                set: { value in appState.updateScrollConfig { $0.dashMultiplier = ConfigStore.clampFinite(value, to: 1.5...8.0, default: 3.0) } }
                             ),
                             in: 1.5...8.0,
                             step: 0.5

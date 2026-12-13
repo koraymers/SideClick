@@ -554,7 +554,7 @@ public final class AppState: ObservableObject {
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let data = try Data(contentsOf: url)
+            let data = try configStore.readBoundedData(from: url)
             let imported = try configStore.importConfig(from: data)
             config = imported
             persistAndSync()

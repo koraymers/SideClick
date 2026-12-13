@@ -246,9 +246,9 @@ private struct ExceptionDetailSheet: View {
         _exception = State(initialValue: exception)
         let hasCustom = (exception.customStep != nil || exception.customSpeed != nil || exception.customDuration != nil)
         _useCustomScrollPhysics = State(initialValue: hasCustom)
-        _step = State(initialValue: exception.customStep ?? 35.0)
-        _speed = State(initialValue: exception.customSpeed ?? 3.0)
-        _duration = State(initialValue: exception.customDuration ?? 2.2)
+        _step = State(initialValue: ConfigStore.clampFinite(exception.customStep ?? 35.0, to: 10.0...100.0, default: 35.0))
+        _speed = State(initialValue: ConfigStore.clampFinite(exception.customSpeed ?? 3.0, to: 1.0...10.0, default: 3.0))
+        _duration = State(initialValue: ConfigStore.clampFinite(exception.customDuration ?? 2.2, to: 0.5...5.0, default: 2.2))
     }
 
     var body: some View {
@@ -279,7 +279,8 @@ private struct ExceptionDetailSheet: View {
                     Toggle(L10n.text(.exceptionsUseCustomPhysics), isOn: $useCustomScrollPhysics)
 
                     if useCustomScrollPhysics {
-                        LabeledContent("\(L10n.text(.scrollStep)): \(Int(step.rounded())) px") {
+                        let safeStep = ConfigStore.clampFinite(step, to: 10.0...100.0, default: 35.0)
+                        LabeledContent("\(L10n.text(.scrollStep)): \(Int(safeStep.rounded())) px") {
                             Slider(value: $step, in: 10...100, step: 1)
                         }
                         LabeledContent(String(format: "%@: %.1fx", L10n.text(.scrollSpeed), speed)) {

@@ -29,18 +29,19 @@ struct GeneralSettingsView: View {
                 }
 
                 if theme.surfaceStyle.usesFrostedBlur {
+                    let safeGlassIntensity = ConfigStore.clampFinite(theme.glassIntensity, to: 0.2...1.0, default: 0.65)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(L10n.text(.themeGlassIntensityLabel))
                             Spacer()
-                            Text("\(Int((theme.glassIntensity * 100).rounded()))%")
+                            Text("\(Int((safeGlassIntensity * 100).rounded()))%")
                                 .font(.callout.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                         Slider(
                             value: Binding(
-                                get: { theme.glassIntensity },
-                                set: { value in appState.updateTheme { $0.glassIntensity = value } }
+                                get: { safeGlassIntensity },
+                                set: { value in appState.updateTheme { $0.glassIntensity = ConfigStore.clampFinite(value, to: 0.2...1.0, default: 0.65) } }
                             ),
                             in: 0.2...1.0,
                             step: 0.05

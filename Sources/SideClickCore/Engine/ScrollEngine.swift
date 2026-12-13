@@ -135,12 +135,14 @@ public final class ScrollEngine: @unchecked Sendable {
             }
         }
 
-        let dashFactor = isDashActive ? max(1.0, scrollConfig.dashMultiplier) : 1.0
+        let dashFactor = isDashActive
+            ? Self.clampFinite(scrollConfig.dashMultiplier, to: 1.0...10.0, default: 1.0)
+            : 1.0
         let useSmooth = policy.smoothScrollEnabled && !isSmoothBlockedByKey
 
         if !useSmooth {
-            let finalY = Int32((deltaY * dashFactor).rounded())
-            let finalX = Int32((deltaX * dashFactor).rounded())
+            let finalY = Self.safeInt32(deltaY * dashFactor)
+            let finalX = Self.safeInt32(deltaX * dashFactor)
             return .emitDirectLine(
                 deltaY: finalY,
                 deltaX: finalX,
@@ -158,18 +160,34 @@ public final class ScrollEngine: @unchecked Sendable {
         )
     }
 
+    public static func clampFinite(_ value: Double, to range: ClosedRange<Double>, default fallback: Double) -> Double {
+        guard value.isFinite else { return fallback }
+        return min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    public static func safeInt32(_ value: Double, limit: Int32 = 10_000) -> Int32 {
+        guard value.isFinite else { return 0 }
+        let rounded = value.rounded()
+        let bound = Double(abs(limit))
+        let clamped = min(max(rounded, -bound), bound)
+        return Int32(clamped)
+    }
+
     /// 120 Hz üstel sönümleme adımını hesaplar (emit edilecek piksel ve yeni kalan mesafe).
     public static func computeSmoothingStep(
         remaining: Double,
         duration: Double
     ) -> (emit: Double, nextRemaining: Double) {
+        guard remaining.isFinite else {
+            return (0.0, 0.0)
+        }
         if abs(remaining) < 0.35 {
             return (0.0, 0.0)
         }
         if abs(remaining) < 1.0 {
             return (remaining, 0.0)
         }
-        let clampedDuration = max(0.5, min(5.0, duration))
+        let clampedDuration = Self.clampFinite(duration, to: 0.5...5.0, default: 2.2)
         let smoothingFactor = max(0.04, min(0.38, 0.24 / clampedDuration))
         let step = remaining * smoothingFactor
         return (step, remaining - step)
@@ -218,9 +236,9 @@ public final class ScrollEngine: @unchecked Sendable {
             let elapsed = now - lastTickTimestamp
             lastTickTimestamp = now
 
+            let clampedSpeed = Self.clampFinite(policy.speed, to: 1.0...10.0, default: ScrollPreset.iphoneWeighted.speed)
             if elapsed > 0 && elapsed < 0.14 {
-                let maxGain = max(1.0, policy.speed)
-                rapidScrollStreak = min(maxGain, rapidScrollStreak + (0.28 * maxGain / 3.0))
+                rapidScrollStreak = min(clampedSpeed, rapidScrollStreak + (0.28 * clampedSpeed / 3.0))
             } else if elapsed > 0.25 {
                 rapidScrollStreak = 1.0
             }
@@ -233,10 +251,12 @@ public final class ScrollEngine: @unchecked Sendable {
                 pendingDeltaX = 0
             }
 
-            let pixelScale = max(8.0, policy.step) * rapidScrollStreak * dashFactor
-            pendingDeltaY += deltaY * pixelScale
-            pendingDeltaX += deltaX * pixelScale
-            activeDuration = max(0.5, min(5.0, policy.duration))
+            let clampedStep = Self.clampFinite(policy.step, to: 10.0...100.0, default: ScrollPreset.iphoneWeighted.step)
+            let safeDash = Self.clampFinite(dashFactor, to: 1.0...10.0, default: 1.0)
+            let pixelScale = clampedStep * rapidScrollStreak * safeDash
+            pendingDeltaY = Self.clampFinite(pendingDeltaY + (deltaY * pixelScale), to: -50_000.0...50_000.0, default: 0.0)
+            pendingDeltaX = Self.clampFinite(pendingDeltaX + (deltaX * pixelScale), to: -50_000.0...50_000.0, default: 0.0)
+            activeDuration = Self.clampFinite(policy.duration, to: 0.5...5.0, default: ScrollPreset.iphoneWeighted.duration)
             lastDashActive = isDashActive
             lastHorizontalToggled = isHorizontalToggled
 
@@ -302,8 +322,8 @@ public final class ScrollEngine: @unchecked Sendable {
         }
         lock.unlock()
 
-        let intY = Int32(nextY.emit.rounded())
-        let intX = Int32(nextX.emit.rounded())
+        let intY = Self.safeInt32(nextY.emit)
+        let intX = Self.safeInt32(nextX.emit)
 
         if intY != 0 || intX != 0 {
             postScrollEvent(deltaY: intY, deltaX: intX, units: .pixel)

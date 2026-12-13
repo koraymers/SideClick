@@ -1,7 +1,27 @@
 import Foundation
 
+/// Konfigürasyon okuma / içe aktarma sırasında oluşan güvenlik ve boyut sınır hataları.
+public enum ConfigStoreError: Error, Equatable, Sendable, LocalizedError {
+    case fileNotRegular
+    case fileTooLarge(maxBytes: Int)
+
+    public var errorDescription: String? {
+        switch self {
+        case .fileNotRegular:
+            return "Selected configuration path is not a regular file."
+        case .fileTooLarge(let maxBytes):
+            return "Configuration file exceeds the maximum allowed size (\(maxBytes) bytes)."
+        }
+    }
+}
+
 /// Uygulama ayarlarını ~/Library/Application Support/SideClick/config.json dosyasında kalıcı olarak saklar.
 public final class ConfigStore: Sendable {
+    public static let maxConfigFileBytes: Int = 1_048_576 // 1 MiB
+    public static let maxMappingsCount: Int = 256
+    public static let maxExceptionsCount: Int = 256
+    public static let maxStringLength: Int = 512
+
     public let fileURL: URL
 
     public init(fileURL: URL? = nil) {
@@ -16,6 +36,25 @@ public final class ConfigStore: Sendable {
         }
     }
 
+    /// Yalnızca düzenli dosyaları (regular file) ve izin verilen boyut sınırını aşmayan veriyi okur.
+    public func readBoundedData(from url: URL) throws -> Data {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true else {
+            throw ConfigStoreError.fileNotRegular
+        }
+        if let fileSize = values.fileSize, fileSize > Self.maxConfigFileBytes {
+            throw ConfigStoreError.fileTooLarge(maxBytes: Self.maxConfigFileBytes)
+        }
+
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: Self.maxConfigFileBytes + 1) ?? Data()
+        if data.count > Self.maxConfigFileBytes {
+            throw ConfigStoreError.fileTooLarge(maxBytes: Self.maxConfigFileBytes)
+        }
+        return data
+    }
+
     public func load() -> AppConfig {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             let defaultConfig = AppConfig()
@@ -24,14 +63,18 @@ public final class ConfigStore: Sendable {
         }
 
         do {
-            let data = try Data(contentsOf: fileURL)
+            let data = try readBoundedData(from: fileURL)
             let decoder = JSONDecoder()
             var config = try decoder.decode(AppConfig.self, from: data)
-            if config.schemaVersion < AppConfig.currentSchemaVersion {
+            let needsMigration = config.schemaVersion < AppConfig.currentSchemaVersion
+            if needsMigration {
                 config.schemaVersion = AppConfig.currentSchemaVersion
-                try? save(config)
             }
-            return config
+            let sanitized = Self.sanitize(config)
+            if needsMigration || sanitized != config {
+                try? save(sanitized)
+            }
+            return sanitized
         } catch {
             return AppConfig()
         }
@@ -41,24 +84,97 @@ public final class ConfigStore: Sendable {
         let directory = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
+        let sanitized = Self.sanitize(config)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(config)
+        let data = try encoder.encode(sanitized)
         try data.write(to: fileURL, options: [.atomic])
     }
 
     public func exportData(for config: AppConfig) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(config)
+        return try encoder.encode(Self.sanitize(config))
     }
 
     public func importConfig(from data: Data) throws -> AppConfig {
+        guard data.count <= Self.maxConfigFileBytes else {
+            throw ConfigStoreError.fileTooLarge(maxBytes: Self.maxConfigFileBytes)
+        }
+
         let decoder = JSONDecoder()
         var decoded = try decoder.decode(AppConfig.self, from: data)
         decoded.schemaVersion = AppConfig.currentSchemaVersion
-        // Güvenlik filtresi: sol (0) veya sağ (1) tık içeren bozuk dışa aktarımları temizle.
-        decoded.mappings = decoded.mappings.filter { MouseButtonLabel.isRemappable($0.trigger.buttonNumber) }
-        return decoded
+        return Self.sanitize(decoded)
+    }
+
+    /// Güvenilmez veya bozulmuş JSON verilerinden gelen sayısal alanları, koleksiyon boyutlarını ve metinleri güvenli aralıklara sınırlar.
+    public static func sanitize(_ config: AppConfig) -> AppConfig {
+        var result = config
+
+        // Tema sayısal sınırları
+        result.theme.glassIntensity = clampFinite(result.theme.glassIntensity, to: 0.2...1.0, default: 0.65)
+
+        // Kaydırma fiziği sınırları
+        result.scroll.step = clampFinite(result.scroll.step, to: 10.0...100.0, default: ScrollPreset.iphoneWeighted.step)
+        result.scroll.speed = clampFinite(result.scroll.speed, to: 1.0...10.0, default: ScrollPreset.iphoneWeighted.speed)
+        result.scroll.duration = clampFinite(result.scroll.duration, to: 0.5...5.0, default: ScrollPreset.iphoneWeighted.duration)
+        result.scroll.dashMultiplier = clampFinite(result.scroll.dashMultiplier, to: 1.5...8.0, default: 3.0)
+
+        // Kısayol listesi: sol (0) ve sağ (1) tıkı temizle, koleksiyon sayısını ve not uzunluğunu sınırla.
+        result.mappings = result.mappings
+            .filter { MouseButtonLabel.isRemappable($0.trigger.buttonNumber) }
+            .prefix(Self.maxMappingsCount)
+            .map { mapping in
+                var copy = mapping
+                copy.note = truncateString(copy.note, maxLength: Self.maxStringLength)
+                return copy
+            }
+
+        // İstisna listesi: bundleIdentifier tekilleştir, sayıyı ve özel fizik/metin alanlarını sınırla.
+        var seenBundleIDs = Set<String>()
+        var sanitizedApps: [AppException] = []
+        sanitizedApps.reserveCapacity(min(result.exceptions.apps.count, Self.maxExceptionsCount))
+        for app in result.exceptions.apps {
+            let cleanBundleID = truncateString(
+                app.bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines),
+                maxLength: Self.maxStringLength
+            )
+            guard !cleanBundleID.isEmpty, seenBundleIDs.insert(cleanBundleID).inserted else {
+                continue
+            }
+            var copy = app
+            copy.bundleIdentifier = cleanBundleID
+            copy.appName = truncateString(app.appName, maxLength: Self.maxStringLength)
+            if let path = copy.appPath {
+                copy.appPath = truncateString(path, maxLength: Self.maxStringLength)
+            }
+            if let customStep = copy.customStep {
+                copy.customStep = clampFinite(customStep, to: 10.0...100.0, default: 35.0)
+            }
+            if let customSpeed = copy.customSpeed {
+                copy.customSpeed = clampFinite(customSpeed, to: 1.0...10.0, default: 3.0)
+            }
+            if let customDuration = copy.customDuration {
+                copy.customDuration = clampFinite(customDuration, to: 0.5...5.0, default: 2.2)
+            }
+            sanitizedApps.append(copy)
+            if sanitizedApps.count >= Self.maxExceptionsCount {
+                break
+            }
+        }
+        result.exceptions.apps = sanitizedApps
+
+        return result
+    }
+
+    public static func clampFinite(_ value: Double, to range: ClosedRange<Double>, default fallback: Double) -> Double {
+        guard value.isFinite else { return fallback }
+        return min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    private static func truncateString(_ value: String, maxLength: Int) -> String {
+        guard value.count > maxLength else { return value }
+        return String(value.prefix(maxLength))
     }
 }

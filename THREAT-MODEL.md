@@ -1,0 +1,79 @@
+# Threat model: SideClick
+<!-- threat-model-format: 1 -->
+
+## System
+SideClick is a local-only, native macOS 13+ (Apple Silicon `arm64`) desktop utility written in Swift 6 and SwiftUI. It intercepts external mouse buttons and scroll-wheel events via macOS `CGEventTap` (Accessibility / Post-Event / Input Monitoring permissions) to remap mouse buttons to keyboard shortcuts or predefined macOS actions and apply smooth scrolling. It runs with the logged-in user's macOS session privileges, makes no network requests at runtime, and is distributed as a DMG installer via GitHub Releases and a Homebrew Cask (`koraymers/homebrew-tap`). `Tests/**` does not ship in the `.app` bundle.
+
+## Principals
+- P1 Untrusted external contributor / PR author: can open pull requests, issues, or supply PR branch/commit metadata to GitHub Actions CI. Controls: PR source diff, branch names, commit messages. Trusted for: nothing.
+- P2 Untrusted configuration file author: a third party who shares a `config.json` file that the user imports via SideClick's Import Settings flow. Controls: arbitrary JSON payload passed to `ConfigStore.importConfig(from:)`. Trusted for: nothing.
+- P3 Local lower-trust app or sandboxed process on the same macOS host: another local application or webpage open in a browser while SideClick runs with Accessibility/Input Monitoring TCC grants. Controls: frontmost application bundle identifier/window focus, synthetic/user input timing, local clipboard/mailto handling. Trusted for: nothing beyond its own macOS sandbox/process boundary.
+- P4 Repository maintainer / release operator: triggers `workflow_dispatch` release builds, signs/packages `.app`/`.dmg`, updates Homebrew Cask SHA-256. Controls: `inputs.version` in release workflow, build scripts, signing identity. Trusted for: repository writes and release publication (assumed).
+- P5 Local macOS user: operates SideClick UI, grants macOS TCC permissions, configures mappings and exceptions. Controls: UI interactions, config files in `~/Library/Application Support/SideClick/config.json`. Trusted for: own desktop session actions.
+
+## Assets
+- A1 User keystrokes and desktop session confidentiality: SideClick holds Accessibility / Input Monitoring (`CGEventTap`) grants; unintended keystroke interception (especially during Secure Event Input / password entry) or unintended event logging exposes sensitive user input.
+- A2 Desktop input integrity and lock-out resistance: SideClick can swallow mouse/keyboard events and inject synthetic HID events (`CGEvent.post`); an attacker-controlled config or infinite event loop can hijack clicks/keys or lock out primary mouse buttons (`0`/`1`).
+- A3 Local user privacy (local-only guarantee): SideClick promises zero telemetry, zero cloud sync, and strictly local operation; unexpected network egress or data exfiltration breaks user trust.
+- A4 Release artifact & Homebrew Cask integrity: Users install `SideClick-<version>.dmg` with ad-hoc signing (`--no-quarantine` caveat); compromised CI workflows, floating third-party actions, or unvalidated build/release inputs would ship tampered binaries with Accessibility permissions.
+
+## Wanted
+- W1 Unintended interception or leakage of user keystrokes (including during macOS Secure Event Input / password fields) or lingering keyboard event taps after shortcut capture ends. Where: S1. Why: SideClick holds global input tap privileges (assumed).
+- W2 Injection, command/script execution, or supply-chain tampering in CI workflows, DMG/app packaging scripts, or Homebrew Cask generation. Where: S4. Why: Users grant Accessibility permissions to the distributed DMG (assumed).
+- W3 Unsafe deserialization, missing validation, denial-of-service, or protection bypass when importing an untrusted `config.json` or persisting configuration files. Where: S2. Why: Users may import shared configuration files from third parties (assumed).
+- W4 Synthetic event infinite loops, unintended button lock-out, or confused-deputy execution via `NSWorkspace.open` / `mailto:` / system utility launch paths. Where: S1, S3. Why: SideClick injects HID events and opens system URLs/apps (assumed).
+
+## Not wanted
+- N1 Self-impact by P5 manually editing their own `~/Library/Application Support/SideClick/config.json` to bind a disruptive shortcut that only affects their own unlocked macOS session, unless it bypasses protected primary-click (`0`/`1`) safeguards or causes code execution.
+  Reason: trusted principal within own OS session (assumed). Source: SideClick local-utility design.
+- N2 Defects confined solely to test targets (`Tests/**`) that are not compiled into the shipped `SideClick.app` binary.
+  Reason: does not ship. Source: `Package.swift` and `Scripts/build_app.sh`.
+
+## Validation
+- V1 Every finding must name the attacker principal (P1–P4), controllable input or entry channel, violated invariant or missing control with file path and line numbers, and concrete security outcome against A1–A4.
+- V2 Local verification of core logic and regressions uses `swift run --disable-sandbox --package-path /Users/koray/.gemini/antigravity/scratch/SideClick SideClickVerify` (CommandLineTools compatible) and `swift test` in CI (`macos-15`).
+
+## Surfaces
+
+### S1 Global Event Tap, Shortcut Capture & Action Dispatch
+- paths: `Sources/SideClickCore/Engine/**`, `Sources/SideClickCore/Models/**`
+- reached by: P3, P5
+- input: macOS HID mouse button/scroll events, `NX_SYSDEFINED` hardware media events, keyboard events during shortcut capture, frontmost app `bundleIdentifier` from `NSWorkspace`.
+- invariants:
+  - I1 Synthetic events emitted by SideClick are tagged with `SideClickConstants.syntheticEventTag` and ignored on re-entry to prevent infinite loops. Enforced: `Sources/SideClickCore/Engine/ActionDispatcher.swift` `SideClickConstants.syntheticEventTag`, `Sources/SideClickCore/Engine/EventTapManager.swift` `handleEvent(type:event:)`, `Sources/SideClickCore/Engine/ShortcutCaptureSession.swift` `handleEvent(type:event:)`.
+  - I2 Primary left (`0`) and right (`1`) mouse buttons are never intercepted or remapped. Enforced: `Sources/SideClickCore/Engine/EventTapManager.swift` `handleEvent(type:event:)` via `MouseButtonLabel.isRemappable(_:)`.
+  - I3 Permanent `EventTapManager` subscribes only to `otherMouseDown`, `otherMouseUp`, and `scrollWheel` (never `keyDown`). Enforced: `Sources/SideClickCore/Engine/EventTapManager.swift` `start()`.
+  - I4 Temporary keyboard capture (`ShortcutCaptureSession`) tears down its `CGEventTap` on capture, Escape cancel, app/window focus loss, capture timeout, Secure Event Input, or `deinit`, and refuses to capture while SideClick is inactive or `IsSecureEventInputEnabled()` is true. Enforced: `Sources/SideClickCore/Engine/ShortcutCaptureSession.swift` `start()`, `stop()`, `handleEvent(type:event:)`, `shouldAcceptCapture(isAppActive:isSecureInputEnabled:)`, `Sources/SideClickApp/Views/ShortcutRecorderView.swift` `installFocusObservers()`.
+  - I11 Scroll physics and direct-line delta conversions clamp finite inputs and bound emitted `Int32` values so crafted configs cannot trap or trigger runaway scroll storms. Enforced: `Sources/SideClickCore/Engine/ScrollEngine.swift` `clampFinite(_:to:default:)`, `safeInt32(_:limit:)`, `transformTick(_:scrollConfig:policy:)`, `handleScrollEvent(_:modifiers:scrollConfig:policy:)`.
+- sinks: `CGEvent.tapCreate`, `CGEvent.post(tap: .cghidEventTap)`, `NSWorkspace.shared.openApplication`, `NSWorkspace.shared.open`.
+
+### S2 Configuration Persistence & Untrusted Import/Export
+- paths: `Sources/SideClickCore/Storage/**`, `Sources/SideClickApp/AppState.swift`
+- reached by: P2, P5
+- input: JSON bytes loaded from `~/Library/Application Support/SideClick/config.json` or imported from a user-selected file via `NSOpenPanel`.
+- invariants:
+  - I5 Imported and loaded configurations strip any mapping targeting protected primary mouse buttons (`0`/`1`), clamp all numeric fields (`glassIntensity`, `step`, `speed`, `duration`, `dashMultiplier`, custom exception physics) to safe finite ranges, deduplicate/cap collections (`256` entries), and truncate strings (`512` chars). Enforced: `Sources/SideClickCore/Storage/ConfigStore.swift` `sanitize(_:)`, `importConfig(from:)`, `load()`.
+  - I6 Configuration writes use atomic file replacement and reads require regular files within a 1 MiB byte limit. Enforced: `Sources/SideClickCore/Storage/ConfigStore.swift` `readBoundedData(from:)`, `save(_:)`, `Sources/SideClickApp/AppState.swift` `importConfigWithPanel()`.
+- sinks: `JSONDecoder.decode`, `Data.write(to:options:)`, `FileManager.createDirectory`, `AppConfig` runtime state consumed by `EventTapManager` and `ScrollEngine`.
+
+### S3 SwiftUI App UI, External URLs & Login Item Integration
+- paths: `Sources/SideClickApp/**`, `Sources/SideClickCore/Localization/**`, `Resources/Info.plist`
+- reached by: P3, P5
+- input: User UI actions, feedback form fields (`subject`, `message`), macOS locale preferences, `SMAppService` status.
+- invariants:
+  - I7 Developer contact emails are constructed via `URLComponents` with fixed `mailto` scheme and hardcoded recipient (`koray.mers@outlook.com`). Enforced: `Sources/SideClickCore/Models/DeveloperContact.swift` `directEmailURL(subject:)` and `feedbackEmailURL(...)`.
+  - I8 System Settings deep-links use hardcoded `x-apple.systempreferences:` anchors. Enforced: `Sources/SideClickCore/Engine/PermissionManager.swift` `openSystemSettings(anchor:)`.
+- sinks: `NSWorkspace.shared.open(_:)`, `SMAppService.mainApp.register()`, `Darwin._exit(0)`.
+
+### S4 Build, Packaging, DMG Installer, Homebrew Cask & GitHub Actions CI/CD
+- paths: `.github/workflows/**`, `Scripts/**`, `Casks/**`, `Resources/generate_*.swift`, `Package.swift`
+- reached by: P1, P4
+- input: PR code and git refs in `ci.yml`; `workflow_dispatch` `inputs.version` and `github.run_number` in `release.yml`; CLI arguments (`VERSION`, `SHA256`, `GITHUB_OWNER`, `GITHUB_REPO`, `SIGN_IDENTITY`) in packaging scripts.
+- invariants:
+  - I9 Release workflow is triggered only manually via `workflow_dispatch`, isolates read-only build from `contents: write` release publishing, pins all GitHub Actions to 40-char commit SHAs with `persist-credentials: false`, and validates `inputs.version` and DMG SHA-256 before publishing; CI workflow explicitly sets `permissions: contents: read`. Enforced: `.github/workflows/release.yml`, `.github/workflows/ci.yml`.
+  - I10 Built `.app` bundles are signed with Hardened Runtime (`--options runtime`, including ad-hoc builds to strip `DYLD_INSERT_LIBRARIES`) and verified with `codesign --verify --deep --strict` before packaging. Enforced: `Scripts/build_app.sh`.
+- sinks: GitHub Actions `run:` shells, `PlistBuddy`, `osascript` (AppleScript), `hdiutil`, `create-dmg`, `codesign`, `cat > Casks/sideclick.rb`, `softprops/action-gh-release`.
+
+## Global invariants
+- G1 Zero runtime network activity: `SideClickCore` and `SideClickApp` perform no `URLSession`, socket, or remote telemetry calls; external links open only on explicit user click via `NSWorkspace.shared.open`. Enforced: `Sources/SideClickCore/**`, `Sources/SideClickApp/**`.
+- G2 Local-only input processing: captured mouse/scroll events and monitor buffers remain in-memory only and are never written to disk or transmitted externally. Enforced: `Sources/SideClickCore/Engine/EventTapManager.swift`, `Sources/SideClickApp/AppState.swift`.

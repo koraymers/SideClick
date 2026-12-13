@@ -447,9 +447,100 @@ do {
             ButtonMapping(trigger: MouseTrigger(buttonNumber: 3), action: .systemAction(.navigateBack))
         ]
     )
-    let exported = try store.exportData(for: unsafe)
+    let exported = try JSONEncoder().encode(unsafe)
     let imported = try store.importConfig(from: exported)
     check(imported.mappings.count == 1 && imported.mappings[0].trigger.buttonNumber == 3, "Import strips protected and out-of-range buttons (-1, 0, 1, 32)")
+
+    // Security Audit Regression Tests
+    let longNote = String(repeating: "X", count: 1200)
+    var manyMappings: [ButtonMapping] = [
+        ButtonMapping(trigger: MouseTrigger(buttonNumber: 0), action: .disabled)
+    ]
+    for idx in 0..<320 {
+        manyMappings.append(ButtonMapping(trigger: MouseTrigger(buttonNumber: 3), action: .systemAction(.copy), note: idx == 0 ? longNote : ""))
+    }
+    var manyApps: [AppException] = [
+        AppException(bundleIdentifier: "com.example.dup", appName: "First", customStep: 1e30, customSpeed: -50.0, customDuration: 999.0),
+        AppException(bundleIdentifier: "com.example.dup", appName: "Duplicate", customStep: 50.0)
+    ]
+    for idx in 0..<320 {
+        manyApps.append(AppException(bundleIdentifier: "com.example.app.\(idx)", appName: "App \(idx)"))
+    }
+    let crafted = AppConfig(
+        isPaused: false,
+        mappings: manyMappings,
+        scroll: ScrollConfig(step: 1e30, speed: -99.0, duration: 1e10, dashMultiplier: 1e30),
+        exceptions: ExceptionConfig(mode: .blacklist, apps: manyApps),
+        theme: ThemeConfig(glassIntensity: 1e30)
+    )
+    let rawCrafted = try JSONEncoder().encode(crafted)
+    let sanitizedImport = try store.importConfig(from: rawCrafted)
+    check(
+        sanitizedImport.theme.glassIntensity == 1.0 &&
+        sanitizedImport.scroll.step == 100.0 &&
+        sanitizedImport.scroll.speed == 1.0 &&
+        sanitizedImport.scroll.duration == 5.0 &&
+        sanitizedImport.scroll.dashMultiplier == 8.0,
+        "Security: importConfig clamps extreme numeric config values safely"
+    )
+    check(
+        sanitizedImport.mappings.count == ConfigStore.maxMappingsCount &&
+        sanitizedImport.mappings.first?.note.count == ConfigStore.maxStringLength &&
+        sanitizedImport.exceptions.apps.count == ConfigStore.maxExceptionsCount &&
+        sanitizedImport.exceptions.apps.first?.customStep == 100.0 &&
+        sanitizedImport.exceptions.apps.first?.customSpeed == 1.0 &&
+        sanitizedImport.exceptions.apps.first?.customDuration == 5.0,
+        "Security: importConfig caps collections, deduplicates bundleIDs, and truncates strings"
+    )
+
+    let nanConfig = AppConfig(
+        scroll: ScrollConfig(step: .nan, speed: .infinity, duration: -.infinity, dashMultiplier: .nan),
+        theme: ThemeConfig(glassIntensity: .nan)
+    )
+    let sanitizedNaN = ConfigStore.sanitize(nanConfig)
+    check(
+        sanitizedNaN.theme.glassIntensity == 0.65 &&
+        sanitizedNaN.scroll.step == ScrollPreset.iphoneWeighted.step &&
+        sanitizedNaN.scroll.speed == ScrollPreset.iphoneWeighted.speed &&
+        sanitizedNaN.scroll.duration == ScrollPreset.iphoneWeighted.duration &&
+        sanitizedNaN.scroll.dashMultiplier == 3.0,
+        "Security: sanitize replaces NaN/Infinity with safe finite defaults"
+    )
+
+    let oversized = Data(repeating: 0x20, count: ConfigStore.maxConfigFileBytes + 1)
+    var rejectedOversized = false
+    do { _ = try store.importConfig(from: oversized) } catch ConfigStoreError.fileTooLarge { rejectedOversized = true }
+    check(rejectedOversized, "Security: importConfig rejects payloads exceeding 1 MiB")
+
+    let oversizedFileURL = dir.appendingPathComponent("huge.json")
+    try oversized.write(to: oversizedFileURL)
+    var rejectedOversizedFile = false
+    do { _ = try store.readBoundedData(from: oversizedFileURL) } catch ConfigStoreError.fileTooLarge { rejectedOversizedFile = true }
+    check(rejectedOversizedFile, "Security: readBoundedData rejects files exceeding 1 MiB")
+
+    var rejectedDirectory = false
+    do { _ = try store.readBoundedData(from: dir) } catch ConfigStoreError.fileNotRegular { rejectedDirectory = true }
+    check(rejectedDirectory, "Security: readBoundedData rejects non-regular files (directories/FIFOs)")
+
+    // ScrollEngine overflow safety
+    check(ScrollEngine.safeInt32(.infinity) == 0 && ScrollEngine.safeInt32(.nan) == 0 && ScrollEngine.safeInt32(1e30) == 10_000 && ScrollEngine.safeInt32(-1e30) == -10_000, "Security: ScrollEngine.safeInt32 never traps on NaN/Infinity/huge values")
+    let nanStep = ScrollEngine.computeSmoothingStep(remaining: .nan, duration: .infinity)
+    check(nanStep.emit == 0.0 && nanStep.nextRemaining == 0.0, "Security: computeSmoothingStep handles NaN/Infinity cleanly")
+    let extremeScroll = ScrollConfig(smoothScrollEnabled: false, reverseScrollEnabled: true, dashKey: .option, dashMultiplier: 1e30)
+    let extremePolicy = EffectiveAppPolicy.resolve(bundleIdentifier: nil, config: AppConfig(scroll: extremeScroll))
+    let extremeTick = ScrollTickInput(rawLineY: 1e20, rawLineX: -1e20, isContinuous: false, modifiers: [.option])
+    check(ScrollEngine.transformTick(extremeTick, scrollConfig: extremeScroll, policy: extremePolicy) == .emitDirectLine(deltaY: -10_000, deltaX: -10_000, isDashActive: true, isHorizontalToggled: false), "Security: transformTick clamps extreme direct-line scroll deltas without trapping")
+
+    // ShortcutCaptureSession focus & Secure Event Input guards
+    check(
+        ShortcutCaptureSession.shouldAcceptCapture(isAppActive: true, isSecureInputEnabled: false) &&
+        !ShortcutCaptureSession.shouldAcceptCapture(isAppActive: false, isSecureInputEnabled: false) &&
+        !ShortcutCaptureSession.shouldAcceptCapture(isAppActive: true, isSecureInputEnabled: true),
+        "Security: ShortcutCaptureSession.shouldAcceptCapture enforces active app & !SecureEventInput"
+    )
+    let inactiveCapture = ShortcutCaptureSession(isActiveAppCheck: { false }, isSecureInputCheck: { false })
+    let secureCapture = ShortcutCaptureSession(isActiveAppCheck: { true }, isSecureInputCheck: { true })
+    check(!inactiveCapture.start() && !secureCapture.start(), "Security: ShortcutCaptureSession.start refuses when inactive or Secure Event Input active")
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

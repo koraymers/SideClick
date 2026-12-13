@@ -15,17 +15,43 @@ public enum CapturedShortcut: Equatable, Sendable {
 /// macOS işlemeden yakalayıp doğrudan SideClick kısayol kaydedicisine aktarır.
 public final class ShortcutCaptureSession: @unchecked Sendable {
     private static let nxSystemDefinedRawValue: UInt32 = 14
+    public static let defaultTimeoutSeconds: TimeInterval = 30.0
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private var resignActiveObserver: NSObjectProtocol?
+    private var timeoutWorkItem: DispatchWorkItem?
 
     public var onCaptured: (@Sendable (CapturedShortcut) -> Void)?
     public var onCancelled: (@Sendable () -> Void)?
 
-    public init() {}
+    /// Test edilebilir güvenlik kontrol kancaları (varsayılan: canlı NSApp.isActive ve macOS IsSecureEventInputEnabled()).
+    public var isActiveAppCheck: (@Sendable () -> Bool)
+    public var isSecureInputCheck: (@Sendable () -> Bool)
+    public var timeoutSeconds: TimeInterval
+
+    public init(
+        timeoutSeconds: TimeInterval = ShortcutCaptureSession.defaultTimeoutSeconds,
+        isActiveAppCheck: @escaping @Sendable () -> Bool = {
+            guard Thread.isMainThread else { return false }
+            return MainActor.assumeIsolated { NSApp?.isActive ?? true }
+        },
+        isSecureInputCheck: @escaping @Sendable () -> Bool = {
+            IsSecureEventInputEnabled()
+        }
+    ) {
+        self.timeoutSeconds = timeoutSeconds
+        self.isActiveAppCheck = isActiveAppCheck
+        self.isSecureInputCheck = isSecureInputCheck
+    }
 
     deinit {
         stop()
+    }
+
+    /// Yalnızca SideClick aktif ön plan uygulamasıyken ve macOS Secure Event Input (parola alanı) kapalıyken yakalamaya izin verir.
+    public static func shouldAcceptCapture(isAppActive: Bool, isSecureInputEnabled: Bool) -> Bool {
+        isAppActive && !isSecureInputEnabled
     }
 
     /// NX_SYSDEFINED (subtype 8) data1 alanından F1/F2/F5/F6/F7-F12 donanım tuşlarını çözümler.
@@ -87,6 +113,14 @@ public final class ShortcutCaptureSession: @unchecked Sendable {
             return true
         }
 
+        // Güvenlik: SideClick aktif değilse veya parola alanı (Secure Event Input) açıksa global klavye tap'i açma.
+        guard Self.shouldAcceptCapture(
+            isAppActive: isActiveAppCheck(),
+            isSecureInputEnabled: isSecureInputCheck()
+        ) else {
+            return false
+        }
+
         let mask: CGEventMask =
             (1 << CGEventType.keyDown.rawValue) |
             (1 << Self.nxSystemDefinedRawValue)
@@ -110,10 +144,37 @@ public final class ShortcutCaptureSession: @unchecked Sendable {
 
         self.eventTap = tap
         self.runLoopSource = source
+
+        // Uygulama odağını kaybederse tap'in arka planda kalmasını önlemek için anında iptal et.
+        resignActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.cancelCapture()
+        }
+
+        // Unutulan yakalama oturumunun süresiz açık kalmaması için güvenlik zaman aşımı.
+        if timeoutSeconds > 0 {
+            let workItem = DispatchWorkItem { [weak self] in
+                self?.cancelCapture()
+            }
+            timeoutWorkItem = workItem
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds, execute: workItem)
+        }
+
         return true
     }
 
     public func stop() {
+        timeoutWorkItem?.cancel()
+        timeoutWorkItem = nil
+
+        if let observer = resignActiveObserver {
+            NotificationCenter.default.removeObserver(observer)
+            resignActiveObserver = nil
+        }
+
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
@@ -122,6 +183,17 @@ public final class ShortcutCaptureSession: @unchecked Sendable {
         if let source = runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
             runLoopSource = nil
+        }
+    }
+
+    private func cancelCapture() {
+        guard eventTap != nil else { return }
+        let cancelCallback = onCancelled
+        stop()
+        if let cancelCallback {
+            DispatchQueue.main.async {
+                cancelCallback()
+            }
         }
     }
 
@@ -134,7 +206,21 @@ public final class ShortcutCaptureSession: @unchecked Sendable {
     }
 
     private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+        // SideClick arka plana geçtiyse veya macOS Secure Event Input (parola girişi) aktifse tap'i kapat ve olayı yutma.
+        guard Self.shouldAcceptCapture(
+            isAppActive: isActiveAppCheck(),
+            isSecureInputEnabled: isSecureInputCheck()
+        ) else {
+            cancelCapture()
+            return Unmanaged.passUnretained(event)
+        }
+
+        if type == .tapDisabledByUserInput {
+            cancelCapture()
+            return Unmanaged.passUnretained(event)
+        }
+
+        if type == .tapDisabledByTimeout {
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }

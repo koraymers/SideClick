@@ -45,10 +45,10 @@ cp "${ROOT_DIR}/Resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
 echo "==> Uygulama ikonu (AppIcon.icns) uretiliyor..."
 swift "${ROOT_DIR}/Resources/generate_icon.swift" "${RESOURCES_DIR}/AppIcon.icns"
 
-# Kod imzalama (varsayilan: Ad-Hoc '-'; Developer ID ile --options runtime eklenir)
+# Kod imzalama (Ad-Hoc dahil Hardened Runtime '--options runtime' etkinlestirilir; DYLD_INSERT_LIBRARIES engellenir)
 echo "==> Kod imzalaniyor (kimlik: ${SIGN_IDENTITY})..."
 if [[ "${SIGN_IDENTITY}" == "-" ]]; then
-    codesign --force --deep --sign - "${APP_BUNDLE}"
+    codesign --force --deep --options runtime --sign - "${APP_BUNDLE}"
 else
     codesign --force --deep --options runtime --timestamp --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
 fi

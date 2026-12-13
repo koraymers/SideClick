@@ -8,6 +8,19 @@ GITHUB_OWNER="${3:-koraymers}"
 GITHUB_REPO="${4:-SideClick}"
 CASK_FILE="${ROOT_DIR}/Casks/sideclick.rb"
 
+if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "HATA: Gecersiz surum formati (beklenen X.Y.Z): ${VERSION}" >&2
+    exit 1
+fi
+if [[ ! "${SHA256}" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    echo "HATA: Gecersiz SHA-256 degeri (64 hex karakter beklenir)" >&2
+    exit 1
+fi
+if [[ ! "${GITHUB_OWNER}" =~ ^[A-Za-z0-9._-]+$ || ! "${GITHUB_REPO}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "HATA: Gecersiz GitHub owner/repo adi" >&2
+    exit 1
+fi
+
 cat > "${CASK_FILE}" <<EOF
 cask "sideclick" do
   version "${VERSION}"

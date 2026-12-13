@@ -125,16 +125,20 @@ private final class KeyCaptureNSView: NSView {
     private(set) var isRecording = false
 
     private let captureSession = ShortcutCaptureSession()
+    nonisolated(unsafe) private var focusObservers: [NSObjectProtocol] = []
 
     override var acceptsFirstResponder: Bool { true }
 
     deinit {
+        for observer in focusObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
         captureSession.stop()
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
-            captureSession.stop()
+            stopRecording()
         }
         super.viewWillMove(toWindow: newWindow)
     }
@@ -147,14 +151,59 @@ private final class KeyCaptureNSView: NSView {
         }
     }
 
+    private func installFocusObservers() {
+        removeFocusObservers()
+        let center = NotificationCenter.default
+
+        let appObserver = center.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.stopRecording()
+            }
+        }
+        focusObservers.append(appObserver)
+
+        if let targetWindow = window {
+            for name in [
+                NSWindow.didResignKeyNotification,
+                NSWindow.willCloseNotification,
+                NSWindow.willMiniaturizeNotification
+            ] {
+                let observer = center.addObserver(
+                    forName: name,
+                    object: targetWindow,
+                    queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.stopRecording()
+                    }
+                }
+                focusObservers.append(observer)
+            }
+        }
+    }
+
+    private func removeFocusObservers() {
+        let center = NotificationCenter.default
+        for observer in focusObservers {
+            center.removeObserver(observer)
+        }
+        focusObservers.removeAll()
+    }
+
     func startRecording() {
         isRecording = true
         window?.makeFirstResponder(self)
         onRecordingChanged?(true)
+        installFocusObservers()
 
         captureSession.onCaptured = { [weak self] captured in
             Task { @MainActor [weak self] in
                 guard let self, self.isRecording else { return }
+                self.removeFocusObservers()
                 self.isRecording = false
                 self.onRecordingChanged?(false)
                 self.onShortcutCaptured?(captured)
@@ -171,6 +220,7 @@ private final class KeyCaptureNSView: NSView {
     }
 
     func stopRecording() {
+        removeFocusObservers()
         captureSession.stop()
         if isRecording {
             isRecording = false
