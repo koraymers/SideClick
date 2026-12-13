@@ -16,7 +16,44 @@ Bind any keyboard shortcut, **F1–F12** key, or **50 built-in macOS actions** t
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/koraymers)
 
+<br>
+
+<img src="docs/screenshots/shortcuts.jpg" alt="SideClick Shortcuts" width="780">
+
 </div>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/shortcuts.jpg" alt="Mouse button shortcuts"><br>
+      <sub><b>Shortcuts</b> — bind side, middle &amp; extra buttons to any action</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/new-shortcut-actions.jpg" alt="50 predefined actions"><br>
+      <sub><b>50 Predefined Actions</b> — navigation, windows, media, system &amp; macros</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/scrolling.jpg" alt="Smooth scrolling presets"><br>
+      <sub><b>Smooth Scrolling</b> — iPhone-feel presets, physics &amp; modifier hotkeys</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/monitor.jpg" alt="Live monitor"><br>
+      <sub><b>Live Monitor</b> — raw vs. smoothed scroll waveform &amp; event log</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="docs/screenshots/settings.jpg" alt="Settings, themes and About & Contact" width="60%"><br>
+      <sub><b>Settings</b> — frosted glass themes, 8 accent colors, backup &amp; About / Contact</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -38,9 +75,10 @@ brew upgrade --cask sideclick
 
 ### Direct DMG Installer
 
-1. Download the latest `SideClick-1.0.0.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest).
+1. Download the latest `SideClick-1.0.1.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest).
 2. Open the DMG and drag **SideClick.app** into **Applications**.
-3. Launch **SideClick** — the guided onboarding wizard walks you through minimum macOS permissions step by step.
+3. Launch **SideClick** — the guided onboarding wizard walks you through minimum macOS permissions step by step (it's skipped automatically once permissions are already granted).
+4. Closing the window with the red button keeps SideClick running quietly in the **Menu Bar** (it only appears in the Dock while a window is open).
 
 ---
 
@@ -101,15 +139,15 @@ SideClick automatically detects your macOS system language (falling back to Engl
 Requires macOS 13+ (Apple Silicon `arm64`) and Swift 6+ (Xcode Command Line Tools are sufficient).
 
 ```bash
-# 1. Run exhaustive unit test suite (101 tests, works without full Xcode)
+# 1. Run exhaustive unit test suite (113 tests, works without full Xcode)
 swift run SideClickVerify
 
 # 2. Build & ad-hoc sign dist/SideClick.app
 chmod +x Scripts/*.sh
-VERSION=1.0.0 ./Scripts/build_app.sh
+VERSION=1.0.1 ./Scripts/build_app.sh
 
-# 3. Create drag-and-drop Retina installer dist/SideClick-1.0.0.dmg + SHA-256
-VERSION=1.0.0 ./Scripts/create_dmg.sh
+# 3. Create drag-and-drop installer dist/SideClick-1.0.1.dmg + SHA-256
+VERSION=1.0.1 ./Scripts/create_dmg.sh
 ```
 
 ---
@@ -118,7 +156,7 @@ VERSION=1.0.0 ./Scripts/create_dmg.sh
 
 Built by **Koray Mersinli**.
 
-- **Email / Feedback:** [koray.mers@outlook.com](mailto:koray.mers@outlook.com) *(or use the in-app **Contact Me** page)*
+- **Email / Feedback:** [koray.mers@outlook.com](mailto:koray.mers@outlook.com) *(or use **Settings → About & Contact** inside the app)*
 - **Support Development:** [Buy Me a Coffee](https://buymeacoffee.com/koraymers)
 
 ## License
