@@ -2,7 +2,7 @@
 
 # SideClick
 
-**Native macOS Mouse Button Remapper & Smooth Scrolling Utility**
+**Native macOS Mouse Button Remapper, Radial App Wheel & Smooth Scrolling Utility**
 
 [![macOS](https://img.shields.io/badge/macOS-13.0%2B-000000?logo=apple&logoColor=white)](https://github.com/koraymers/SideClick/releases)
 [![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-F5AD14?logo=apple&logoColor=black)](https://github.com/koraymers/SideClick/releases)
@@ -10,7 +10,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 [![Languages](https://img.shields.io/badge/Languages-6%20(EN%20%7C%20TR%20%7C%20ES%20%7C%20%E7%AE%80%E4%B8%AD%20%7C%20DE%20%7C%20FR)-3B82F6)](#languages)
 
-Bind any keyboard shortcut, **F1–F12** key, or **50 built-in macOS actions** to your extra mouse buttons — and enjoy Trackpad-like smooth scrolling with a frosted glass macOS Settings UI.
+Bind any keyboard shortcut, **F1–F12** key, or **built-in macOS actions** to your extra mouse buttons, launch apps/folders/files instantly with the frosted-glass **App Wheel**, and enjoy Trackpad-like smooth scrolling.
 
 **100% Local • Zero Cloud • Zero Servers • Zero Tracking**
 
@@ -18,7 +18,7 @@ Bind any keyboard shortcut, **F1–F12** key, or **50 built-in macOS actions** t
 
 <br>
 
-<img src="docs/screenshots/shortcuts.jpg" alt="SideClick Shortcuts" width="780">
+<img src="docs/screenshots/shortcuts.png" alt="SideClick Shortcuts and Interactive Mouse Map" width="820">
 
 </div>
 
@@ -29,28 +29,38 @@ Bind any keyboard shortcut, **F1–F12** key, or **50 built-in macOS actions** t
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/shortcuts.jpg" alt="Mouse button shortcuts"><br>
-      <sub><b>Shortcuts</b> — bind side, middle &amp; extra buttons to any action</sub>
+      <img src="docs/screenshots/shortcuts.png" alt="Interactive Mouse Map and Shortcuts"><br>
+      <sub><b>Shortcuts &amp; Visual Mouse Map</b> — bind side, middle &amp; extra buttons with live press glow</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/new-shortcut-actions.jpg" alt="50 predefined actions"><br>
-      <sub><b>50 Predefined Actions</b> — navigation, windows, media, system &amp; macros</sub>
+      <img src="docs/screenshots/app-wheel.png" alt="App Wheel Radial Launcher"><br>
+      <sub><b>App Wheel (Radial Launcher)</b> — frosted-glass wheel for apps, folders &amp; files + Launchy JSON import/export</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/scrolling.jpg" alt="Smooth scrolling presets"><br>
-      <sub><b>Smooth Scrolling</b> — iPhone-feel presets, physics &amp; modifier hotkeys</sub>
+      <img src="docs/screenshots/scrolling.png" alt="Smooth scrolling presets"><br>
+      <sub><b>Smooth Scrolling</b> — iPhone-feel presets, 120 Hz physics &amp; modifier hotkeys</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/monitor.jpg" alt="Live monitor"><br>
-      <sub><b>Live Monitor</b> — raw vs. smoothed scroll waveform &amp; event log</sub>
+      <img src="docs/screenshots/mouse-scroll-test.png" alt="Mouse Scroll Test"><br>
+      <sub><b>Mouse Scroll Test</b> — live raw vs. smoothed waveform &amp; real-time event log</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings.png" alt="Settings, themes and quick controls"><br>
+      <sub><b>Settings</b> — frosted glass themes, 8 accent colors, Global Pause Hotkey, Mini HUD &amp; startup controls</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/exceptions.png" alt="Per-app exceptions"><br>
+      <sub><b>Exceptions</b> — Blacklist / Whitelist per-app overrides for scrolling &amp; shortcuts</sub>
     </td>
   </tr>
   <tr>
     <td align="center" colspan="2">
-      <img src="docs/screenshots/settings.jpg" alt="Settings, themes and About & Contact" width="60%"><br>
-      <sub><b>Settings</b> — frosted glass themes, 8 accent colors, backup &amp; About / Contact</sub>
+      <img src="docs/screenshots/permissions.png" alt="macOS System Permissions" width="60%"><br>
+      <sub><b>Permissions</b> — minimum-scope local macOS permissions with live status</sub>
     </td>
   </tr>
 </table>
@@ -75,7 +85,7 @@ brew upgrade --cask sideclick
 
 ### Direct DMG Installer
 
-1. Download the latest `SideClick-1.0.2.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest).
+1. Download the latest `SideClick-1.0.3.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest).
 2. Open the DMG and drag **SideClick.app** into **Applications**.
 3. Launch **SideClick** — the guided onboarding wizard walks you through minimum macOS permissions step by step (it's skipped automatically once permissions are already granted).
 4. Closing the window with the red button keeps SideClick running quietly in the **Menu Bar** (it only appears in the Dock while a window is open).
@@ -97,8 +107,14 @@ brew upgrade --cask sideclick
   - **Media, Volume & Brightness:** Play/Pause, Next/Previous Track, Volume Up/Down/Mute, Screen Brightness Up/Down, Keyboard Brightness Up/Down
   - **System & Tools:** Spotlight, Screenshot Selection/Toolbar, Lock Screen, Emoji Picker, Force Quit
   - **Mouse Macros:** Double Left Click, Send Middle Click
-  - **SideClick Control:** Toggle Smooth Scrolling, Toggle Reverse Scrolling, Open Live Monitor
+  - **SideClick Control:** **Open App Wheel**, Toggle Smooth Scrolling, Toggle Reverse Scrolling, Open Mouse Test
 - **One-Click Presets:** Standard 5-Button Mouse, Productivity & Spaces, and Media & Copy/Paste (with confirmation dialog before replacing existing shortcuts).
+
+### App Wheel (Radial App, Folder & File Launcher)
+- **Instant Radial Donut Menu:** Hold `Fn (🌐)` (or double-press `Fn`, any custom keyboard shortcut, **Mouse Middle Click (M3)**, or any bound mouse button) to open a frosted-glass wheel right under your cursor or centered on screen.
+- **Apps, Folders & Files:** Drag and drop `.app` bundles, folders, or files into your custom palette (up to 16 items), or press `Tab` while open to switch live between **Custom Palette** and **Running Apps**.
+- **Launchy JSON Compatibility:** Import and export wheel palettes directly in Launchy-compatible JSON format.
+- **Deep Customization & Haptics:** Tiny → XLarge size presets, live dotted-grid preview, configurable **fade-in animation speed** (`Fast / Medium / Slow`), **Force Touch haptic feedback** (`Light / Medium / Strong` + slider), flick selection tolerance, `A–Z` / Arrow / `⌘H` keyboard navigation, and per-item or global window-hiding controls.
 
 ### Smooth & Reverse Scrolling (External Mouse Only)
 - **Leaves Trackpad Untouched:** Automatically distinguishes discrete mouse wheels from built-in Mac Trackpads and Magic Mice.
@@ -142,15 +158,15 @@ SideClick automatically detects your macOS system language (falling back to Engl
 Requires macOS 13+ (Apple Silicon `arm64`) and Swift 6+ (Xcode Command Line Tools are sufficient).
 
 ```bash
-# 1. Run exhaustive unit test suite (124 tests, works without full Xcode)
+# 1. Run exhaustive unit test suite (140 tests, works without full Xcode)
 swift run SideClickVerify
 
 # 2. Build & ad-hoc sign dist/SideClick.app
 chmod +x Scripts/*.sh
-VERSION=1.0.2 ./Scripts/build_app.sh
+VERSION=1.0.3 ./Scripts/build_app.sh
 
-# 3. Create drag-and-drop installer dist/SideClick-1.0.2.dmg + SHA-256
-VERSION=1.0.2 ./Scripts/create_dmg.sh
+# 3. Create drag-and-drop installer dist/SideClick-1.0.3.dmg + SHA-256
+VERSION=1.0.3 ./Scripts/create_dmg.sh
 ```
 
 ---
