@@ -59,13 +59,17 @@ public final class AppState: ObservableObject {
     @Published public var isMonitorPaused: Bool = false
     @Published public var monitorOpenRequestCount: Int = 0
     @Published public var scrollToAboutContactToken: Int = 0
+    @Published public var livePressedButtons: Set<Int> = []
 
     public let configStore: ConfigStore
     public let eventTapManager: EventTapManager
     public let launchAtLogin: LaunchAtLoginManager
+    public let globalHotkeyManager: GlobalHotkeyManager
+    public let hudController: OSDHudController
 
     private var permissionPollTask: Task<Void, Never>?
     nonisolated(unsafe) private var appActiveObserver: NSObjectProtocol?
+    private var livePulseTasks: [Int: Task<Void, Never>] = [:]
     private var activeMonitorViewCount: Int = 0
     private var didStartInteractiveOnboarding: Bool = false
 
@@ -90,12 +94,15 @@ public final class AppState: ObservableObject {
         self.eventTapManager = manager
         self.frontmostApp = manager.activeAppObserver.frontmostApp
         self.launchAtLogin = LaunchAtLoginManager()
+        self.globalHotkeyManager = GlobalHotkeyManager()
+        self.hudController = OSDHudController()
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
         }
 
         configureCallbacks()
+        _ = globalHotkeyManager.register(loaded.pauseHotkey)
         startEngineIfPermitted()
         startPermissionPolling()
         observeAppActivation()
@@ -112,6 +119,7 @@ public final class AppState: ObservableObject {
         if let observer = appActiveObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        globalHotkeyManager.unregister()
     }
 
     public func completeOnboarding() {
@@ -135,10 +143,16 @@ public final class AppState: ObservableObject {
     /// Tüm event tap ve arka plan görevlerini temizleyip süreci Activity Monitor'de kalmayacak şekilde kapatır.
     public func shutdownAndQuit() {
         permissionPollTask?.cancel()
+        for task in livePulseTasks.values {
+            task.cancel()
+        }
+        livePulseTasks.removeAll()
         if let observer = appActiveObserver {
             NotificationCenter.default.removeObserver(observer)
             appActiveObserver = nil
         }
+        globalHotkeyManager.unregister()
+        hudController.dismiss(animated: false)
         eventTapManager.stop()
 
         for window in NSApp.windows {
@@ -209,6 +223,18 @@ public final class AppState: ObservableObject {
                 guard let self else { return }
                 self.capturedTrigger = trigger
                 self.stopButtonCapture()
+            }
+        }
+
+        eventTapManager.onMouseButtonActivity = { [weak self] buttonNumber, isPressed in
+            Task { @MainActor in
+                self?.recordLiveMouseButtonActivity(buttonNumber: buttonNumber, isPressed: isPressed)
+            }
+        }
+
+        globalHotkeyManager.onTriggered = { [weak self] in
+            Task { @MainActor in
+                self?.togglePaused()
             }
         }
 
@@ -360,11 +386,58 @@ public final class AppState: ObservableObject {
         eventTapManager.setButtonCaptureMode(false)
     }
 
+    private func recordLiveMouseButtonActivity(buttonNumber: Int, isPressed: Bool) {
+        livePulseTasks[buttonNumber]?.cancel()
+        if isPressed {
+            livePressedButtons.insert(buttonNumber)
+            // Güvenlik zaman aşımı: mouseUp kaybolsa dahi parlama 1.5sn içinde temizlenir.
+            livePulseTasks[buttonNumber] = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard !Task.isCancelled else { return }
+                self?.livePressedButtons.remove(buttonNumber)
+                self?.livePulseTasks.removeValue(forKey: buttonNumber)
+            }
+        } else {
+            // Hızlı tıklamalarda dahi kullanıcının parlamayı net görmesi için 320ms yumuşak sönümleme.
+            livePulseTasks[buttonNumber] = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(320))
+                guard !Task.isCancelled else { return }
+                self?.livePressedButtons.remove(buttonNumber)
+                self?.livePulseTasks.removeValue(forKey: buttonNumber)
+            }
+        }
+    }
+
+    public func showHudIfEnabled(_ notification: OSDHudNotification, force: Bool = false) {
+        guard force || config.osdHudEnabled else { return }
+        hudController.show(notification, theme: config.theme)
+    }
+
+    public func previewHud() {
+        showHudIfEnabled(.smoothScrollToggled(enabled: config.scroll.smoothScrollEnabled), force: true)
+    }
+
+    public func setOSDHudEnabled(_ enabled: Bool) {
+        config.osdHudEnabled = enabled
+        persistAndSync()
+    }
+
+    @discardableResult
+    public func setPauseHotkey(_ combo: KeyCombo?) -> Bool {
+        if let combo, !GlobalHotkeyManager.isValidGlobalHotkey(combo) {
+            return false
+        }
+        config.pauseHotkey = combo
+        persistAndSync()
+        return true
+    }
+
     // MARK: - Mapping Mutations
 
     public func togglePaused() {
         config.isPaused.toggle()
         persistAndSync()
+        showHudIfEnabled(.pauseStateChanged(isPaused: config.isPaused))
     }
 
     public func upsertMapping(_ mapping: ButtonMapping) {
@@ -393,6 +466,7 @@ public final class AppState: ObservableObject {
         persistAndSync()
         startEngineIfPermitted()
         statusMessage = L10n.presetApplied(preset.title)
+        showHudIfEnabled(.mappingPresetApplied(preset))
     }
 
     public func applyScrollPreset(_ preset: ScrollPreset) {
@@ -400,6 +474,7 @@ public final class AppState: ObservableObject {
             preset.apply(to: &scroll)
         }
         statusMessage = L10n.presetApplied(preset.title)
+        showHudIfEnabled(.scrollPresetApplied(preset))
     }
 
     public func updateTheme(_ mutate: (inout ThemeConfig) -> Void) {
@@ -434,11 +509,13 @@ public final class AppState: ObservableObject {
     public func toggleSmoothScroll() {
         config.scroll.smoothScrollEnabled.toggle()
         persistAndSync()
+        showHudIfEnabled(.smoothScrollToggled(enabled: config.scroll.smoothScrollEnabled))
     }
 
     public func toggleReverseScroll() {
         config.scroll.reverseScrollEnabled.toggle()
         persistAndSync()
+        showHudIfEnabled(.reverseScrollToggled(enabled: config.scroll.reverseScrollEnabled))
     }
 
     public func updateScrollConfig(_ mutate: (inout ScrollConfig) -> Void) {
@@ -554,6 +631,7 @@ public final class AppState: ObservableObject {
 
     private func persistAndSync() {
         eventTapManager.updateConfig(config)
+        _ = globalHotkeyManager.register(config.pauseHotkey)
         do {
             try configStore.save(config)
         } catch {

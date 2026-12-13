@@ -10,6 +10,14 @@ struct MenuBarView: View {
         appState.config.mappings.filter(\.isEnabled)
     }
 
+    private var pauseMenuTitle: String {
+        let base = appState.config.isPaused ? L10n.text(.menuResume) : L10n.text(.menuPause)
+        if let hotkey = appState.config.pauseHotkey {
+            return "\(base) (\(hotkey.displayTitle))"
+        }
+        return base
+    }
+
     var body: some View {
         Text("\(L10n.text(.appName)) — \(appState.statusTitle)")
             .font(.headline)
@@ -29,12 +37,20 @@ struct MenuBarView: View {
         } else {
             Toggle(L10n.text(.menuSmoothScroll), isOn: Binding(
                 get: { appState.config.scroll.smoothScrollEnabled },
-                set: { value in appState.updateScrollConfig { $0.smoothScrollEnabled = value } }
+                set: { value in
+                    if appState.config.scroll.smoothScrollEnabled != value {
+                        appState.toggleSmoothScroll()
+                    }
+                }
             ))
 
             Toggle(L10n.text(.menuReverseScroll), isOn: Binding(
                 get: { appState.config.scroll.reverseScrollEnabled },
-                set: { value in appState.updateScrollConfig { $0.reverseScrollEnabled = value } }
+                set: { value in
+                    if appState.config.scroll.reverseScrollEnabled != value {
+                        appState.toggleReverseScroll()
+                    }
+                }
             ))
 
             if !enabledMappings.isEmpty {
@@ -53,7 +69,7 @@ struct MenuBarView: View {
 
             Divider()
 
-            Button(appState.config.isPaused ? L10n.text(.menuResume) : L10n.text(.menuPause)) {
+            Button(pauseMenuTitle) {
                 appState.togglePaused()
             }
             .keyboardShortcut("p")
@@ -63,21 +79,6 @@ struct MenuBarView: View {
             openMonitorWindow()
         }
         .keyboardShortcut("m")
-
-        Button(L10n.text(.menuThemeSettings)) {
-            appState.selectedTab = .general
-            openSettingsWindow()
-        }
-
-        Button(L10n.text(.menuContactFeedback)) {
-            appState.selectedTab = .general
-            appState.scrollToAboutContactToken += 1
-            openSettingsWindow()
-        }
-
-        Button(L10n.text(.menuEmailMe)) {
-            appState.openDirectEmailToDeveloper()
-        }
 
         Button(L10n.text(.menuOpenPreferences)) {
             appState.selectedTab = .mappings

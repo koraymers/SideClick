@@ -75,7 +75,7 @@ brew upgrade --cask sideclick
 
 ### Direct DMG Installer
 
-1. Download the latest `SideClick-1.0.1.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest).
+1. Download the latest `SideClick-1.0.2.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest).
 2. Open the DMG and drag **SideClick.app** into **Applications**.
 3. Launch **SideClick** — the guided onboarding wizard walks you through minimum macOS permissions step by step (it's skipped automatically once permissions are already granted).
 4. Closing the window with the red button keeps SideClick running quietly in the **Menu Bar** (it only appears in the Dock while a window is open).
@@ -84,7 +84,8 @@ brew upgrade --cask sideclick
 
 ## Features
 
-### Mouse Button Remapping
+### Mouse Button Remapping & Visual Mouse Map
+- **Interactive Visual Mouse Map:** See every bound mouse button (`M3`, `M4`, `M5`, and extra buttons `5–31`) on an interactive mouse diagram — physical button presses glow live, and clicking any button opens its shortcut editor directly.
 - **Live Button Detection:** Press any middle, side, or extra mouse button (Buttons `2–31`) to bind it instantly. Left and right clicks are always protected for safety.
 - **Modifier Combinations:** Combine `⌘`, `⇧`, `⌥`, `⌃` with any mouse button (e.g., `⌘ + Middle Click`).
 - **Full Keyboard & F1–F12 Support:** Record any key on ANSI, ISO, or international keyboards — including `F1–F20` and Mac top-row media/volume/brightness/Mission Control/Spotlight keys, plus a quick **F1–F12 & Special Keys** picker.
@@ -109,9 +110,11 @@ brew upgrade --cask sideclick
   - `⌃ Control` (**Block**): Temporarily bypass smoothing for raw discrete ticks.
 - **Independent Axis Controls:** Reverse vertical, reverse horizontal, or block horizontal scroll.
 
-### Per-App Exceptions & Live Monitor
+### Per-App Exceptions, Live Mouse Test & Quick Controls
 - **Blacklist / Whitelist Modes:** Override or exclude Smooth Scroll, Reverse Scroll, Button Remapping, and custom scroll physics per application (e.g., VS Code, Terminal, Figma, games).
-- **Live Monitor:** Real-time waveform comparing raw wheel input vs. smoothed output, active frontmost app policy, and live mouse/scroll event log (can also pop out into a standalone window).
+- **Live Mouse Test:** Real-time waveform comparing raw wheel input vs. smoothed output, active frontmost app policy, and live mouse/scroll event log (can also pop out into a standalone window).
+- **Frosted Glass Mini OSD HUD:** Brief (~1s) non-activating frosted glass confirmation pill at the bottom of your screen when toggling smooth/reverse scroll, switching presets, or pausing.
+- **Global Pause Hotkey (`⌃⌥⌘P`):** Instantly pause or resume SideClick from any app (ideal for gaming or screen sharing) using macOS Carbon HotKeys without running a global keyboard tap.
 
 ### Native macOS Design & Privacy
 - **Native macOS System Settings UI:** Clean two-pane frosted glass (`NSVisualEffectView`) layout with 4 surface styles, adjustable glass intensity, and **8 accent colors** (Amber default, Blue, Green, Cyan, Purple, Pink, Orange, Red).
@@ -139,15 +142,15 @@ SideClick automatically detects your macOS system language (falling back to Engl
 Requires macOS 13+ (Apple Silicon `arm64`) and Swift 6+ (Xcode Command Line Tools are sufficient).
 
 ```bash
-# 1. Run exhaustive unit test suite (113 tests, works without full Xcode)
+# 1. Run exhaustive unit test suite (124 tests, works without full Xcode)
 swift run SideClickVerify
 
 # 2. Build & ad-hoc sign dist/SideClick.app
 chmod +x Scripts/*.sh
-VERSION=1.0.1 ./Scripts/build_app.sh
+VERSION=1.0.2 ./Scripts/build_app.sh
 
-# 3. Create drag-and-drop installer dist/SideClick-1.0.1.dmg + SHA-256
-VERSION=1.0.1 ./Scripts/create_dmg.sh
+# 3. Create drag-and-drop installer dist/SideClick-1.0.2.dmg + SHA-256
+VERSION=1.0.2 ./Scripts/create_dmg.sh
 ```
 
 ---

@@ -1,4 +1,5 @@
 import Carbon.HIToolbox
+import Carbon.HIToolbox
 import Foundation
 
 /// Bir fare butonuna (opsiyonel klavye modifier'ları ile) basılmasını temsil eder.
@@ -215,7 +216,12 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
 
 /// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 4
+    /// Varsayılan global duraklatma kısayolu: ⌃⌥⌘P
+    public static let defaultPauseHotkey = KeyCombo(
+        keyCode: UInt16(kVK_ANSI_P),
+        modifiers: [.control, .option, .command]
+    )
 
     public var schemaVersion: Int
     public var isPaused: Bool
@@ -223,6 +229,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var scroll: ScrollConfig
     public var exceptions: ExceptionConfig
     public var theme: ThemeConfig
+    public var osdHudEnabled: Bool
+    public var pauseHotkey: KeyCombo?
 
     public init(
         schemaVersion: Int = AppConfig.currentSchemaVersion,
@@ -230,7 +238,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         mappings: [ButtonMapping] = AppConfig.defaultMappings,
         scroll: ScrollConfig = ScrollConfig(),
         exceptions: ExceptionConfig = ExceptionConfig(),
-        theme: ThemeConfig = ThemeConfig()
+        theme: ThemeConfig = ThemeConfig(),
+        osdHudEnabled: Bool = true,
+        pauseHotkey: KeyCombo? = AppConfig.defaultPauseHotkey
     ) {
         self.schemaVersion = schemaVersion
         self.isPaused = isPaused
@@ -238,6 +248,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.scroll = scroll
         self.exceptions = exceptions
         self.theme = theme
+        self.osdHudEnabled = osdHudEnabled
+        self.pauseHotkey = pauseHotkey
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -247,6 +259,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case scroll
         case exceptions
         case theme
+        case osdHudEnabled
+        case pauseHotkey
     }
 
     public init(from decoder: Decoder) throws {
@@ -257,6 +271,25 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.scroll = try container.decodeIfPresent(ScrollConfig.self, forKey: .scroll) ?? ScrollConfig()
         self.exceptions = try container.decodeIfPresent(ExceptionConfig.self, forKey: .exceptions) ?? ExceptionConfig()
         self.theme = try container.decodeIfPresent(ThemeConfig.self, forKey: .theme) ?? ThemeConfig()
+        self.osdHudEnabled = try container.decodeIfPresent(Bool.self, forKey: .osdHudEnabled) ?? true
+        if container.contains(.pauseHotkey) {
+            self.pauseHotkey = try container.decodeIfPresent(KeyCombo.self, forKey: .pauseHotkey)
+        } else {
+            self.pauseHotkey = AppConfig.defaultPauseHotkey
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(isPaused, forKey: .isPaused)
+        try container.encode(mappings, forKey: .mappings)
+        try container.encode(scroll, forKey: .scroll)
+        try container.encode(exceptions, forKey: .exceptions)
+        try container.encode(theme, forKey: .theme)
+        try container.encode(osdHudEnabled, forKey: .osdHudEnabled)
+        // nil değerini açıkça JSON'a null olarak yaz (eski sürümlerle farkı korumak için).
+        try container.encode(pauseHotkey, forKey: .pauseHotkey)
     }
 
     public static var defaultMappings: [ButtonMapping] {

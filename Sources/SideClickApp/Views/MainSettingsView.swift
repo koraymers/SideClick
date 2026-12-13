@@ -289,7 +289,18 @@ struct MainSettingsView: View {
 
             Spacer()
 
+            if appState.selectedTab != .general {
+                Button {
+                    appState.selectedTab = .general
+                } label: {
+                    Label(L10n.text(.tabGeneral), systemImage: "gearshape")
+                }
+                .controlSize(.small)
+                .help(L10n.text(.tabGeneral))
+            }
+
             Button {
+                DockVisibilityController.showInDock()
                 openWindow(id: SideClickWindowID.monitor)
                 NSApp.activate(ignoringOtherApps: true)
             } label: {
@@ -307,7 +318,7 @@ struct MainSettingsView: View {
                 }
             )) {
                 Text(appState.config.isPaused ? L10n.text(.paused) : L10n.text(.active))
-                    .font(.subheadline)
+                    .font(.subheadline.weight(.medium))
             }
             .toggleStyle(.switch)
             .disabled(!appState.permissionStatus.minimumGranted)

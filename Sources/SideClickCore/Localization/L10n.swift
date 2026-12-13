@@ -399,6 +399,39 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case statusImportTitle
     case statusPickAppTitle
     case statusUnknownApp
+
+    // İnteraktif Fare Şeması (Visual Mouse Map)
+    case mouseMapTitle
+    case mouseMapSubtitle
+    case mouseMapPressToTestHint
+    case mouseMapUnassigned
+    case mouseMapClickToBind
+    case mouseMapExtraButtonsTitle
+    case mouseMapLivePressedBadge
+    case mouseMapProtectedHint
+
+    // Buzlu Cam Mini OSD HUD
+    case hudSectionTitle
+    case hudEnabledToggle
+    case hudEnabledDesc
+    case hudTestButton
+    case hudSmoothScrollOn
+    case hudSmoothScrollOff
+    case hudReverseScrollOn
+    case hudReverseScrollOff
+    case hudPresetChanged
+    case hudPausedTitle
+    case hudPausedSubtitle
+    case hudResumedTitle
+    case hudResumedSubtitle
+
+    // Global Klavye Kısayolu ile Duraklatma
+    case pauseHotkeyLabel
+    case pauseHotkeyDesc
+    case pauseHotkeyNotSet
+    case pauseHotkeyRequiresModifier
+    case pauseHotkeyRecordPrompt
+    case pauseHotkeyResetDefault
 }
 
 /// 6 dilli (TR / EN / ES / zh-Hans / DE / FR) tip-güvenli yerelleştirme motoru.

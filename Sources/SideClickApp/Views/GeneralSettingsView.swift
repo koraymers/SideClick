@@ -12,6 +12,7 @@ struct GeneralSettingsView: View {
     @State private var feedbackMessage: String = ""
     @State private var includeSystemInfo: Bool = true
     @State private var contactNoticeText: String?
+    @State private var pauseHotkeyValidationError: String?
 
     private static let aboutContactSectionID = "about-contact-section"
 
@@ -20,8 +21,8 @@ struct GeneralSettingsView: View {
     }
 
     private var appVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.2"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "4"
         return "\(short) (\(build))"
     }
 
@@ -87,7 +88,80 @@ struct GeneralSettingsView: View {
                     }
                 }
 
-                // 2. Başlangıç
+                // 2. Hızlı Kontroller: Global Duraklatma Kısayolu ve Buzlu Cam Mini HUD
+                Section(L10n.text(.hudSectionTitle)) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .center, spacing: 10) {
+                            Text(L10n.text(.pauseHotkeyLabel))
+                                .font(.callout.weight(.medium))
+
+                            Spacer()
+
+                            ShortcutRecorderView(
+                                keyCombo: Binding(
+                                    get: { appState.config.pauseHotkey },
+                                    set: { newCombo in
+                                        guard let newCombo else {
+                                            pauseHotkeyValidationError = nil
+                                            appState.setPauseHotkey(nil)
+                                            return
+                                        }
+                                        if appState.setPauseHotkey(newCombo) {
+                                            pauseHotkeyValidationError = nil
+                                        } else {
+                                            pauseHotkeyValidationError = L10n.text(.pauseHotkeyRequiresModifier)
+                                        }
+                                    }
+                                ),
+                                onSystemActionCaptured: nil
+                            )
+
+                            Button(L10n.text(.pauseHotkeyResetDefault)) {
+                                pauseHotkeyValidationError = nil
+                                appState.setPauseHotkey(AppConfig.defaultPauseHotkey)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        if let errorText = pauseHotkeyValidationError {
+                            Label(errorText, systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+
+                        Text(L10n.text(.pauseHotkeyDesc))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Toggle(L10n.text(.hudEnabledToggle), isOn: Binding(
+                                get: { appState.config.osdHudEnabled },
+                                set: { appState.setOSDHudEnabled($0) }
+                            ))
+
+                            Spacer()
+
+                            Button {
+                                appState.previewHud()
+                            } label: {
+                                Label(L10n.text(.hudTestButton), systemImage: "sparkles.rectangle.stack")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        Text(L10n.text(.hudEnabledDesc))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                }
+
+                // 3. Başlangıç
                 Section(L10n.text(.generalSectionStartup)) {
                     Toggle(L10n.text(.generalLaunchAtLogin), isOn: Binding(
                         get: { appState.launchAtLogin.isEnabled },

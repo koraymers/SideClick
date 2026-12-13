@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MappingsListView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
     @State private var editorContext: MappingEditorContext?
     @State private var pendingPreset: MappingPreset?
 
@@ -10,8 +11,19 @@ struct MappingsListView: View {
         appState.config.theme
     }
 
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(theme: theme, colorScheme: colorScheme)
+    }
+
     private var accentColor: Color {
-        theme.accentColor.swiftUIColor
+        tokens.accent
+    }
+
+    private var mouseMapModel: VisualMouseMapModel {
+        VisualMouseMapModel.build(
+            from: appState.config.mappings,
+            livePressedButtons: appState.livePressedButtons
+        )
     }
 
     var body: some View {
@@ -20,17 +32,29 @@ struct MappingsListView: View {
                 permissionWarningBanner
             }
 
-            if appState.config.mappings.isEmpty {
-                emptyStateView
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(appState.config.mappings) { mapping in
-                            mappingRow(mapping)
+            ScrollView {
+                VStack(spacing: SideClickTokens.Space.lg) {
+                    // 1. İnteraktif Fare Şeması (Visual Mouse Map)
+                    VisualMouseMapView(
+                        model: mouseMapModel,
+                        activePressedButtons: appState.livePressedButtons,
+                        theme: theme
+                    ) { buttonNumber in
+                        openEditorForButton(buttonNumber)
+                    }
+
+                    // 2. Kısayol Kuralları Listesi (veya boş durum)
+                    if appState.config.mappings.isEmpty {
+                        emptyStateCard
+                    } else {
+                        LazyVStack(spacing: SideClickTokens.Space.sm) {
+                            ForEach(appState.config.mappings) { mapping in
+                                mappingRow(mapping)
+                            }
                         }
                     }
-                    .padding(16)
                 }
+                .padding(SideClickTokens.Space.lg)
             }
 
             Divider()
@@ -38,9 +62,12 @@ struct MappingsListView: View {
             footerBar
         }
         .sheet(item: $editorContext) { context in
-            MappingEditorSheet(existingMapping: context.mapping)
-                .environmentObject(appState)
-                .tint(accentColor)
+            MappingEditorSheet(
+                existingMapping: context.mapping,
+                initialButtonNumber: context.initialButtonNumber
+            )
+            .environmentObject(appState)
+            .tint(accentColor)
         }
         .alert(
             L10n.text(.presetConfirmTitle),
@@ -69,10 +96,19 @@ struct MappingsListView: View {
         }
     }
 
+    private func openEditorForButton(_ buttonNumber: Int) {
+        let existing = appState.config.mappings.first(where: {
+            $0.trigger.buttonNumber == buttonNumber && $0.trigger.modifiers.isEmpty
+        }) ?? appState.config.mappings.first(where: {
+            $0.trigger.buttonNumber == buttonNumber
+        })
+        editorContext = MappingEditorContext(mapping: existing, initialButtonNumber: buttonNumber)
+    }
+
     private var permissionWarningBanner: some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(tokens.statusWarning)
             Text(L10n.text(.mappingsPermissionBanner))
                 .font(.callout)
             Spacer()
@@ -83,39 +119,42 @@ struct MappingsListView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(Color.orange.opacity(0.14))
+        .background(tokens.statusWarning.opacity(0.14))
     }
 
-    private var emptyStateView: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "computermouse")
-                .font(.system(size: 42))
-                .foregroundStyle(.secondary)
-            Text(L10n.text(.mappingsEmptyTitle))
-                .font(.title3.weight(.semibold))
-            Text(L10n.text(.mappingsEmptySubtitle))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 400)
-            HStack(spacing: 10) {
-                Button {
-                    editorContext = MappingEditorContext(mapping: nil)
-                } label: {
-                    Label(L10n.text(.mappingsAddFirst), systemImage: "plus")
-                }
-                .buttonStyle(.borderedProminent)
+    private var emptyStateCard: some View {
+        SCSectionCard(tokens: tokens) {
+            EmptyView()
+        } content: {
+            VStack(spacing: 10) {
+                Text(L10n.text(.mappingsEmptyTitle))
+                    .font(.headline)
+                Text(L10n.text(.mappingsEmptySubtitle))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+                HStack(spacing: 10) {
+                    Button {
+                        editorContext = MappingEditorContext(mapping: nil, initialButtonNumber: 3)
+                    } label: {
+                        Label(L10n.text(.mappingsAddFirst), systemImage: "plus")
+                    }
+                    .buttonStyle(.borderedProminent)
 
-                presetMenuButton
+                    presetMenuButton
+                }
+                .padding(.top, 4)
             }
-            .padding(.top, 4)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
     }
 
     private func mappingRow(_ mapping: ButtonMapping) -> some View {
-        HStack(spacing: 12) {
+        let isPressed = appState.livePressedButtons.contains(mapping.trigger.buttonNumber)
+
+        return HStack(spacing: 12) {
             Toggle("", isOn: Binding(
                 get: { mapping.isEnabled },
                 set: { _ in appState.toggleMapping(id: mapping.id) }
@@ -124,14 +163,12 @@ struct MappingsListView: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
-            // Fare buton rozeti
-            Text(MouseButtonLabel.shortBadge(for: mapping.trigger.buttonNumber))
-                .font(.system(.caption, design: .monospaced).weight(.bold))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(accentColor.opacity(mapping.isEnabled ? 0.20 : 0.07))
-                .foregroundStyle(mapping.isEnabled ? accentColor : .secondary)
-                .clipShape(RoundedRectangle(cornerRadius: 7))
+            SCKbdCap(
+                text: MouseButtonLabel.shortBadge(for: mapping.trigger.buttonNumber),
+                tokens: tokens,
+                isActive: mapping.isEnabled,
+                isGlowing: isPressed
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(mapping.trigger.displayTitle)
@@ -147,7 +184,7 @@ struct MappingsListView: View {
 
             Spacer(minLength: 8)
 
-            // Aksiyon rozeti (sağ ok kaldırıldı)
+            // Aksiyon rozeti
             HStack(spacing: 6) {
                 Image(systemName: mapping.action.sfSymbolName)
                     .font(.caption)
@@ -158,13 +195,19 @@ struct MappingsListView: View {
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
-            .background(Color.secondary.opacity(0.13))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .background(
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                    .fill(tokens.surfaceControl)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                    .stroke(tokens.borderSubtle, lineWidth: 1)
+            }
             .opacity(mapping.isEnabled ? 1.0 : 0.55)
 
             // Kolay tıklanabilir Edit / Düzenle butonu
             Button {
-                editorContext = MappingEditorContext(mapping: mapping)
+                editorContext = MappingEditorContext(mapping: mapping, initialButtonNumber: mapping.trigger.buttonNumber)
             } label: {
                 Text(L10n.text(.edit))
                     .font(.callout.weight(.medium))
@@ -185,12 +228,20 @@ struct MappingsListView: View {
                     .padding(.vertical, 3)
             }
             .buttonStyle(.borderedProminent)
-            .tint(.red)
+            .tint(tokens.statusDanger)
             .controlSize(.regular)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frostedCard(theme: theme)
+        .background {
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                .fill(isPressed ? tokens.accentSoft.opacity(0.6) : tokens.surfaceCard)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                .stroke(isPressed ? tokens.accent : tokens.borderSubtle, lineWidth: isPressed ? 1.5 : 1)
+        }
+        .animation(.easeOut(duration: 0.14), value: isPressed)
     }
 
     private var presetMenuButton: some View {
@@ -227,7 +278,7 @@ struct MappingsListView: View {
             presetMenuButton
 
             Button {
-                editorContext = MappingEditorContext(mapping: nil)
+                editorContext = MappingEditorContext(mapping: nil, initialButtonNumber: 3)
             } label: {
                 Label(L10n.text(.mappingsAddNew), systemImage: "plus")
             }
@@ -242,4 +293,5 @@ struct MappingsListView: View {
 private struct MappingEditorContext: Identifiable {
     let id = UUID()
     let mapping: ButtonMapping?
+    let initialButtonNumber: Int
 }

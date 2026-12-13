@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
-VERSION="${VERSION:-1.0.1}"
+VERSION="${VERSION:-1.0.2}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 DMG_NAME="${APP_NAME}-${VERSION}.dmg"
@@ -31,12 +31,12 @@ if command -v create-dmg >/dev/null 2>&1; then
         --volicon "${APP_BUNDLE}/Contents/Resources/AppIcon.icns" \
         --background "${BG_IMAGE}" \
         --window-pos 220 140 \
-        --window-size 580 360 \
-        --icon-size 88 \
-        --text-size 12 \
-        --icon "${APP_NAME}.app" 105 158 \
+        --window-size 660 440 \
+        --icon-size 112 \
+        --text-size 13 \
+        --icon "${APP_NAME}.app" 155 196 \
         --hide-extension "${APP_NAME}.app" \
-        --app-drop-link 412 158 \
+        --app-drop-link 485 196 \
         --no-internet-enable \
         "${DMG_PATH}" \
         "${APP_BUNDLE}"
@@ -50,10 +50,12 @@ else
     cp -R "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
     ln -s /Applications "${STAGING_DIR}/Applications"
     cp "${BG_IMAGE}" "${STAGING_DIR}/.background/background.png"
+    chflags hidden "${STAGING_DIR}/.background" "${STAGING_DIR}/.background/background.png"
 
     # Disk hacim ikonu (.VolumeIcon.icns)
     if [[ -f "${APP_BUNDLE}/Contents/Resources/AppIcon.icns" ]]; then
         cp "${APP_BUNDLE}/Contents/Resources/AppIcon.icns" "${STAGING_DIR}/.VolumeIcon.icns"
+        chflags hidden "${STAGING_DIR}/.VolumeIcon.icns"
     fi
 
     # 1) Okunabilir/yazilabilir gecici DMG olustur
@@ -71,9 +73,17 @@ else
     DEVICE="$(echo "${ATTACH_OUTPUT}" | awk '/^\/dev\// {print $1; exit}')"
 
     if [[ -n "${MOUNT_DIR}" ]]; then
-        # Ozel hacim ikon bayragini etkinlestir (SetFile mevcutsa)
+        # Arka plan klasoru ve disk ikonu dosyasini hem BSD hidden hem Finder invisible bayragiyla gizle
+        chflags hidden "${MOUNT_DIR}/.background" "${MOUNT_DIR}/.background/background.png" || true
+        if [[ -f "${MOUNT_DIR}/.VolumeIcon.icns" ]]; then
+            chflags hidden "${MOUNT_DIR}/.VolumeIcon.icns" || true
+        fi
         if command -v SetFile >/dev/null 2>&1; then
             SetFile -a C "${MOUNT_DIR}" || true
+            SetFile -a V "${MOUNT_DIR}/.background" "${MOUNT_DIR}/.background/background.png" || true
+            if [[ -f "${MOUNT_DIR}/.VolumeIcon.icns" ]]; then
+                SetFile -a V "${MOUNT_DIR}/.VolumeIcon.icns" || true
+            fi
         fi
 
         # Finder pencere boyutunu, arka plani ve SideClick.app -> Applications konumlarini yaz
@@ -84,14 +94,17 @@ tell application "Finder"
         set current view of container window to icon view
         set toolbar visible of container window to false
         set statusbar visible of container window to false
-        set the bounds of container window to {220, 140, 800, 500}
+        try
+            set pathbar visible of container window to false
+        end try
+        set the bounds of container window to {220, 140, 880, 580}
         set viewOptions to the icon view options of container window
         set arrangement of viewOptions to not arranged
-        set icon size of viewOptions to 88
-        set text size of viewOptions to 12
+        set icon size of viewOptions to 112
+        set text size of viewOptions to 13
         set background picture of viewOptions to file ".background:background.png"
-        set position of item "${APP_NAME}.app" of container window to {105, 158}
-        set position of item "Applications" of container window to {412, 158}
+        set position of item "${APP_NAME}.app" of container window to {155, 196}
+        set position of item "Applications" of container window to {485, 196}
         update without registering applications
         delay 2
         close

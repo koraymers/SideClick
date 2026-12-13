@@ -25,6 +25,7 @@ public final class EventTapManager: @unchecked Sendable {
     public let scrollEngine: ScrollEngine
 
     public var onButtonCaptured: (@Sendable (MouseTrigger) -> Void)?
+    public var onMouseButtonActivity: (@Sendable (Int, Bool) -> Void)?
     public var onMappingTriggered: (@Sendable (ButtonMapping) -> Void)?
     public var onInternalAction: (@Sendable (SystemAction) -> Void)?
     public var onMonitorEntry: (@Sendable (MouseMonitorEntry) -> Void)?
@@ -237,6 +238,14 @@ public final class EventTapManager: @unchecked Sendable {
         let buttonNumber = Int(event.getIntegerValueField(.mouseEventButtonNumber))
         guard MouseButtonLabel.isRemappable(buttonNumber) else {
             return Unmanaged.passUnretained(event)
+        }
+
+        // İnteraktif Fare Şeması (Visual Mouse Map) canlı parlama geri bildirimi.
+        if (type == .otherMouseDown || type == .otherMouseUp), let activityCallback = onMouseButtonActivity {
+            let isDown = (type == .otherMouseDown)
+            DispatchQueue.main.async {
+                activityCallback(buttonNumber, isDown)
+            }
         }
 
         lock.lock()

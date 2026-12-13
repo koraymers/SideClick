@@ -33,7 +33,7 @@ struct MappingEditorSheet: View {
     @State private var isEnabled: Bool
     @State private var mediaKeyCaptureNotice: String?
 
-    init(existingMapping: ButtonMapping?) {
+    init(existingMapping: ButtonMapping?, initialButtonNumber: Int = 3) {
         self.existingMapping = existingMapping
 
         if let mapping = existingMapping {
@@ -57,7 +57,8 @@ struct MappingEditorSheet: View {
                 _systemAction = State(initialValue: .navigateBack)
             }
         } else {
-            _buttonNumber = State(initialValue: 3)
+            let safeButton = MouseButtonLabel.isRemappable(initialButtonNumber) ? initialButtonNumber : 3
+            _buttonNumber = State(initialValue: safeButton)
             _triggerModifiers = State(initialValue: [])
             _actionKind = State(initialValue: .systemAction)
             _keyCombo = State(initialValue: KeyCombo(keyCode: UInt16(kVK_ANSI_C), modifiers: [.command]))

@@ -165,6 +165,15 @@ public final class ConfigStore: Sendable {
         }
         result.exceptions.apps = sanitizedApps
 
+        // Global duraklatma kısayolu güvenlik filtresi: modifiersız tek tuşların global olarak ele geçirilmesini engelle.
+        if let hotkey = result.pauseHotkey {
+            let normalized = KeyCombo(
+                keyCode: hotkey.keyCode,
+                modifiers: hotkey.modifiers.intersection(.allSupported)
+            )
+            result.pauseHotkey = GlobalHotkeyManager.isValidGlobalHotkey(normalized) ? normalized : nil
+        }
+
         return result
     }
 

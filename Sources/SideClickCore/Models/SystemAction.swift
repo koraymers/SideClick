@@ -145,7 +145,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
 
             case .toggleSmoothScroll: return "Yumuşak Kaydırmayı Aç / Kapat"
             case .toggleReverseScroll: return "Ters Kaydırmayı Aç / Kapat"
-            case .openMonitor: return "Canlı Monitörü Aç"
+            case .openMonitor: return "Fare Testini Aç"
             }
 
         case .english:
@@ -207,7 +207,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
 
             case .toggleSmoothScroll: return "Toggle Smooth Scrolling"
             case .toggleReverseScroll: return "Toggle Reverse Scrolling"
-            case .openMonitor: return "Open Live Monitor"
+            case .openMonitor: return "Open Mouse Test"
             }
 
         case .spanish:
@@ -269,7 +269,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
 
             case .toggleSmoothScroll: return "Activar / Desactivar desplazamiento suave"
             case .toggleReverseScroll: return "Activar / Desactivar desplazamiento invertido"
-            case .openMonitor: return "Abrir monitor en vivo"
+            case .openMonitor: return "Abrir prueba de ratón"
             }
 
         case .simplifiedChinese:
@@ -331,7 +331,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
 
             case .toggleSmoothScroll: return "开启 / 关闭平滑滚动"
             case .toggleReverseScroll: return "开启 / 关闭反向滚动"
-            case .openMonitor: return "打开实时监控"
+            case .openMonitor: return "打开鼠标测试"
             }
 
         case .german:
@@ -393,7 +393,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
 
             case .toggleSmoothScroll: return "Sanftes Scrollen ein / aus"
             case .toggleReverseScroll: return "Umgekehrtes Scrollen ein / aus"
-            case .openMonitor: return "Live-Monitor öffnen"
+            case .openMonitor: return "Maustest öffnen"
             }
 
         case .french:
@@ -455,7 +455,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
 
             case .toggleSmoothScroll: return "Activer / Désactiver le défilement fluide"
             case .toggleReverseScroll: return "Activer / Désactiver l'inversion"
-            case .openMonitor: return "Ouvrir le moniteur en direct"
+            case .openMonitor: return "Ouvrir le test souris"
             }
         }
     }

@@ -549,6 +549,68 @@ do {
     let inactiveCapture = ShortcutCaptureSession(isActiveAppCheck: { false }, isSecureInputCheck: { false })
     let secureCapture = ShortcutCaptureSession(isActiveAppCheck: { true }, isSecureInputCheck: { true })
     check(!inactiveCapture.start() && !secureCapture.start(), "Security: ShortcutCaptureSession.start refuses when inactive or Secure Event Input active")
+
+    // [8] Visual Mouse Map, Mini OSD HUD & Global Pause Hotkey
+    print("\n[8] Visual Mouse Map, Mini OSD HUD & Global Pause Hotkey")
+    let mapM4Disabled = ButtonMapping(trigger: MouseTrigger(buttonNumber: 3), action: .systemAction(.copy), isEnabled: false)
+    let mapM4Cmd = ButtonMapping(trigger: MouseTrigger(buttonNumber: 3, modifiers: [.command]), action: .systemAction(.paste), isEnabled: true)
+    let mapM5Plain = ButtonMapping(trigger: MouseTrigger(buttonNumber: 4), action: .systemAction(.navigateForward), isEnabled: true)
+    let mapExtra6 = ButtonMapping(trigger: MouseTrigger(buttonNumber: 6), action: .systemAction(.missionControl), isEnabled: true)
+    let mapUnsafe0 = ButtonMapping(trigger: MouseTrigger(buttonNumber: 0), action: .disabled, isEnabled: true)
+    let mouseMap = VisualMouseMapModel.build(
+        from: [mapM4Disabled, mapM4Cmd, mapM5Plain, mapExtra6, mapUnsafe0],
+        livePressedButtons: [0, 1, 8, 32]
+    )
+    check(!mouseMap.middleButton.isAssigned && mouseMap.middleButton.shortBadge == "M3", "VisualMouseMap: unassigned M3 slot")
+    check(mouseMap.sideBackButton.primaryMapping?.id == mapM4Cmd.id && mouseMap.sideBackButton.additionalVariantsCount == 1, "VisualMouseMap: prioritizes enabled rule and counts modifier variants")
+    check(mouseMap.sideForwardButton.primaryMapping?.id == mapM5Plain.id, "VisualMouseMap: resolves plain M5 rule")
+    check(mouseMap.extraButtons.map(\.buttonNumber) == [6, 8], "VisualMouseMap: lists mapped + live extra buttons while excluding protected 0/1/32")
+
+    var allHudLocalized = true
+    for lang in AppLanguage.allCases {
+        let items = [
+            OSDHudNotification.smoothScrollToggled(enabled: true, language: lang),
+            OSDHudNotification.smoothScrollToggled(enabled: false, language: lang),
+            OSDHudNotification.reverseScrollToggled(enabled: true, language: lang),
+            OSDHudNotification.scrollPresetApplied(.iphoneWeighted, language: lang),
+            OSDHudNotification.mappingPresetApplied(.productivityDeveloper, language: lang),
+            OSDHudNotification.pauseStateChanged(isPaused: true, language: lang),
+            OSDHudNotification.pauseStateChanged(isPaused: false, language: lang)
+        ]
+        if items.contains(where: { $0.title.isEmpty || $0.symbolName.isEmpty }) {
+            allHudLocalized = false
+        }
+    }
+    check(allHudLocalized, "OSDHudNotification: all HUD factories localize cleanly in all 6 languages")
+    check(
+        OSDHudNotification(symbolName: "star", title: "T", durationSeconds: .nan).durationSeconds == 1.05 &&
+        OSDHudNotification(symbolName: "star", title: "T", durationSeconds: 99).durationSeconds == 3.0 &&
+        OSDHudNotification(symbolName: "star", title: "T", durationSeconds: -1).durationSeconds == 0.4,
+        "OSDHudNotification: clamps invalid durationSeconds safely"
+    )
+
+    check(
+        GlobalHotkeyManager.isValidGlobalHotkey(AppConfig.defaultPauseHotkey) &&
+        !GlobalHotkeyManager.isValidGlobalHotkey(KeyCombo(keyCode: UInt16(kVK_ANSI_A), modifiers: [])) &&
+        !GlobalHotkeyManager.isValidGlobalHotkey(KeyCombo(keyCode: UInt16(kVK_Command), modifiers: [.command])),
+        "GlobalHotkeyManager: enforces modifier requirement and rejects modifier-only keys"
+    )
+    check(
+        GlobalHotkeyManager.carbonModifierMask(from: [.command, .shift, .option, .control]) == UInt32(cmdKey | shiftKey | optionKey | controlKey),
+        "GlobalHotkeyManager: maps ModifierFlags to Carbon modifier masks accurately"
+    )
+
+    let customPauseCombo = KeyCombo(keyCode: UInt16(kVK_F6), modifiers: [.option, .command])
+    try store.save(AppConfig(osdHudEnabled: false, pauseHotkey: customPauseCombo))
+    let reloadedV4 = store.load()
+    check(reloadedV4.osdHudEnabled == false && reloadedV4.pauseHotkey == customPauseCombo, "ConfigStore: persists osdHudEnabled and custom pauseHotkey")
+
+    try store.save(AppConfig(osdHudEnabled: true, pauseHotkey: nil))
+    check(store.load().pauseHotkey == nil, "ConfigStore: preserves explicitly cleared nil pauseHotkey")
+
+    let unsafeHotkeyRaw = try JSONEncoder().encode(AppConfig(pauseHotkey: KeyCombo(keyCode: UInt16(kVK_ANSI_A), modifiers: [])))
+    let sanitizedHotkey = try store.importConfig(from: unsafeHotkeyRaw)
+    check(sanitizedHotkey.pauseHotkey == nil, "Security: importConfig strips modifier-less single-key pauseHotkey")
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")
