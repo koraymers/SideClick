@@ -107,13 +107,12 @@ public struct OSDHudNotification: Identifiable, Equatable, Sendable {
 
     public static func clipboardAction(
         autoPasted: Bool,
-        previewTitle: String,
         language: AppLanguage = AppLanguage.current
     ) -> OSDHudNotification {
         OSDHudNotification(
             symbolName: autoPasted ? "doc.on.clipboard.fill" : "doc.on.doc.fill",
             title: L10n.text(autoPasted ? .hudClipboardPasted : .hudClipboardCopied, language: language),
-            subtitle: previewTitle,
+            subtitle: L10n.text(.appName, language: language),
             tone: .positive
         )
     }

@@ -134,8 +134,7 @@ extension L10n {
         case .editorMouseButton: return "Mouse Button"
         case .editorDetectButton: return "Detect Button"
         case .editorListeningPressButton: return "Listening… (Press)"
-        case .editorDetectHint: return "Press the middle or side button on your mouse (optionally hold ⌘/⇧/⌥/⌃)."
-        case .editorOptionalModifiers: return "Optional Modifier Keys"
+        case .editorDetectHint: return "Press the middle, side, or extra button on your mouse."
         case .editorConflictWarning: return "This mouse button + modifier combination is already used by another active rule."
         case .editorSectionAction: return "2. Action to Run"
         case .editorActionKind: return "Action Type"
@@ -409,7 +408,7 @@ extension L10n {
         case .generalMenuBarIconHide: return "Hide"
 
         case .monitorSourceMouse: return "Mouse"
-        case .monitorSourceTrackpad: return "Trackpad"
+        case .monitorSourceTrackpad: return "Continuous scroll"
         case .monitorDetailSmoothed: return "Smoothed"
         case .monitorDetailTransformed: return "Transformed"
         case .monitorDetailPassedThrough: return "Passed through"

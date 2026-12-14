@@ -12,7 +12,7 @@
 
 Bind any keyboard shortcut, **F1–F12** key, or **built-in macOS actions** to your extra mouse buttons, launch apps/folders/files instantly with the frosted-glass **App Wheel**, and enjoy Trackpad-like smooth scrolling.
 
-**100% Local • Zero Cloud • Zero Servers • Zero Tracking**
+**100% Local Processing • Zero Telemetry • Zero Cloud Sync**
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/koraymers)
 
@@ -85,7 +85,7 @@ brew upgrade --cask sideclick
 
 ### Direct DMG Installer
 
-1. Download the latest `SideClick-1.1.1.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest) (see [CHANGELOG.md](CHANGELOG.md) for release notes).
+1. Download the latest `SideClick-1.1.3.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest) (see [CHANGELOG.md](CHANGELOG.md) for release notes).
 2. Open the DMG and drag **SideClick.app** into **Applications**.
 3. Launch **SideClick** — the guided onboarding wizard walks you through minimum macOS permissions step by step (it's skipped automatically once permissions are already granted).
 4. Closing the window with the red button keeps SideClick running quietly in the **Menu Bar** (it only appears in the Dock while a window is open).
@@ -113,9 +113,9 @@ brew upgrade --cask sideclick
 ### App Wheel (Radial App, Folder & File Launcher)
 - **Instant Radial Donut Menu:** Hold `Fn (🌐)` (or double-press `Fn`, any custom keyboard shortcut, **Mouse Middle Click (M3)**, or any bound mouse button) to open a frosted-glass wheel right under your cursor or centered on screen.
 - **Apps, Folders & Files:** Drag and drop `.app` bundles, folders, or files into your custom palette (up to 16 items), or press `Tab` while open to switch live between **Custom Palette**, **Running Apps**, **Clipboard History**, and **Recent Downloads**.
-- **Dynamic Rings (Clipboard & Recent Downloads):**
-  - **Clipboard History Ring:** Keeps your latest 8 copied plain-text items in RAM only (password managers like 1Password/Bitwarden are automatically filtered) with live preview and optional auto-paste (`⌘V`).
-  - **Recent Downloads Ring:** Opt-in `~/Downloads` watcher (disabled by default) showing your latest 8 files — click to open, `⌥+Click` to reveal in Finder, or drag out of a slice directly into any app.
+- **Dynamic Rings (Opt-In Clipboard & Recent Downloads):**
+  - **Clipboard History Ring (Opt-In, off by default):** Keeps up to 8 copied plain-text items in RAM only while App Wheel is enabled (never written to disk; password managers like 1Password/Bitwarden are automatically filtered; enabling baselines the clipboard so earlier copies stay private). **Auto-paste (`⌘V`)** is also opt-in and verifies the destination app, topmost window, and Secure Event Input before pasting.
+  - **Recent Downloads Ring (Opt-In, off by default):** Watches `~/Downloads` only after you enable it — click to open, `⌥+Click` to reveal in Finder, or drag out of a slice directly into any app.
 - **Launchy JSON Compatibility:** Import and export wheel palettes directly in Launchy-compatible JSON format.
 - **Deep Customization & Haptics:** Tiny → XLarge size presets, live dotted-grid preview, configurable **fade-in animation speed** (`Fast / Medium / Slow`), **Force Touch haptic feedback** (`Light / Medium / Strong` + slider), flick selection tolerance, `A–Z` / Arrow / `⌘H` keyboard navigation, and per-item or global window-hiding controls.
 

@@ -41,6 +41,7 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
     private nonisolated(unsafe) var cursorTrackingTimer: Timer?
 
     private var previousFrontmostApp: NSRunningApplication?
+    private var previousFrontmostWindowID: UInt32?
     private var wheelCenterScreen: CGPoint = .zero
     private var lastTrackedCursorLocation: CGPoint = .zero
     private var cachedInnerDeadZone: Double = 40.0
@@ -56,7 +57,7 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
     public private(set) var isOpen: Bool = false
     public var dynamicDataProvider: (() -> DynamicSnapshot)?
     public var onEntryLaunched: ((RadialResolvedEntry) -> Void)?
-    public var onClipboardCommitted: ((ClipboardHistoryEntry, Bool) -> Void)?
+    public var onClipboardCommitted: ((ClipboardHistoryEntry, Bool, pid_t?, UInt32?) -> Void)?
     public var onWheelModeChanged: ((RadialWheelSourceMode) -> Void)?
     public var onOpenStateChanged: ((Bool) -> Void)?
 
@@ -93,7 +94,9 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
     ) {
         let wasAlreadyOpen = isOpen
         if !wasAlreadyOpen {
-            previousFrontmostApp = NSWorkspace.shared.frontmostApplication
+            let front = NSWorkspace.shared.frontmostApplication
+            previousFrontmostApp = front
+            previousFrontmostWindowID = front.flatMap { WindowFocusManager.topmostNormalWindowID(forPID: $0.processIdentifier) }
             isPinnedOpenForDownloads = false
             pendingDownloadMouseDownPoint = nil
             pendingDownloadSliceIndex = nil
@@ -271,12 +274,14 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
             chosenEntry = nil
         }
 
-        // 1. Pano Geçmişi dilimi seçildiyse: önce önceki uygulamaya odağı geri ver, sonra kopyala/yapıştır.
+        // 1. Pano Geçmişi dilimi seçildiyse: önce önceki uygulamaya odağı geri ver, sonra hedefi doğrulayıp kopyala/yapıştır.
         if let chosenEntry, let clip = chosenEntry.clipboardEntry {
             let autoPaste = viewModel.dynamicModesConfig.clipboardAutoPaste
+            let expectedPID = previousFrontmostApp?.processIdentifier
+            let expectedWindowID = previousFrontmostWindowID
             performHapticFeedback()
             closeOverlayOnly(restorePreviousApp: true)
-            onClipboardCommitted?(clip, autoPaste)
+            onClipboardCommitted?(clip, autoPaste, expectedPID, expectedWindowID)
             onEntryLaunched?(chosenEntry)
             return
         }
@@ -355,6 +360,7 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
         let prevApp = previousFrontmostApp
         let shouldRestore = restorePreviousApp && didActivateAppForWheel
         previousFrontmostApp = nil
+        previousFrontmostWindowID = nil
         didActivateAppForWheel = false
 
         if shouldRestore,

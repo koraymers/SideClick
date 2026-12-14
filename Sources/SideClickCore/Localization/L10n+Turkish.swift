@@ -134,8 +134,7 @@ extension L10n {
         case .editorMouseButton: return "Fare Butonu"
         case .editorDetectButton: return "Tuşu Algıla"
         case .editorListeningPressButton: return "Dinleniyor… (Basın)"
-        case .editorDetectHint: return "Farenizin atamak istediğiniz orta veya yan tuşuna basın (isterseniz ⌘/⇧/⌥/⌃ ile birlikte)."
-        case .editorOptionalModifiers: return "Opsiyonel Modifier Tuşları"
+        case .editorDetectHint: return "Farenizin atamak istediğiniz orta, yan veya ekstra tuşuna basın."
         case .editorConflictWarning: return "Bu fare tuşu + modifier kombinasyonu başka bir aktif kuralda zaten kullanılıyor."
         case .editorSectionAction: return "2. Çalıştırılacak Aksiyon"
         case .editorActionKind: return "Aksiyon Türü"
@@ -409,7 +408,7 @@ extension L10n {
         case .generalMenuBarIconHide: return "Gözükmesin"
 
         case .monitorSourceMouse: return "Fare"
-        case .monitorSourceTrackpad: return "Trackpad"
+        case .monitorSourceTrackpad: return "Sürekli kaydırma"
         case .monitorDetailSmoothed: return "Yumuşatıldı"
         case .monitorDetailTransformed: return "Dönüştürüldü"
         case .monitorDetailPassedThrough: return "Doğrudan geçirildi"

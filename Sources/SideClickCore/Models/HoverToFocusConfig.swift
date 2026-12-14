@@ -90,8 +90,8 @@ public struct AppWheelDynamicModesConfig: Codable, Equatable, Sendable {
     public var downloadsMaxItems: Int
 
     public init(
-        clipboardRingEnabled: Bool = true,
-        clipboardAutoPaste: Bool = true,
+        clipboardRingEnabled: Bool = false,
+        clipboardAutoPaste: Bool = false,
         clipboardMaxItems: Int = AppWheelDynamicModesConfig.defaultMaxItems,
         downloadsRingEnabled: Bool = false,
         downloadsMaxItems: Int = AppWheelDynamicModesConfig.defaultMaxItems
@@ -113,8 +113,8 @@ public struct AppWheelDynamicModesConfig: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.clipboardRingEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardRingEnabled) ?? true
-        self.clipboardAutoPaste = try c.decodeIfPresent(Bool.self, forKey: .clipboardAutoPaste) ?? true
+        self.clipboardRingEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardRingEnabled) ?? false
+        self.clipboardAutoPaste = try c.decodeIfPresent(Bool.self, forKey: .clipboardAutoPaste) ?? false
         self.clipboardMaxItems = try c.decodeIfPresent(Int.self, forKey: .clipboardMaxItems) ?? Self.defaultMaxItems
         self.downloadsRingEnabled = try c.decodeIfPresent(Bool.self, forKey: .downloadsRingEnabled) ?? false
         self.downloadsMaxItems = try c.decodeIfPresent(Int.self, forKey: .downloadsMaxItems) ?? Self.defaultMaxItems

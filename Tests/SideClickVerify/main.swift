@@ -1148,14 +1148,67 @@ do {
     clipMgr.clear()
     check(clipMgr.entries.isEmpty, "ClipboardHistoryManager: clear() wipes RAM history immediately")
 
-    // 11d. DownloadsWatcher: varsayılan kapalı (A2), geçici (.crdownload/.part) ve gizli dosyaları filtreleme, son 8 sıralama
-    let defaultDyn = AppWheelDynamicModesConfig()
+    // Baseline changeCount & oversized entry truncation accuracy
+    clipMgr.baselineChangeCount(500)
+    let ignoredPreExisting = clipMgr.ingestSnapshot(
+        PasteboardSnapshot(changeCount: 500, types: ["public.utf8-plain-text"], plainText: "EarlierSecret")
+    )
+    let oversizedAccepted = clipMgr.ingestSnapshot(
+        PasteboardSnapshot(changeCount: 501, types: ["public.utf8-plain-text"], plainText: String(repeating: "X", count: 65_537))
+    )
     check(
-        defaultDyn.clipboardRingEnabled == true &&
+        !ignoredPreExisting &&
+        oversizedAccepted &&
+        clipMgr.entries.first?.isTruncated == true &&
+        clipMgr.entries.first?.characterCount == ClipboardHistoryManager.maxStoredCharacters &&
+        clipMgr.entries.first?.fullText.count == ClipboardHistoryManager.maxStoredCharacters,
+        "Privacy & Accuracy: baselineChangeCount ignores pre-existing copies & oversized text flags isTruncated with exact retained count"
+    )
+
+    // Auto-paste destination verification (PID + windowID + SecureEventInput)
+    check(
+        WindowFocusManager.isAutoPasteTargetVerified(expectedPID: 42, expectedWindowID: 900, currentFrontmostPID: 42, currentTopWindowID: 900, isSecureInputActive: false) &&
+        !WindowFocusManager.isAutoPasteTargetVerified(expectedPID: 42, expectedWindowID: 900, currentFrontmostPID: 99, currentTopWindowID: 900, isSecureInputActive: false) &&
+        !WindowFocusManager.isAutoPasteTargetVerified(expectedPID: 42, expectedWindowID: 900, currentFrontmostPID: 42, currentTopWindowID: 901, isSecureInputActive: false) &&
+        !WindowFocusManager.isAutoPasteTargetVerified(expectedPID: 42, expectedWindowID: 900, currentFrontmostPID: 42, currentTopWindowID: 900, isSecureInputActive: true),
+        "Security: Auto-paste verification rejects changed app, changed window, and Secure Event Input"
+    )
+
+    // 11d. Opt-in defaults (fresh, upgraded, imported) & DownloadsWatcher
+    let defaultDyn = AppWheelDynamicModesConfig()
+    let importedConsentPayload = Data(#"{"schemaVersion":6,"appWheelDynamicModes":{"clipboardRingEnabled":true,"clipboardAutoPaste":true,"downloadsRingEnabled":true}}"#.utf8)
+    let importedConsentCfg = try store.importConfig(from: importedConsentPayload)
+    let upgradedV5Payload = Data(#"{"schemaVersion":5,"radialLauncher":{"isEnabled":false}}"#.utf8)
+    let upgradedV5Cfg = try JSONDecoder().decode(AppConfig.self, from: upgradedV5Payload)
+    check(
+        defaultDyn.clipboardRingEnabled == false &&
+        defaultDyn.clipboardAutoPaste == false &&
         defaultDyn.downloadsRingEnabled == false &&
         defaultDyn.clipboardMaxItems == 8 &&
-        defaultDyn.downloadsMaxItems == 8,
-        "AppWheelDynamicModesConfig: clipboard enabled & downloads disabled by default (8 slices)"
+        defaultDyn.downloadsMaxItems == 8 &&
+        importedConsentCfg.appWheelDynamicModes.clipboardRingEnabled == false &&
+        importedConsentCfg.appWheelDynamicModes.clipboardAutoPaste == false &&
+        importedConsentCfg.appWheelDynamicModes.downloadsRingEnabled == false &&
+        upgradedV5Cfg.appWheelDynamicModes.clipboardRingEnabled == false &&
+        upgradedV5Cfg.appWheelDynamicModes.clipboardAutoPaste == false,
+        "Privacy Opt-In: clipboard history, auto-paste & downloads default OFF on fresh, upgraded & imported configs"
+    )
+
+    // Duplicate active mappings sanitized deterministically
+    var dupMapCfg = AppConfig()
+    dupMapCfg.mappings = [
+        ButtonMapping(trigger: MouseTrigger(buttonNumber: 3), action: .systemAction(.navigateBack), isEnabled: true),
+        ButtonMapping(trigger: MouseTrigger(buttonNumber: 3), action: .systemAction(.copy), isEnabled: true),
+        ButtonMapping(trigger: MouseTrigger(buttonNumber: 18), action: .systemAction(.paste), isEnabled: true)
+    ]
+    let sanitizedDup = ConfigStore.sanitize(dupMapCfg)
+    check(
+        sanitizedDup.mappings.count == 3 &&
+        sanitizedDup.mappings[0].isEnabled == true &&
+        sanitizedDup.mappings[1].isEnabled == false &&
+        sanitizedDup.mappings[2].trigger.buttonNumber == 18 &&
+        sanitizedDup.mappings[2].isEnabled == true,
+        "Rule Safety: ConfigStore.sanitize disables duplicate active triggers and preserves extra buttons 13–31"
     )
 
     let tempDownloadsDir = FileManager.default.temporaryDirectory
@@ -1214,7 +1267,7 @@ do {
         !L10n.text(.monitorDetailAutoRaiseTriggered, language: lang).isEmpty &&
         !MouseMonitorEntry.Kind.autoRaise.localizedTitle(language: lang).isEmpty &&
         !OSDHudNotification.wheelModeChanged(.clipboard, language: lang).title.isEmpty &&
-        !OSDHudNotification.clipboardAction(autoPasted: true, previewTitle: "Hello", language: lang).title.isEmpty
+        !OSDHudNotification.clipboardAction(autoPasted: true, language: lang).title.isEmpty
     }
     check(
         reloadedPhase6.hoverToFocus.delayMs == 1000 &&

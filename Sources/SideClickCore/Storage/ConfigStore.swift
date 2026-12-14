@@ -105,6 +105,11 @@ public final class ConfigStore: Sendable {
         let decoder = JSONDecoder()
         var decoded = try decoder.decode(AppConfig.self, from: data)
         decoded.schemaVersion = AppConfig.currentSchemaVersion
+        // Gizlilik onayı yereldir: dışarıdan içe aktarılan ayarlar pano geçmişini, otomatik yapıştırmayı
+        // veya İndirilenler izlemeyi kullanıcının açık onayı olmadan etkinleştiremez.
+        decoded.appWheelDynamicModes.clipboardRingEnabled = false
+        decoded.appWheelDynamicModes.clipboardAutoPaste = false
+        decoded.appWheelDynamicModes.downloadsRingEnabled = false
         return Self.sanitize(decoded)
     }
 
@@ -121,13 +126,20 @@ public final class ConfigStore: Sendable {
         result.scroll.duration = clampFinite(result.scroll.duration, to: 0.5...5.0, default: ScrollPreset.iphoneWeighted.duration)
         result.scroll.dashMultiplier = clampFinite(result.scroll.dashMultiplier, to: 1.5...8.0, default: 3.0)
 
-        // Kısayol listesi: sol (0) ve sağ (1) tıkı temizle, koleksiyon sayısını ve not uzunluğunu sınırla.
+        // Kısayol listesi: sol (0) ve sağ (1) tıkı temizle, koleksiyon sayısını, not uzunluğunu sınırla
+        // ve aynı tetikleyiciye sahip birden fazla aktif kural varsa yalnızca ilkini aktif bırak.
+        var seenActiveTriggers = Set<MouseTrigger>()
         result.mappings = result.mappings
             .filter { MouseButtonLabel.isRemappable($0.trigger.buttonNumber) }
             .prefix(Self.maxMappingsCount)
             .map { mapping in
                 var copy = mapping
                 copy.note = truncateString(copy.note, maxLength: Self.maxStringLength)
+                if copy.isEnabled {
+                    if !seenActiveTriggers.insert(copy.trigger).inserted {
+                        copy.isEnabled = false
+                    }
+                }
                 return copy
             }
 

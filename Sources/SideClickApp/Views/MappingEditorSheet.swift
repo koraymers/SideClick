@@ -25,12 +25,12 @@ struct MappingEditorSheet: View {
     let existingMapping: ButtonMapping?
 
     @State private var buttonNumber: Int
-    @State private var triggerModifiers: ModifierFlags
     @State private var actionKind: ActionKind
     @State private var keyCombo: KeyCombo?
     @State private var systemAction: SystemAction
     @State private var note: String
     @State private var isEnabled: Bool
+    @State private var showConflictReplaceConfirm: Bool = false
     @State private var mediaKeyCaptureNotice: String?
 
     init(existingMapping: ButtonMapping?, initialButtonNumber: Int = 3) {
@@ -38,7 +38,6 @@ struct MappingEditorSheet: View {
 
         if let mapping = existingMapping {
             _buttonNumber = State(initialValue: mapping.trigger.buttonNumber)
-            _triggerModifiers = State(initialValue: mapping.trigger.modifiers)
             _note = State(initialValue: mapping.note)
             _isEnabled = State(initialValue: mapping.isEnabled)
 
@@ -59,7 +58,6 @@ struct MappingEditorSheet: View {
         } else {
             let safeButton = MouseButtonLabel.isRemappable(initialButtonNumber) ? initialButtonNumber : 3
             _buttonNumber = State(initialValue: safeButton)
-            _triggerModifiers = State(initialValue: [])
             _actionKind = State(initialValue: .systemAction)
             _keyCombo = State(initialValue: KeyCombo(keyCode: UInt16(kVK_ANSI_C), modifiers: [.command]))
             _systemAction = State(initialValue: .navigateBack)
@@ -68,12 +66,22 @@ struct MappingEditorSheet: View {
         }
     }
 
+    /// Editörde yardımcı tuş seçimi sunulmaz; mevcut bir kuralı düzenlerken (ör. hazır şablondaki ⌘+Orta Tık)
+    /// kuralın orijinal yardımcı tuşları korunur, yeni kurallar yardımcı tuşsuz oluşturulur.
     private var currentTrigger: MouseTrigger {
-        MouseTrigger(buttonNumber: buttonNumber, modifiers: triggerModifiers)
+        let preservedModifiers = (existingMapping?.trigger.buttonNumber == buttonNumber)
+            ? (existingMapping?.trigger.modifiers ?? [])
+            : []
+        return MouseTrigger(buttonNumber: buttonNumber, modifiers: preservedModifiers)
+    }
+
+    private var conflictingActionTitle: String? {
+        guard isEnabled else { return nil }
+        return appState.conflictingActionTitle(for: currentTrigger, excluding: existingMapping?.id)
     }
 
     private var hasConflict: Bool {
-        appState.hasConflictingTrigger(currentTrigger, excluding: existingMapping?.id)
+        conflictingActionTitle != nil
     }
 
     private var canSave: Bool {
@@ -100,7 +108,7 @@ struct MappingEditorSheet: View {
                 Section(L10n.text(.editorSectionTrigger)) {
                     HStack(spacing: 12) {
                         Picker(L10n.text(.editorMouseButton), selection: $buttonNumber) {
-                            ForEach(2...12, id: \.self) { num in
+                            ForEach(2...31, id: \.self) { num in
                                 Text("\(MouseButtonLabel.title(for: num)) [\(MouseButtonLabel.shortBadge(for: num))]")
                                     .tag(num)
                             }
@@ -128,17 +136,8 @@ struct MappingEditorSheet: View {
                             .foregroundStyle(Color.accentColor)
                     }
 
-                    LabeledContent(L10n.text(.editorOptionalModifiers)) {
-                        HStack(spacing: 10) {
-                            modifierToggle("⌘", flag: .command)
-                            modifierToggle("⇧", flag: .shift)
-                            modifierToggle("⌥", flag: .option)
-                            modifierToggle("⌃", flag: .control)
-                        }
-                    }
-
-                    if hasConflict {
-                        Label(L10n.text(.editorConflictWarning), systemImage: "exclamationmark.triangle.fill")
+                    if let conflictTitle = conflictingActionTitle {
+                        Label("\(L10n.text(.editorConflictWarning)) (\(conflictTitle))", systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
                             .foregroundStyle(.orange)
                     }
@@ -205,7 +204,11 @@ struct MappingEditorSheet: View {
                 Spacer()
 
                 Button(existingMapping == nil ? L10n.text(.add) : L10n.text(.save)) {
-                    saveAndDismiss()
+                    if hasConflict {
+                        showConflictReplaceConfirm = true
+                    } else {
+                        saveAndDismiss(replaceConflicts: false)
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
@@ -214,33 +217,31 @@ struct MappingEditorSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 540, height: 505)
+        .frame(width: 540, height: 470)
+        .confirmationDialog(
+            L10n.text(.editorConflictWarning),
+            isPresented: $showConflictReplaceConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(L10n.text(.presetConfirmReplace), role: .destructive) {
+                saveAndDismiss(replaceConflicts: true)
+            }
+            Button(L10n.text(.cancel), role: .cancel) {}
+        } message: {
+            if let conflictTitle = conflictingActionTitle {
+                Text("\(currentTrigger.displayTitle) → \(conflictTitle)")
+            }
+        }
         .onChange(of: appState.capturedTrigger) { newTrigger in
             guard let trigger = newTrigger else { return }
             buttonNumber = trigger.buttonNumber
-            triggerModifiers = trigger.modifiers
         }
         .onDisappear {
             appState.stopButtonCapture()
         }
     }
 
-    private func modifierToggle(_ symbol: String, flag: ModifierFlags) -> some View {
-        Toggle(symbol, isOn: Binding(
-            get: { triggerModifiers.contains(flag) },
-            set: { isOn in
-                if isOn {
-                    triggerModifiers.insert(flag)
-                } else {
-                    triggerModifiers.remove(flag)
-                }
-            }
-        ))
-        .toggleStyle(.button)
-        .controlSize(.small)
-    }
-
-    private func saveAndDismiss() {
+    private func saveAndDismiss(replaceConflicts: Bool) {
         let action: ShortcutAction
         switch actionKind {
         case .keyCombo:
@@ -260,7 +261,7 @@ struct MappingEditorSheet: View {
             note: note.trimmingCharacters(in: .whitespacesAndNewlines)
         )
 
-        appState.upsertMapping(mapping)
+        appState.upsertMapping(mapping, replaceConflicts: replaceConflicts)
         appState.stopButtonCapture()
         dismiss()
     }

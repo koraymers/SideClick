@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import Darwin
 import Foundation
@@ -171,6 +172,7 @@ public final class AppState: ObservableObject {
         didStartInteractiveOnboarding = false
         showOnboarding = false
         selectedTab = .mappings
+        syncDynamicWheelWatchers()
         startEngineIfPermitted()
     }
 
@@ -356,15 +358,33 @@ public final class AppState: ObservableObject {
             self?.showHudIfEnabled(.wheelModeChanged(mode))
         }
 
-        radialLauncherController.onClipboardCommitted = { [weak self] clip, autoPaste in
+        radialLauncherController.onClipboardCommitted = { [weak self] clip, autoPaste, expectedPID, expectedWindowID in
             guard let self else { return }
             self.clipboardHistoryManager.writeToSystemPasteboard(clip.fullText)
-            self.showHudIfEnabled(.clipboardAction(autoPasted: autoPaste, previewTitle: clip.shortTitle))
             if autoPaste {
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .milliseconds(65))
-                    AppLauncherService.postCommandVPaste()
+                    guard let self else { return }
+                    let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                    let currentTopWin = currentFrontPID.flatMap { WindowFocusManager.topmostNormalWindowID(forPID: $0) }
+                    let secureInput = IsSecureEventInputEnabled()
+                    let verified = WindowFocusManager.isAutoPasteTargetVerified(
+                        expectedPID: expectedPID,
+                        expectedWindowID: expectedWindowID,
+                        currentFrontmostPID: currentFrontPID,
+                        currentTopWindowID: currentTopWin,
+                        isSecureInputActive: secureInput
+                    )
+                    if verified {
+                        AppLauncherService.postCommandVPaste()
+                        self.showHudIfEnabled(.clipboardAction(autoPasted: true))
+                    } else {
+                        // Hedef pencere değiştiyse veya parola alanı aktifse yapıştırma yapma; yalnızca kopyalı bırak.
+                        self.showHudIfEnabled(.clipboardAction(autoPasted: false))
+                    }
                 }
+            } else {
+                self.showHudIfEnabled(.clipboardAction(autoPasted: false))
             }
         }
 
@@ -626,7 +646,7 @@ public final class AppState: ObservableObject {
     }
 
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.3"
     }
 
     /// GitHub Releases üzerinden yeni sürüm kontrolü yapar.
@@ -703,7 +723,19 @@ public final class AppState: ObservableObject {
         showHudIfEnabled(.pauseStateChanged(isPaused: config.isPaused))
     }
 
-    public func upsertMapping(_ mapping: ButtonMapping) {
+    public func upsertMapping(_ mapping: ButtonMapping, replaceConflicts: Bool = false) {
+        if mapping.isEnabled && replaceConflicts {
+            for i in config.mappings.indices {
+                if config.mappings[i].id != mapping.id
+                    && config.mappings[i].isEnabled
+                    && config.mappings[i].trigger == mapping.trigger {
+                    config.mappings[i].isEnabled = false
+                }
+            }
+            if mapping.trigger.buttonNumber == 2 && mapping.trigger.modifiers.isEmpty {
+                config.radialLauncher.middleClickOpensWheel = false
+            }
+        }
         if let idx = config.mappings.firstIndex(where: { $0.id == mapping.id }) {
             config.mappings[idx] = mapping
         } else {
@@ -714,7 +746,19 @@ public final class AppState: ObservableObject {
 
     public func toggleMapping(id: UUID) {
         guard let idx = config.mappings.firstIndex(where: { $0.id == id }) else { return }
-        config.mappings[idx].isEnabled.toggle()
+        let willEnable = !config.mappings[idx].isEnabled
+        if willEnable {
+            let trigger = config.mappings[idx].trigger
+            for i in config.mappings.indices where i != idx {
+                if config.mappings[i].isEnabled && config.mappings[i].trigger == trigger {
+                    config.mappings[i].isEnabled = false
+                }
+            }
+            if trigger.buttonNumber == 2 && trigger.modifiers.isEmpty {
+                config.radialLauncher.middleClickOpensWheel = false
+            }
+        }
+        config.mappings[idx].isEnabled = willEnable
         persistAndSync()
     }
 
@@ -759,12 +803,22 @@ public final class AppState: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
-    public func hasConflictingTrigger(_ trigger: MouseTrigger, excluding id: UUID?) -> Bool {
-        config.mappings.contains { mapping in
+    /// Aynı tuş+modifiye kombinasyonunda etkin olan çakışan kuralın (veya Orta Tık App Wheel anahtarının) adını döndürür.
+    public func conflictingActionTitle(for trigger: MouseTrigger, excluding id: UUID?) -> String? {
+        if trigger.buttonNumber == 2
+            && trigger.modifiers.isEmpty
+            && config.radialLauncher.isEnabled
+            && config.radialLauncher.middleClickOpensWheel {
+            return SystemAction.openAppWheel.title
+        }
+        if let match = config.mappings.first(where: { mapping in
             mapping.id != id
                 && mapping.isEnabled
                 && mapping.trigger == trigger
+        }) {
+            return match.action.displayTitle
         }
+        return nil
     }
 
     // MARK: - Scroll Mutations (Mos)
@@ -1104,16 +1158,22 @@ public final class AppState: ObservableObject {
 
     private func syncDynamicWheelWatchers() {
         let dyn = config.appWheelDynamicModes
+        let wheelActive = !config.isPaused && !showOnboarding && config.radialLauncher.isEnabled
+
         clipboardHistoryManager.maxItems = dyn.clipboardMaxItems
-        if !config.isPaused && dyn.clipboardRingEnabled {
+        if wheelActive && dyn.clipboardRingEnabled {
             clipboardHistoryManager.startMonitoring()
             clipboardEntries = clipboardHistoryManager.entries
         } else {
             clipboardHistoryManager.stopMonitoring()
+            if !dyn.clipboardRingEnabled {
+                clipboardHistoryManager.clear()
+                clipboardEntries = []
+            }
         }
 
         downloadsWatcher.maxItems = dyn.downloadsMaxItems
-        if !config.isPaused && dyn.downloadsRingEnabled {
+        if wheelActive && dyn.downloadsRingEnabled {
             let status = downloadsWatcher.startWatching()
             downloadsAccessStatus = status
             recentDownloads = downloadsWatcher.entries

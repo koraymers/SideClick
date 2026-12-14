@@ -134,8 +134,7 @@ extension L10n {
         case .editorMouseButton: return "Кнопка мыши"
         case .editorDetectButton: return "Определить кнопку"
         case .editorListeningPressButton: return "Ожидание… (Нажмите)"
-        case .editorDetectHint: return "Нажмите среднюю или боковую кнопку мыши (можно удерживать ⌘/⇧/⌥/⌃)."
-        case .editorOptionalModifiers: return "Дополнительные модификаторы"
+        case .editorDetectHint: return "Нажмите среднюю, боковую или дополнительную кнопку мыши."
         case .editorConflictWarning: return "Эта комбинация кнопки мыши и модификаторов уже используется другим активным правилом."
         case .editorSectionAction: return "2. Действие"
         case .editorActionKind: return "Тип действия"
@@ -409,7 +408,7 @@ extension L10n {
         case .generalMenuBarIconHide: return "Скрывать"
 
         case .monitorSourceMouse: return "Мышь"
-        case .monitorSourceTrackpad: return "Трекпад"
+        case .monitorSourceTrackpad: return "Плавная прокрутка (устройство)"
         case .monitorDetailSmoothed: return "Сглажено"
         case .monitorDetailTransformed: return "Преобразовано"
         case .monitorDetailPassedThrough: return "Пропущено"

@@ -134,8 +134,7 @@ extension L10n {
         case .editorMouseButton: return "Bouton de la souris"
         case .editorDetectButton: return "Détecter le bouton"
         case .editorListeningPressButton: return "Écoute… (Appuyez)"
-        case .editorDetectHint: return "Appuyez sur le bouton central ou latéral de votre souris (avec ⌘/⇧/⌥/⌃ en option)."
-        case .editorOptionalModifiers: return "Touches modificatrices optionnelles"
+        case .editorDetectHint: return "Appuyez sur le bouton central, latéral ou supplémentaire de votre souris."
         case .editorConflictWarning: return "Cette combinaison bouton + modificateur est déjà utilisée par une autre règle active."
         case .editorSectionAction: return "2. Action à exécuter"
         case .editorActionKind: return "Type d'action"
@@ -409,7 +408,7 @@ extension L10n {
         case .generalMenuBarIconHide: return "Masquer"
 
         case .monitorSourceMouse: return "Souris"
-        case .monitorSourceTrackpad: return "Trackpad"
+        case .monitorSourceTrackpad: return "Défilement continu"
         case .monitorDetailSmoothed: return "Lissé"
         case .monitorDetailTransformed: return "Transformé"
         case .monitorDetailPassedThrough: return "Transmis tel quel"

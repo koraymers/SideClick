@@ -11,6 +11,8 @@ public struct ClipboardHistoryEntry: Identifiable, Equatable, Sendable {
     /// Radyal dilim üzerinde gösterilecek kısa tek satır başlık.
     public let shortTitle: String
     public let characterCount: Int
+    /// Orijinal metin RAM sınırı (`maxStoredCharacters`) nedeniyle kırpıldıysa `true`.
+    public let isTruncated: Bool
     public let capturedAt: Date
 
     public init(
@@ -19,6 +21,7 @@ public struct ClipboardHistoryEntry: Identifiable, Equatable, Sendable {
         previewText: String,
         shortTitle: String,
         characterCount: Int,
+        isTruncated: Bool = false,
         capturedAt: Date = Date()
     ) {
         self.id = id
@@ -26,6 +29,7 @@ public struct ClipboardHistoryEntry: Identifiable, Equatable, Sendable {
         self.previewText = previewText
         self.shortTitle = shortTitle
         self.characterCount = characterCount
+        self.isTruncated = isTruncated
         self.capturedAt = capturedAt
     }
 }
@@ -106,24 +110,34 @@ public final class ClipboardHistoryManager: @unchecked Sendable {
         }
     }
 
+    /// Başlangıçtaki `changeCount` değerini taban olarak kaydeder; açılmadan önce kopyalanan veriler okunmaz.
+    public func baselineChangeCount(_ count: Int) {
+        lock.lock()
+        lastObservedChangeCount = count
+        lock.unlock()
+    }
+
     /// 0.5 saniyelik hafif `changeCount` yoklamasını başlatır.
+    /// Açıldığında veya devam ettirildiğinde mevcut `changeCount`'u taban alır; önceden panoda bulunan verileri okumaz.
     public func startMonitoring(pollIntervalSeconds: TimeInterval = 0.5) {
         lock.lock()
         if pollTimer != nil {
             lock.unlock()
             return
         }
-        // Başlangıçta mevcut changeCount'u kaydet; mevcut panodaki güvenli metni de ilk öğe olarak al.
-        let initialSnapshot = Self.readSystemPasteboardSnapshot()
+        lastObservedChangeCount = NSPasteboard.general.changeCount
         lock.unlock()
-
-        _ = ingestSnapshot(initialSnapshot)
 
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.main)
         let intervalMs = max(100, Int(pollIntervalSeconds * 1000.0))
         timer.schedule(deadline: .now() + .milliseconds(intervalMs), repeating: .milliseconds(intervalMs))
         timer.setEventHandler { [weak self] in
             guard let self else { return }
+            let currentCount = NSPasteboard.general.changeCount
+            self.lock.lock()
+            let unchanged = (currentCount == self.lastObservedChangeCount || currentCount == self.suppressedChangeCount)
+            self.lock.unlock()
+            guard !unchanged else { return }
             let snapshot = Self.readSystemPasteboardSnapshot()
             _ = self.ingestSnapshot(snapshot)
         }
@@ -200,8 +214,8 @@ public final class ClipboardHistoryManager: @unchecked Sendable {
             return false
         }
 
-        let totalChars = rawText.count
-        let storedText = totalChars > Self.maxStoredCharacters
+        let wasTruncated = rawText.count > Self.maxStoredCharacters
+        let storedText = wasTruncated
             ? String(rawText.prefix(Self.maxStoredCharacters))
             : rawText
         let preview = Self.makePreview(from: storedText, maxLength: Self.maxPreviewCharacters)
@@ -211,7 +225,8 @@ public final class ClipboardHistoryManager: @unchecked Sendable {
             fullText: storedText,
             previewText: preview,
             shortTitle: shortTitle,
-            characterCount: totalChars,
+            characterCount: storedText.count,
+            isTruncated: wasTruncated,
             capturedAt: now
         )
 

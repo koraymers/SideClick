@@ -134,8 +134,7 @@ extension L10n {
         case .editorMouseButton: return "鼠标按键"
         case .editorDetectButton: return "自动检测按键"
         case .editorListeningPressButton: return "正在监听…（请按鼠标键）"
-        case .editorDetectHint: return "请按下要绑定的鼠标中键或侧键（可同时按住 ⌘/⇧/⌥/⌃）。"
-        case .editorOptionalModifiers: return "可选修饰键"
+        case .editorDetectHint: return "请按下要绑定的鼠标中键、侧键或扩展按键。"
         case .editorConflictWarning: return "该鼠标按键与修饰键组合已被其他启用的规则占用。"
         case .editorSectionAction: return "2. 执行动作"
         case .editorActionKind: return "动作类型"
@@ -409,7 +408,7 @@ extension L10n {
         case .generalMenuBarIconHide: return "隐藏"
 
         case .monitorSourceMouse: return "鼠标"
-        case .monitorSourceTrackpad: return "触控板"
+        case .monitorSourceTrackpad: return "连续滚动"
         case .monitorDetailSmoothed: return "已平滑"
         case .monitorDetailTransformed: return "已转换"
         case .monitorDetailPassedThrough: return "直接透传"

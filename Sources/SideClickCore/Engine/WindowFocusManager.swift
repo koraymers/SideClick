@@ -219,6 +219,39 @@ public final class WindowFocusManager: @unchecked Sendable {
         CGPoint(x: cgPoint.x, y: mainDisplayHeight - cgPoint.y)
     }
 
+    // MARK: - Otomatik Yapıştırma (Auto-Paste) Hedef Pencere Doğrulaması
+
+    /// Belirtilen PID'e ait en üstteki normal (layer == 0) görünür pencerenin kimliğini döndürür.
+    public static func topmostNormalWindowID(forPID pid: pid_t) -> UInt32? {
+        guard pid > 0 else { return nil }
+        let candidates = snapshotOnScreenWindows()
+        return candidates.first(where: { $0.ownerPID == pid && $0.layer == 0 })?.windowID
+    }
+
+    /// Otomatik yapıştırma (`⌘V`) gönderilmeden önce hedef uygulamanın ve en üst penceresinin
+    /// değişmediğini ve Secure Event Input (parola alanı) etkin olmadığını doğrular.
+    public static func isAutoPasteTargetVerified(
+        expectedPID: pid_t?,
+        expectedWindowID: UInt32?,
+        currentFrontmostPID: pid_t?,
+        currentTopWindowID: UInt32?,
+        isSecureInputActive: Bool
+    ) -> Bool {
+        guard !isSecureInputActive,
+              let expectedPID,
+              expectedPID > 0,
+              let currentFrontmostPID,
+              currentFrontmostPID == expectedPID else {
+            return false
+        }
+        if let expectedWindowID {
+            guard let currentTopWindowID, currentTopWindowID == expectedWindowID else {
+                return false
+            }
+        }
+        return true
+    }
+
     // MARK: - Saf Odaklama Karar Motoru (Birim Testi Dostu)
 
     public static func isSystemWindowExcluded(

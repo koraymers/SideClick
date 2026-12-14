@@ -134,8 +134,7 @@ extension L10n {
         case .editorMouseButton: return "Maustaste"
         case .editorDetectButton: return "Taste erkennen"
         case .editorListeningPressButton: return "Warte… (Drücken)"
-        case .editorDetectHint: return "Drücke die gewünschte Mittel- oder Seitentaste deiner Maus (optional mit ⌘/⇧/⌥/⌃)."
-        case .editorOptionalModifiers: return "Optionale Sondertasten"
+        case .editorDetectHint: return "Drücke die gewünschte Mittel-, Seiten- oder Zusatztaste deiner Maus."
         case .editorConflictWarning: return "Diese Maustasten-Kombination wird bereits von einer anderen aktiven Regel verwendet."
         case .editorSectionAction: return "2. Auszuführende Aktion"
         case .editorActionKind: return "Aktionstyp"
@@ -409,7 +408,7 @@ extension L10n {
         case .generalMenuBarIconHide: return "Ausblenden"
 
         case .monitorSourceMouse: return "Maus"
-        case .monitorSourceTrackpad: return "Trackpad"
+        case .monitorSourceTrackpad: return "Kontinuierliches Scrollen"
         case .monitorDetailSmoothed: return "Geglättet"
         case .monitorDetailTransformed: return "Umgewandelt"
         case .monitorDetailPassedThrough: return "Direkt durchgereicht"

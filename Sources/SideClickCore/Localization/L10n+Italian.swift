@@ -134,8 +134,7 @@ extension L10n {
         case .editorMouseButton: return "Pulsante mouse"
         case .editorDetectButton: return "Rileva pulsante"
         case .editorListeningPressButton: return "In ascolto… (Premi)"
-        case .editorDetectHint: return "Premi il pulsante centrale o laterale del mouse (opzionalmente tieni premuto ⌘/⇧/⌥/⌃)."
-        case .editorOptionalModifiers: return "Tasti modificatori opzionali"
+        case .editorDetectHint: return "Premi il pulsante centrale, laterale o extra del mouse."
         case .editorConflictWarning: return "Questa combinazione di pulsante mouse + modificatore è già usata da un'altra regola attiva."
         case .editorSectionAction: return "2. Azione da eseguire"
         case .editorActionKind: return "Tipo di azione"
@@ -409,7 +408,7 @@ extension L10n {
         case .generalMenuBarIconHide: return "Nascondi"
 
         case .monitorSourceMouse: return "Mouse"
-        case .monitorSourceTrackpad: return "Trackpad"
+        case .monitorSourceTrackpad: return "Scorrimento continuo"
         case .monitorDetailSmoothed: return "Fluido"
         case .monitorDetailTransformed: return "Trasformato"
         case .monitorDetailPassedThrough: return "Inoltrato"

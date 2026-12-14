@@ -3,8 +3,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
-VERSION="${VERSION:-1.1.1}"
-BUILD_NUMBER="${BUILD_NUMBER:-14}"
+VERSION="${VERSION:-1.1.3}"
+BUILD_NUMBER="${BUILD_NUMBER:-16}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 DMG_NAME="${APP_NAME}-${VERSION}.dmg"
@@ -125,8 +125,24 @@ EOF
     rm -rf "${STAGING_DIR}" "${RW_DMG}"
 fi
 
+# Opsiyonel Apple Developer ID DMG imzalama ve noter onayi (NOTARY_PROFILE tanimliysa)
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+NOTARY_PROFILE="${NOTARY_PROFILE:-}"
+if [[ "${SIGN_IDENTITY}" != "-" ]]; then
+    echo "==> DMG Developer ID ile imzalaniyor (${SIGN_IDENTITY})..."
+    codesign --force --timestamp --sign "${SIGN_IDENTITY}" "${DMG_PATH}"
+    if [[ -n "${NOTARY_PROFILE}" ]]; then
+        echo "==> Apple Notarization gonderiliyor (profil: ${NOTARY_PROFILE})..."
+        xcrun notarytool submit "${DMG_PATH}" --keychain-profile "${NOTARY_PROFILE}" --wait
+        xcrun stapler staple "${DMG_PATH}"
+        xcrun stapler validate "${DMG_PATH}"
+    fi
+fi
+
+GIT_COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo "unknown")"
 SHA256="$(shasum -a 256 "${DMG_PATH}" | awk '{print $1}')"
 echo "${SHA256}  ${DMG_NAME}" > "${SHA_PATH}"
 
 echo "==> Surukle-birak Installer DMG hazir: ${DMG_PATH}"
+echo "==> Commit  : ${GIT_COMMIT}"
 echo "==> SHA-256 : ${SHA256}"

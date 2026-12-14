@@ -2,6 +2,31 @@
 
 All notable changes to **SideClick** are documented in this file.
 
+## [1.1.3] - 2026-12-15
+
+### Changed
+- **Simplified Mouse Shortcut Editor:** Removed the *Optional Modifier Keys* (⌘ ⇧ ⌥ ⌃) section from the mouse shortcut editor and updated the button detection hint in all 8 languages. Existing rules that already use modifiers (e.g. ⌘ + Middle Click presets) keep working and keep their modifiers when edited.
+- **Cleanup:** Removed the unused `hasConflictingTrigger` helper and the unused `editorOptionalModifiers` localization key.
+
+---
+
+## [1.1.2] - 2026-12-14
+
+### Security & Privacy
+- **Opt-In Clipboard History & Auto-Paste:** Both Clipboard History and Auto-Paste (`⌘V`) now default to **off** on fresh install, upgrade, and config import (keeping consent local).
+- **Lifecycle-Gated Clipboard Monitoring:** Clipboard and Recent Downloads watchers only run while opted-in, unpaused, post-onboarding, and App Wheel is enabled. Disabling clipboard history immediately clears retained entries and UI previews from memory.
+- **Private Clipboard Baseline & Oversized Entry Accuracy:** Enabling or resuming clipboard history baselines `changeCount` without reading pre-existing clipboard contents, checks `changeCount` before reading text, and flags truncated entries (`> 65,536` chars) with exact retained length.
+- **Verified Auto-Paste Target & Generic HUD:** Before sending `⌘V`, SideClick verifies that the intended app PID and topmost window ID are still active and `IsSecureEventInputEnabled()` is false; otherwise the item remains copied only. Clipboard HUD notifications no longer display text previews.
+- **Privacy Documentation:** Updated `THREAT-MODEL.md` and `README.md` to accurately document the GitHub Releases update check and opt-in dynamic ring protections.
+
+### Fixed & Improved
+- **Duplicate Active Button Mappings:** Mapping editor now shows the conflicting active action (including the Middle Click App Wheel switch) and requires explicit Replace/Cancel confirmation; `ConfigStore.sanitize` deterministically disables duplicate active triggers.
+- **Buttons 13–31 in Manual Picker:** Expanded the manual mouse button picker from `2–12` to `2–31` to match the underlying engine and Visual Mouse Map.
+- **Continuous Scroll Monitor Label:** Updated continuous scroll device labels across all 8 languages from "Trackpad" to "Continuous scroll".
+- **Build & Provenance:** Added optional Developer ID DMG signing/notarization hooks and commit SHA output to `Scripts/create_dmg.sh`.
+
+---
+
 ## [1.1.1] - 2026-12-14
 
 ### Added
