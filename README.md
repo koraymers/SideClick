@@ -8,7 +8,7 @@
 [![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-F5AD14?logo=apple&logoColor=black)](https://github.com/koraymers/SideClick/releases)
 [![Swift](https://img.shields.io/badge/Swift-6-FA7343?logo=swift&logoColor=white)](https://swift.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
-[![Languages](https://img.shields.io/badge/Languages-6%20(EN%20%7C%20TR%20%7C%20ES%20%7C%20%E7%AE%80%E4%B8%AD%20%7C%20DE%20%7C%20FR)-3B82F6)](#languages)
+[![Languages](https://img.shields.io/badge/Languages-8%20(EN%20%7C%20TR%20%7C%20ES%20%7C%20%E7%AE%80%E4%B8%AD%20%7C%20DE%20%7C%20FR%20%7C%20IT%20%7C%20RU)-3B82F6)](#languages)
 
 Bind any keyboard shortcut, **F1–F12** key, or **built-in macOS actions** to your extra mouse buttons, launch apps/folders/files instantly with the frosted-glass **App Wheel**, and enjoy Trackpad-like smooth scrolling.
 
@@ -85,7 +85,7 @@ brew upgrade --cask sideclick
 
 ### Direct DMG Installer
 
-1. Download the latest `SideClick-1.0.3.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest).
+1. Download the latest `SideClick-1.1.1.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest) (see [CHANGELOG.md](CHANGELOG.md) for release notes).
 2. Open the DMG and drag **SideClick.app** into **Applications**.
 3. Launch **SideClick** — the guided onboarding wizard walks you through minimum macOS permissions step by step (it's skipped automatically once permissions are already granted).
 4. Closing the window with the red button keeps SideClick running quietly in the **Menu Bar** (it only appears in the Dock while a window is open).
@@ -112,12 +112,20 @@ brew upgrade --cask sideclick
 
 ### App Wheel (Radial App, Folder & File Launcher)
 - **Instant Radial Donut Menu:** Hold `Fn (🌐)` (or double-press `Fn`, any custom keyboard shortcut, **Mouse Middle Click (M3)**, or any bound mouse button) to open a frosted-glass wheel right under your cursor or centered on screen.
-- **Apps, Folders & Files:** Drag and drop `.app` bundles, folders, or files into your custom palette (up to 16 items), or press `Tab` while open to switch live between **Custom Palette** and **Running Apps**.
+- **Apps, Folders & Files:** Drag and drop `.app` bundles, folders, or files into your custom palette (up to 16 items), or press `Tab` while open to switch live between **Custom Palette**, **Running Apps**, **Clipboard History**, and **Recent Downloads**.
+- **Dynamic Rings (Clipboard & Recent Downloads):**
+  - **Clipboard History Ring:** Keeps your latest 8 copied plain-text items in RAM only (password managers like 1Password/Bitwarden are automatically filtered) with live preview and optional auto-paste (`⌘V`).
+  - **Recent Downloads Ring:** Opt-in `~/Downloads` watcher (disabled by default) showing your latest 8 files — click to open, `⌥+Click` to reveal in Finder, or drag out of a slice directly into any app.
 - **Launchy JSON Compatibility:** Import and export wheel palettes directly in Launchy-compatible JSON format.
 - **Deep Customization & Haptics:** Tiny → XLarge size presets, live dotted-grid preview, configurable **fade-in animation speed** (`Fast / Medium / Slow`), **Force Touch haptic feedback** (`Light / Medium / Strong` + slider), flick selection tolerance, `A–Z` / Arrow / `⌘H` keyboard navigation, and per-item or global window-hiding controls.
 
+### Hover-to-Focus (Auto-Raise)
+- **Focus Without Clicking:** Automatically focus and raise background windows under your cursor either **On Scroll Only** (zero accidental switches, minimal CPU) or **When Cursor Hovers** (configurable `150ms–1000ms` delay).
+- **Smart Protections:** Automatically ignores Dock, Menu Bar, Notification Center, Spotlight, open context menus, and fullscreen games/videos, with per-app exclusions in **Auto-Focus** and **Exceptions**.
+
 ### Smooth & Reverse Scrolling (External Mouse Only)
 - **Leaves Trackpad Untouched:** Automatically distinguishes discrete mouse wheels from built-in Mac Trackpads and Magic Mice.
+- **Quick Scroll Presets + Custom Mode:** Choose *Default*, *iPhone Feel (Heavy)*, *Trackpad Smooth*, *Fast & Crisp*, *Classic (Raw)*, or **Custom** (which expands advanced Step, Speed & Duration sliders).
 - **5 Quick Scroll Presets:** **iPhone Feel (Heavy — Default)**, Default Balanced, Trackpad Smooth, Fast & Crisp, and Classic (Raw).
 - **120 Hz Inertia Physics:** Fine-tune `Step`, `Speed`, and `Duration` with zero idle CPU usage.
 - **Scroll Modifier Hotkeys:**
