@@ -464,6 +464,132 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .openMonitor: return "Ouvrir le test souris"
             case .openAppWheel: return "Ouvrir la roue d'apps"
             }
+
+        case .italian:
+            switch self {
+            case .navigateBack: return "Indietro (⌘[)"
+            case .navigateForward: return "Avanti (⌘])"
+            case .browserMiddleClick: return "Clic centrale browser (Apri in una nuova scheda)"
+            case .newTab: return "Nuova scheda (⌘T)"
+            case .closeTab: return "Chiudi scheda (⌘W)"
+            case .reopenClosedTab: return "Riapri scheda chiusa (⌘⇧T)"
+            case .reloadPage: return "Ricarica pagina (⌘R)"
+            case .nextTab: return "Scheda successiva (⌃⇥)"
+            case .previousTab: return "Scheda precedente (⌃⇧⇥)"
+            case .findInPage: return "Trova nella pagina (⌘F)"
+
+            case .copy: return "Copia (⌘C)"
+            case .paste: return "Incolla (⌘V)"
+            case .cut: return "Taglia (⌘X)"
+            case .undo: return "Annulla (⌘Z)"
+            case .redo: return "Ripristina (⌘⇧Z)"
+            case .selectAll: return "Seleziona tutto (⌘A)"
+            case .save: return "Salva (⌘S)"
+
+            case .missionControl: return "Mission Control (Tutti gli spazi)"
+            case .appExpose: return "Mostra finestre app (App Exposé)"
+            case .showDesktop: return "Mostra Scrivania"
+            case .launchpad: return "Launchpad"
+            case .spaceLeft: return "Spazio a sinistra (⌃←)"
+            case .spaceRight: return "Spazio a destra (⌃→)"
+            case .switchApp: return "Cambia app (⌘⇥)"
+            case .minimizeWindow: return "Riduci finestra a icona (⌘M)"
+            case .toggleFullscreen: return "Schermo intero (⌃⌘F)"
+            case .hideApp: return "Nascondi app (⌘H)"
+
+            case .zoomIn: return "Ingrandisci (⌘+)"
+            case .zoomOut: return "Riduci (⌘-)"
+            case .zoomReset: return "Dimensioni reali (⌘0)"
+
+            case .mediaPlayPause: return "Riproduci / Pausa"
+            case .mediaNext: return "Traccia successiva"
+            case .mediaPrevious: return "Traccia precedente"
+            case .volumeUp: return "Alza volume"
+            case .volumeDown: return "Abbassa volume"
+            case .volumeMute: return "Disattiva / Riattiva audio"
+            case .brightnessUp: return "Aumenta luminosità"
+            case .brightnessDown: return "Riduci luminosità"
+            case .keyboardBrightnessUp: return "Luminosità tastiera +"
+            case .keyboardBrightnessDown: return "Luminosità tastiera -"
+
+            case .spotlight: return "Ricerca Spotlight (⌘Space)"
+            case .screenshotSelection: return "Istantanea — Selezione (⌘⇧4)"
+            case .screenshotToolbar: return "Istantanea e registrazione (⌘⇧5)"
+            case .lockScreen: return "Blocca schermo (⌃⌘Q)"
+            case .emojiPicker: return "Emoji e simboli (⌃⌘Space)"
+            case .forceQuit: return "Uscita forzata (⌥⌘⎋)"
+
+            case .doubleClick: return "Doppio clic sinistro"
+            case .middleClick: return "Invia clic centrale"
+
+            case .toggleSmoothScroll: return "Attiva / Disattiva scorrimento fluido"
+            case .toggleReverseScroll: return "Attiva / Disattiva scorrimento inverso"
+            case .openMonitor: return "Apri test mouse"
+            case .openAppWheel: return "Apri App Wheel"
+            }
+
+        case .russian:
+            switch self {
+            case .navigateBack: return "Назад (⌘[)"
+            case .navigateForward: return "Вперёд (⌘])"
+            case .browserMiddleClick: return "Средний клик в браузере (Открыть в новой вкладке)"
+            case .newTab: return "Новая вкладка (⌘T)"
+            case .closeTab: return "Закрыть вкладку (⌘W)"
+            case .reopenClosedTab: return "Открыть закрытую вкладку (⌘⇧T)"
+            case .reloadPage: return "Обновить страницу (⌘R)"
+            case .nextTab: return "Следующая вкладка (⌃⇥)"
+            case .previousTab: return "Предыдущая вкладка (⌃⇧⇥)"
+            case .findInPage: return "Найти на странице (⌘F)"
+
+            case .copy: return "Копировать (⌘C)"
+            case .paste: return "Вставить (⌘V)"
+            case .cut: return "Вырезать (⌘X)"
+            case .undo: return "Отменить (⌘Z)"
+            case .redo: return "Повторить (⌘⇧Z)"
+            case .selectAll: return "Выбрать всё (⌘A)"
+            case .save: return "Сохранить (⌘S)"
+
+            case .missionControl: return "Mission Control (Все пространства)"
+            case .appExpose: return "Окна приложения (App Exposé)"
+            case .showDesktop: return "Показать рабочий стол"
+            case .launchpad: return "Launchpad"
+            case .spaceLeft: return "Пространство влево (⌃←)"
+            case .spaceRight: return "Пространство вправо (⌃→)"
+            case .switchApp: return "Переключить приложение (⌘⇥)"
+            case .minimizeWindow: return "Свернуть окно (⌘M)"
+            case .toggleFullscreen: return "Полноэкранный режим (⌃⌘F)"
+            case .hideApp: return "Скрыть приложение (⌘H)"
+
+            case .zoomIn: return "Увеличить (⌘+)"
+            case .zoomOut: return "Уменьшить (⌘-)"
+            case .zoomReset: return "Исходный размер (⌘0)"
+
+            case .mediaPlayPause: return "Воспроизведение / Пауза"
+            case .mediaNext: return "Следующий трек"
+            case .mediaPrevious: return "Предыдущий трек"
+            case .volumeUp: return "Увеличить громкость"
+            case .volumeDown: return "Уменьшить громкость"
+            case .volumeMute: return "Выключить / Включить звук"
+            case .brightnessUp: return "Увеличить яркость"
+            case .brightnessDown: return "Уменьшить яркость"
+            case .keyboardBrightnessUp: return "Яркость клавиатуры +"
+            case .keyboardBrightnessDown: return "Яркость клавиатуры -"
+
+            case .spotlight: return "Поиск Spotlight (⌘Space)"
+            case .screenshotSelection: return "Снимок области экрана (⌘⇧4)"
+            case .screenshotToolbar: return "Снимок и запись экрана (⌘⇧5)"
+            case .lockScreen: return "Заблокировать экран (⌃⌘Q)"
+            case .emojiPicker: return "Эмодзи и символы (⌃⌘Space)"
+            case .forceQuit: return "Завершить принудительно (⌥⌘⎋)"
+
+            case .doubleClick: return "Двойной левый клик"
+            case .middleClick: return "Отправить средний клик"
+
+            case .toggleSmoothScroll: return "Вкл. / Выкл. плавную прокрутку"
+            case .toggleReverseScroll: return "Вкл. / Выкл. обратную прокрутку"
+            case .openMonitor: return "Открыть тест мыши"
+            case .openAppWheel: return "Открыть App Wheel"
+            }
         }
     }
 

@@ -21,8 +21,8 @@ struct GeneralSettingsView: View {
     }
 
     private var appVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.3"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.1"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "14"
         return "\(short) (\(build))"
     }
 
@@ -174,11 +174,21 @@ struct GeneralSettingsView: View {
                             .foregroundStyle(.orange)
                     }
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        Toggle(L10n.text(.generalHideMenuBarIcon), isOn: Binding(
-                            get: { appState.config.hideMenuBarIcon },
-                            set: { appState.setHideMenuBarIcon($0) }
-                        ))
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(L10n.text(.generalMenuBarIconLabel))
+                            Spacer()
+                            Picker("", selection: Binding(
+                                get: { !appState.config.hideMenuBarIcon },
+                                set: { shouldShow in appState.setHideMenuBarIcon(!shouldShow) }
+                            )) {
+                                Text(L10n.text(.generalMenuBarIconShow)).tag(true)
+                                Text(L10n.text(.generalMenuBarIconHide)).tag(false)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 200)
+                        }
                         Text(L10n.text(.generalHideMenuBarIconDesc))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -195,7 +205,46 @@ struct GeneralSettingsView: View {
                     }
                 }
 
-                // 3. Yedekleme ve Sıfırlama
+                // 4. Güncellemeler (GitHub Releases — Gizlilik Dostu)
+                Section(L10n.text(.updateSectionTitle)) {
+                    HStack(spacing: 12) {
+                        Button {
+                            appState.checkForUpdates(userInitiated: true)
+                        } label: {
+                            HStack(spacing: 6) {
+                                if appState.isCheckingForUpdates {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Image(systemName: "arrow.triangle.2.circlepath")
+                                }
+                                Text(appState.isCheckingForUpdates
+                                     ? L10n.text(.updateChecking)
+                                     : L10n.text(.updateCheckButton))
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(appState.isCheckingForUpdates)
+
+                        Spacer()
+
+                        Text("v\(appVersion)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Toggle(L10n.text(.updateCheckOnLaunchToggle), isOn: Binding(
+                            get: { appState.config.checkForUpdatesOnLaunch },
+                            set: { appState.setCheckForUpdatesOnLaunch($0) }
+                        ))
+                        Text(L10n.text(.updateCheckOnLaunchDesc))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                // 5. Yedekleme ve Sıfırlama
                 Section(L10n.text(.generalSectionBackup)) {
                     HStack(spacing: 12) {
                         Button {

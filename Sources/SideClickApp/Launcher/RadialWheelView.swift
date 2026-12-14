@@ -9,6 +9,8 @@ public final class RadialWheelViewModel: ObservableObject {
     @Published public var selectedIndex: Int?
     @Published public var activeSourceMode: RadialWheelSourceMode = .customItems
     @Published public var config: RadialLauncherConfig = RadialLauncherConfig()
+    @Published public var dynamicModesConfig: AppWheelDynamicModesConfig = AppWheelDynamicModesConfig()
+    @Published public var downloadsAccessStatus: DownloadsAccessStatus = .inactive
     @Published public var theme: ThemeConfig = ThemeConfig()
     @Published public var icons: [UUID: NSImage] = [:]
 
@@ -110,11 +112,14 @@ public struct RadialWheelView: View {
                     )
                     let isSelected = (viewModel.selectedIndex == idx)
 
-                    sliceIconView(entry: entry, isSelected: isSelected)
+                    sliceIconView(entry: entry, index: idx, isSelected: isSelected)
                         .offset(x: offset.x, y: offset.y)
                         .contentShape(Circle())
                         .onTapGesture {
-                            viewModel.onSelectEntry?(idx)
+                            // Downloads modunda tıklama/⌥+tık/sürükle NSEvent üzerinden yönetilir; diğer modlarda doğrudan seç.
+                            if viewModel.activeSourceMode != .downloads {
+                                viewModel.onSelectEntry?(idx)
+                            }
                         }
                 }
 
@@ -176,14 +181,16 @@ public struct RadialWheelView: View {
     }
 
     @ViewBuilder
-    private func sliceIconView(entry: RadialResolvedEntry, isSelected: Bool) -> some View {
+    private func sliceIconView(entry: RadialResolvedEntry, index: Int, isSelected: Bool) -> some View {
         let iconDim = CGFloat(viewModel.config.iconSize)
         let scale: CGFloat = isSelected ? 1.15 : 1.0
         let opacity: Double = !entry.isInstalled ? 0.42 : (entry.isHidden ? 0.58 : 1.0)
 
         VStack(spacing: 3) {
             ZStack(alignment: .bottomTrailing) {
-                if let nsImage = viewModel.icons[entry.id] {
+                if let clip = entry.clipboardEntry {
+                    clipboardSliceCard(clip: clip, index: index, iconDim: iconDim, isSelected: isSelected)
+                } else if let nsImage = viewModel.icons[entry.id] {
                     Image(nsImage: nsImage)
                         .resizable()
                         .interpolation(.high)
@@ -211,24 +218,24 @@ public struct RadialWheelView: View {
             .opacity(opacity)
             .scaleEffect(scale)
 
-            // İsteğe bağlı: Doğrudan ikon altında uygulama adı etiketi
-            if viewModel.config.showAppNames {
+            // Pano/İndirilenler modunda veya kullanıcı açık bıraktıysa kısa etiket göster
+            if viewModel.config.showAppNames || viewModel.activeSourceMode == .clipboard || viewModel.activeSourceMode == .downloads {
                 Text(entry.item.displayName)
                     .font(.system(size: 9.5, weight: isSelected ? .bold : .medium, design: .rounded))
                     .foregroundStyle(isSelected ? .primary : .secondary)
                     .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: max(54, iconDim + 18))
+                    .truncationMode(.middle)
+                    .frame(maxWidth: max(58, iconDim + 22))
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
                     .background(
                         Capsule()
-                            .fill(colorScheme == .dark ? Color.black.opacity(0.45) : Color.white.opacity(0.65))
+                            .fill(colorScheme == .dark ? Color.black.opacity(0.48) : Color.white.opacity(0.70))
                     )
             }
 
             // Çalışan / gizli durum noktası
-            if viewModel.config.showRunningDots {
+            if viewModel.config.showRunningDots && viewModel.activeSourceMode != .clipboard && viewModel.activeSourceMode != .downloads {
                 if entry.isRunning {
                     Circle()
                         .fill(entry.isHidden ? Color.orange : Color(red: 0.22, green: 0.84, blue: 0.46))
@@ -242,22 +249,64 @@ public struct RadialWheelView: View {
     }
 
     @ViewBuilder
+    private func clipboardSliceCard(clip: ClipboardHistoryEntry, index: Int, iconDim: CGFloat, isSelected: Bool) -> some View {
+        ZStack(alignment: .topTrailing) {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(isSelected ? accentColor.opacity(0.24) : Color.primary.opacity(0.10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(isSelected ? accentColor : Color.white.opacity(0.18), lineWidth: 1)
+                )
+
+            Image(systemName: "doc.on.clipboard.fill")
+                .font(.system(size: iconDim * 0.44, weight: .semibold))
+                .foregroundStyle(isSelected ? accentColor : .primary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Text("\(index + 1)")
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(accentColor.opacity(0.9)))
+                .offset(x: 3, y: -3)
+        }
+        .frame(width: iconDim * 0.92, height: iconDim * 0.92)
+    }
+
+    @ViewBuilder
     private var centerHoleView: some View {
         VStack(spacing: 3) {
             if let entry = selectedEntry {
-                Text(entry.item.displayName)
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .minimumScaleFactor(0.8)
+                if let clip = entry.clipboardEntry {
+                    Text(clip.previewText)
+                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(.primary)
+                        .lineLimit(4)
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.82)
 
-                Text(statusBadgeText(for: entry))
-                    .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(statusBadgeColor(for: entry))
-                    .lineLimit(1)
+                    Text(viewModel.dynamicModesConfig.clipboardAutoPaste
+                         ? L10n.text(.wheelClipboardCenterBadge)
+                         : L10n.text(.wheelClipboardCopyOnlyBadge))
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(accentColor)
+                        .lineLimit(1)
+                } else {
+                    Text(entry.item.displayName)
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.8)
+
+                    Text(statusBadgeText(for: entry))
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(statusBadgeColor(for: entry))
+                        .lineLimit(1)
+                }
             } else {
-                Image(systemName: viewModel.activeSourceMode == .customItems ? "dial.medium.fill" : "macwindow.on.rectangle")
+                Image(systemName: viewModel.activeSourceMode.sfSymbolName)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(accentColor)
 
@@ -281,20 +330,36 @@ public struct RadialWheelView: View {
     }
 
     private var emptyCenterBadge: some View {
-        VStack(spacing: 4) {
-            Image(systemName: "tray")
+        VStack(spacing: 5) {
+            Image(systemName: viewModel.activeSourceMode.sfSymbolName)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(.secondary)
-            Text(L10n.text(.wheelEmptyRunningApps))
+            Text(emptyStateText)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+                .frame(maxWidth: 210)
         }
-        .padding(12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .background(
-            Capsule()
-                .fill(colorScheme == .dark ? Color.black.opacity(0.55) : Color.white.opacity(0.78))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(colorScheme == .dark ? Color.black.opacity(0.62) : Color.white.opacity(0.82))
         )
+    }
+
+    private var emptyStateText: String {
+        switch viewModel.activeSourceMode {
+        case .customItems, .runningApps:
+            return L10n.text(.wheelEmptyRunningApps)
+        case .clipboard:
+            return L10n.text(.wheelEmptyClipboard)
+        case .downloads:
+            if viewModel.downloadsAccessStatus == .permissionDenied {
+                return L10n.text(.wheelDownloadsPermissionDenied)
+            }
+            return L10n.text(.wheelEmptyDownloads)
+        }
     }
 
     private var bottomModePill: some View {
@@ -303,7 +368,7 @@ public struct RadialWheelView: View {
                 viewModel.onToggleSourceMode?()
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: viewModel.activeSourceMode == .customItems ? "star.fill" : "app.badge.checkmark")
+                    Image(systemName: viewModel.activeSourceMode.sfSymbolName)
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(accentColor)
                     Text(viewModel.activeSourceMode.title)
@@ -317,7 +382,9 @@ public struct RadialWheelView: View {
                 .font(.system(size: 9))
                 .foregroundStyle(.secondary)
 
-            Text(L10n.text(.wheelKeyboardLegend))
+            Text(viewModel.activeSourceMode == .downloads
+                 ? L10n.text(.wheelDownloadsDragHint)
+                 : L10n.text(.wheelKeyboardLegend))
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -347,6 +414,9 @@ public struct RadialWheelView: View {
     }
 
     private func statusBadgeText(for entry: RadialResolvedEntry) -> String {
+        if let dl = entry.downloadEntry, !dl.isDirectory, dl.fileSizeBytes > 0 {
+            return ByteCountFormatter.string(fromByteCount: dl.fileSizeBytes, countStyle: .file)
+        }
         if !entry.isInstalled {
             return L10n.text(.wheelStatusInstalledMissing)
         }

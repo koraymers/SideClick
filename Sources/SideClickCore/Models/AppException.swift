@@ -30,7 +30,7 @@ public enum ExceptionListMode: String, Codable, CaseIterable, Identifiable, Send
     }
 }
 
-/// Tek bir uygulama için kaydırma ve fare butonu istisna kuralı.
+/// Tek bir uygulama için kaydırma, fare butonu ve otomatik odaklama istisna kuralı.
 public struct AppException: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID
     public var bundleIdentifier: String
@@ -40,6 +40,7 @@ public struct AppException: Codable, Identifiable, Hashable, Sendable {
     public var smoothScrollEnabled: Bool
     public var reverseScrollEnabled: Bool
     public var buttonRemappingEnabled: Bool
+    public var hoverToFocusEnabled: Bool
 
     public var customStep: Double?
     public var customSpeed: Double?
@@ -53,6 +54,7 @@ public struct AppException: Codable, Identifiable, Hashable, Sendable {
         smoothScrollEnabled: Bool = false,
         reverseScrollEnabled: Bool = true,
         buttonRemappingEnabled: Bool = true,
+        hoverToFocusEnabled: Bool = true,
         customStep: Double? = nil,
         customSpeed: Double? = nil,
         customDuration: Double? = nil
@@ -64,9 +66,39 @@ public struct AppException: Codable, Identifiable, Hashable, Sendable {
         self.smoothScrollEnabled = smoothScrollEnabled
         self.reverseScrollEnabled = reverseScrollEnabled
         self.buttonRemappingEnabled = buttonRemappingEnabled
+        self.hoverToFocusEnabled = hoverToFocusEnabled
         self.customStep = customStep
         self.customSpeed = customSpeed
         self.customDuration = customDuration
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case bundleIdentifier
+        case appName
+        case appPath
+        case smoothScrollEnabled
+        case reverseScrollEnabled
+        case buttonRemappingEnabled
+        case hoverToFocusEnabled
+        case customStep
+        case customSpeed
+        case customDuration
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.bundleIdentifier = try c.decode(String.self, forKey: .bundleIdentifier)
+        self.appName = try c.decode(String.self, forKey: .appName)
+        self.appPath = try c.decodeIfPresent(String.self, forKey: .appPath)
+        self.smoothScrollEnabled = try c.decodeIfPresent(Bool.self, forKey: .smoothScrollEnabled) ?? false
+        self.reverseScrollEnabled = try c.decodeIfPresent(Bool.self, forKey: .reverseScrollEnabled) ?? true
+        self.buttonRemappingEnabled = try c.decodeIfPresent(Bool.self, forKey: .buttonRemappingEnabled) ?? true
+        self.hoverToFocusEnabled = try c.decodeIfPresent(Bool.self, forKey: .hoverToFocusEnabled) ?? true
+        self.customStep = try c.decodeIfPresent(Double.self, forKey: .customStep)
+        self.customSpeed = try c.decodeIfPresent(Double.self, forKey: .customSpeed)
+        self.customDuration = try c.decodeIfPresent(Double.self, forKey: .customDuration)
     }
 }
 
@@ -88,6 +120,7 @@ public struct EffectiveAppPolicy: Equatable, Sendable {
     public let reverseScrollEnabled: Bool
     public let reverseHorizontalEnabled: Bool
     public let blockHorizontalEnabled: Bool
+    public let hoverToFocusEnabled: Bool
     public let step: Double
     public let speed: Double
     public let duration: Double
@@ -99,6 +132,7 @@ public struct EffectiveAppPolicy: Equatable, Sendable {
         reverseScrollEnabled: Bool,
         reverseHorizontalEnabled: Bool,
         blockHorizontalEnabled: Bool,
+        hoverToFocusEnabled: Bool = true,
         step: Double,
         speed: Double,
         duration: Double,
@@ -109,6 +143,7 @@ public struct EffectiveAppPolicy: Equatable, Sendable {
         self.reverseScrollEnabled = reverseScrollEnabled
         self.reverseHorizontalEnabled = reverseHorizontalEnabled
         self.blockHorizontalEnabled = blockHorizontalEnabled
+        self.hoverToFocusEnabled = hoverToFocusEnabled
         self.step = step
         self.speed = speed
         self.duration = duration
@@ -120,6 +155,7 @@ public struct EffectiveAppPolicy: Equatable, Sendable {
         config: AppConfig
     ) -> EffectiveAppPolicy {
         let baseScroll = config.scroll
+        let baseHover = config.hoverToFocus.enabled
         let matched = bundleIdentifier.flatMap { bid in
             config.exceptions.apps.first { $0.bundleIdentifier == bid }
         }
@@ -133,6 +169,7 @@ public struct EffectiveAppPolicy: Equatable, Sendable {
                     reverseScrollEnabled: !config.isPaused && baseScroll.reverseScrollEnabled && ex.reverseScrollEnabled,
                     reverseHorizontalEnabled: !config.isPaused && baseScroll.reverseHorizontalEnabled && ex.reverseScrollEnabled,
                     blockHorizontalEnabled: !config.isPaused && baseScroll.blockHorizontalEnabled,
+                    hoverToFocusEnabled: !config.isPaused && baseHover && ex.hoverToFocusEnabled,
                     step: ex.customStep ?? baseScroll.step,
                     speed: ex.customSpeed ?? baseScroll.speed,
                     duration: ex.customDuration ?? baseScroll.duration,
@@ -145,6 +182,7 @@ public struct EffectiveAppPolicy: Equatable, Sendable {
                     reverseScrollEnabled: !config.isPaused && baseScroll.reverseScrollEnabled,
                     reverseHorizontalEnabled: !config.isPaused && baseScroll.reverseHorizontalEnabled,
                     blockHorizontalEnabled: !config.isPaused && baseScroll.blockHorizontalEnabled,
+                    hoverToFocusEnabled: !config.isPaused && baseHover,
                     step: baseScroll.step,
                     speed: baseScroll.speed,
                     duration: baseScroll.duration,
@@ -160,6 +198,7 @@ public struct EffectiveAppPolicy: Equatable, Sendable {
                     reverseScrollEnabled: !config.isPaused && baseScroll.reverseScrollEnabled && ex.reverseScrollEnabled,
                     reverseHorizontalEnabled: !config.isPaused && baseScroll.reverseHorizontalEnabled && ex.reverseScrollEnabled,
                     blockHorizontalEnabled: !config.isPaused && baseScroll.blockHorizontalEnabled,
+                    hoverToFocusEnabled: !config.isPaused && baseHover && ex.hoverToFocusEnabled,
                     step: ex.customStep ?? baseScroll.step,
                     speed: ex.customSpeed ?? baseScroll.speed,
                     duration: ex.customDuration ?? baseScroll.duration,
@@ -172,6 +211,7 @@ public struct EffectiveAppPolicy: Equatable, Sendable {
                     reverseScrollEnabled: false,
                     reverseHorizontalEnabled: false,
                     blockHorizontalEnabled: false,
+                    hoverToFocusEnabled: false,
                     step: baseScroll.step,
                     speed: baseScroll.speed,
                     duration: baseScroll.duration,

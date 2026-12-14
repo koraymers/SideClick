@@ -40,6 +40,7 @@ public struct MouseMonitorEntry: Identifiable, Sendable {
         case scrollRaw
         case scrollSmooth
         case internalControl
+        case autoRaise
 
         public var title: String {
             localizedTitle(language: AppLanguage.current)
@@ -52,6 +53,7 @@ public struct MouseMonitorEntry: Identifiable, Sendable {
             case .scrollRaw: return L10n.text(.monitorKindScrollRaw, language: language)
             case .scrollSmooth: return L10n.text(.monitorKindScrollSmooth, language: language)
             case .internalControl: return L10n.text(.monitorKindInternal, language: language)
+            case .autoRaise: return L10n.text(.monitorKindAutoRaise, language: language)
             }
         }
     }

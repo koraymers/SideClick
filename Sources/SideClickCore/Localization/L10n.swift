@@ -1,6 +1,6 @@
 import Foundation
 
-/// SideClick'in desteklediği 6 arayüz dili (macOS sistem diline göre otomatik seçilir).
+/// SideClick'in desteklediği 8 arayüz dili (macOS sistem diline göre otomatik seçilir).
 public enum AppLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
     case turkish = "tr"
     case english = "en"
@@ -8,6 +8,8 @@ public enum AppLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
     case simplifiedChinese = "zh-Hans"
     case german = "de"
     case french = "fr"
+    case italian = "it"
+    case russian = "ru"
 
     public var id: String { rawValue }
 
@@ -20,6 +22,8 @@ public enum AppLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
         case .simplifiedChinese: return "简体中文"
         case .german: return "Deutsch"
         case .french: return "Français"
+        case .italian: return "Italiano"
+        case .russian: return "Русский"
         }
     }
 
@@ -38,6 +42,12 @@ public enum AppLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
             }
             if normalized == "fr" || normalized.hasPrefix("fr-") || normalized.hasPrefix("fr_") {
                 return .french
+            }
+            if normalized == "it" || normalized.hasPrefix("it-") || normalized.hasPrefix("it_") {
+                return .italian
+            }
+            if normalized == "ru" || normalized.hasPrefix("ru-") || normalized.hasPrefix("ru_") {
+                return .russian
             }
             if normalized == "zh" || normalized.hasPrefix("zh-hans") || normalized.hasPrefix("zh-cn")
                 || normalized.hasPrefix("zh-sg") || normalized.hasPrefix("zh_") || normalized.hasPrefix("zh-") {
@@ -118,17 +128,12 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case menuReverseScroll
     case menuResume
     case menuPause
-    case menuOpenMonitor
     case menuOpenPreferences
     case menuConfigurePermissions
     case menuLastTriggered
     case menuActiveShortcutsHeader
-    case menuThemeSettings
-    case menuEmailMe
-    case menuContactFeedback
 
     // İletişim & Geri Bildirim
-    case contactHeaderTitle
     case contactHeaderSubtitle
     case contactDeveloperLabel
     case contactEmailMeButton
@@ -145,7 +150,6 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case contactSendViaMailButton
     case contactDefaultBodyHint
     case contactMailOpenedNotice
-    case buyMeACoffeeButton
     case buyMeACoffeeTooltip
 
     // Tema & Renkler
@@ -168,7 +172,6 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case colorRed
 
     // Onboarding
-    case onboardingStepWelcome
     case onboardingStepAccessibility
     case onboardingStepInputMonitoring
     case onboardingStepReady
@@ -178,7 +181,6 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case onboardingHeroKeywordNoCloud
     case onboardingHeroKeywordNoDataAccess
     case onboardingStartSetup
-    case onboardingOpenPermissionPopup
     case onboardingPermissionPopupTitle
     case onboardingWhyWeNeedThis
     case onboardingStepByStepTitle
@@ -266,6 +268,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case scrollPresetFastDesc
     case scrollPresetClassicTitle
     case scrollPresetClassicDesc
+    case scrollPresetCustomTitle
+    case scrollPresetCustomDesc
     case scrollSectionBasic
     case scrollSectionBasicFooter
     case scrollSmoothToggle
@@ -430,12 +434,10 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case pauseHotkeyDesc
     case pauseHotkeyNotSet
     case pauseHotkeyRequiresModifier
-    case pauseHotkeyRecordPrompt
     case pauseHotkeyResetDefault
 
     // Radyal Uygulama Tekerleği (App Wheel)
     case tabAppWheel
-    case menuOpenAppWheel
     case wheelHeaderTitle
     case wheelHeaderSubtitle
     case wheelEnableToggle
@@ -448,14 +450,12 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case wheelActivationModeLabel
     case wheelModeHoldAndRelease
     case wheelModeTapToToggle
-    case wheelSourceModeLabel
     case wheelSourceCustom
     case wheelSourceRunning
     case wheelPositionModeLabel
     case wheelPositionCursor
     case wheelPositionCenter
     case wheelFnGlobeTip
-    case wheelPaletteSectionTitle
     case wheelAddAppButton
     case wheelAddFileOrFolderButton
     case wheelAddRunningMenu
@@ -468,10 +468,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case wheelDiameterLabel
     case wheelThicknessLabel
     case wheelIconSizeLabel
-    case wheelToleranceLabel
     case wheelShowCenterLabelToggle
     case wheelShowRunningDotsToggle
-    case wheelInstantAppearanceToggle
     case wheelCenterCancelHint
     case wheelCenterRunningBadge
     case wheelCenterHiddenBadge
@@ -480,7 +478,6 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case wheelStatusInstalledMissing
 
     // Genel Ayarlar & Gelişmiş App Wheel Tercihleri
-    case generalHideMenuBarIcon
     case generalHideMenuBarIconDesc
     case generalShowPreferencesOnLaunch
     case generalShowPreferencesOnLaunchDesc
@@ -522,9 +519,82 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case wheelAnimSpeedFast
     case wheelAnimSpeedMedium
     case wheelAnimSpeedSlow
+    case generalMenuBarIconLabel
+    case generalMenuBarIconShow
+    case generalMenuBarIconHide
+
+    // Canlı Günlük & Hata Mesajları (8 Dil)
+    case monitorSourceMouse
+    case monitorSourceTrackpad
+    case monitorDetailSmoothed
+    case monitorDetailTransformed
+    case monitorDetailPassedThrough
+    case monitorDetailNoMatchingRule
+    case monitorDetailExcludedOrPaused
+    case errorConfigNotRegularFile
+    case errorConfigFileTooLarge
+    case errorPaletteTooLarge
+    case errorPaletteInvalidFormat
+    case errorPaletteNoValidItems
+
+    // Güncelleme Kontrolü (GitHub Releases)
+    case updateSectionTitle
+    case updateCheckButton
+    case updateChecking
+    case updateCheckOnLaunchToggle
+    case updateCheckOnLaunchDesc
+    case updateAvailableTitle
+    case updateButtonUpdate
+    case updateButtonLater
+    case updateUpToDateTitle
+    case updateUpToDateMessage
+    case updateErrorTitle
+    case updateErrorNetwork
+
+    // Hover-to-Focus (Auto-Raise) & Dinamik App Wheel Halkaları (Pano & İndirilenler)
+    case tabHoverToFocus
+    case hoverFocusHeaderTitle
+    case hoverFocusHeaderSubtitle
+    case hoverFocusEnableToggle
+    case hoverFocusModeSectionTitle
+    case hoverFocusModeOnScroll
+    case hoverFocusModeOnScrollDesc
+    case hoverFocusModeOnHover
+    case hoverFocusModeOnHoverDesc
+    case hoverFocusDelayLabel
+    case hoverFocusRaiseWindowToggle
+    case hoverFocusRaiseWindowDesc
+    case hoverFocusSafetySectionTitle
+    case hoverFocusSafetyNote
+    case hoverFocusExcludedEmpty
+    case exceptionsMiniAutoFocus
+    case exceptionsDisableAutoFocusToggle
+
+    case wheelSourceClipboard
+    case wheelSourceDownloads
+    case wheelDynamicSectionTitle
+    case wheelClipboardRingToggle
+    case wheelClipboardRingDesc
+    case wheelClipboardAutoPasteToggle
+    case wheelClipboardClearButton
+    case wheelClipboardClearedNotice
+    case wheelEmptyClipboard
+    case wheelDownloadsRingToggle
+    case wheelDownloadsRingDesc
+    case wheelDownloadsPermissionDenied
+    case wheelEmptyDownloads
+    case wheelDownloadsDragHint
+    case wheelClipboardCenterBadge
+    case wheelClipboardCopyOnlyBadge
+
+    case hudWheelModeChanged
+    case hudClipboardPasted
+    case hudClipboardCopied
+    case monitorKindAutoRaise
+    case monitorDetailAutoRaiseTriggered
 }
 
-/// 6 dilli (TR / EN / ES / zh-Hans / DE / FR) tip-güvenli yerelleştirme motoru.
+/// 8 dilli (TR / EN / ES / zh-Hans / DE / FR / IT / RU) tip-güvenli yerelleştirme motoru.
 public enum L10n {
     public static func text(_ key: L10nKey, language: AppLanguage = AppLanguage.current) -> String {
         switch language {
@@ -540,6 +610,10 @@ public enum L10n {
             return germanText(key)
         case .french:
             return frenchText(key)
+        case .italian:
+            return italianText(key)
+        case .russian:
+            return russianText(key)
         }
     }
 
@@ -551,6 +625,8 @@ public enum L10n {
         case .simplifiedChinese: return "扩展按键 #\(number)"
         case .german: return "Zusatztaste #\(number)"
         case .french: return "Bouton supplémentaire #\(number)"
+        case .italian: return "Pulsante extra #\(number)"
+        case .russian: return "Доп. кнопка #\(number)"
         }
     }
 
@@ -562,6 +638,8 @@ public enum L10n {
         case .simplifiedChinese: return "已启用（\(count) 个快捷键）"
         case .german: return "Aktiv (\(count) Kurzbefehle)"
         case .french: return "Actif (\(count) raccourcis)"
+        case .italian: return "Attivo (\(count) scorciatoie)"
+        case .russian: return "Активно (\(count) сочетаний)"
         }
     }
 
@@ -573,6 +651,8 @@ public enum L10n {
         case .simplifiedChinese: return "\(count) 个应用"
         case .german: return count == 1 ? "1 App" : "\(count) Apps"
         case .french: return count == 1 ? "1 app" : "\(count) apps"
+        case .italian: return count == 1 ? "1 app" : "\(count) app"
+        case .russian: return "\(count) прил."
         }
     }
 
@@ -584,6 +664,8 @@ public enum L10n {
         case .simplifiedChinese: return "\(count) 条记录"
         case .german: return count == 1 ? "1 Ereignis" : "\(count) Ereignisse"
         case .french: return count == 1 ? "1 événement" : "\(count) événements"
+        case .italian: return count == 1 ? "1 evento" : "\(count) eventi"
+        case .russian: return "\(count) событий"
         }
     }
 
@@ -595,6 +677,8 @@ public enum L10n {
         case .simplifiedChinese: return "已识别并选择媒体/音量键：\(actionTitle)"
         case .german: return "Medien-/Lautstärketaste erkannt und ausgewählt: \(actionTitle)"
         case .french: return "Touche multimédia/volume détectée et sélectionnée : \(actionTitle)"
+        case .italian: return "Tasto media/volume rilevato e selezionato: \(actionTitle)"
+        case .russian: return "Клавиша мультимедиа/громкости обнаружена и выбрана: \(actionTitle)"
         }
     }
 
@@ -606,6 +690,8 @@ public enum L10n {
         case .simplifiedChinese: return "已应用「\(presetTitle)」预设方案。"
         case .german: return "Vorlage „\(presetTitle)“ angewendet."
         case .french: return "Modèle « \(presetTitle) » appliqué."
+        case .italian: return "Preset \"\(presetTitle)\" applicato."
+        case .russian: return "Применён пресет «\(presetTitle)»."
         }
     }
 
@@ -623,6 +709,10 @@ public enum L10n {
             return "Deine \(existingCount) vorhandenen Kurzbefehle werden gelöscht und durch die Vorlage „\(presetTitle)“ ersetzt. Möchtest du fortfahren?"
         case .french:
             return "Vos \(existingCount) raccourcis actuels seront effacés et remplacés par le modèle « \(presetTitle) ». Voulez-vous continuer ?"
+        case .italian:
+            return "Le tue \(existingCount) scorciatoie esistenti verranno eliminate e sostituite con il preset \"\(presetTitle)\". Vuoi continuare?"
+        case .russian:
+            return "Ваши существующие сочетания (\(existingCount)) будут удалены и заменены на пресет «\(presetTitle)». Продолжить?"
         }
     }
 
@@ -634,6 +724,8 @@ public enum L10n {
         case .simplifiedChinese: return "已将 \(appName) 添加到例外列表。"
         case .german: return "\(appName) zu Ausnahmen hinzugefügt."
         case .french: return "\(appName) ajouté aux exceptions."
+        case .italian: return "\(appName) aggiunto alle eccezioni."
+        case .russian: return "\(appName) добавлено в исключения."
         }
     }
 
@@ -645,6 +737,8 @@ public enum L10n {
         case .simplifiedChinese: return "设置已导出至 \(fileName)"
         case .german: return "Einstellungen exportiert nach \(fileName)"
         case .french: return "Réglages exportés vers \(fileName)"
+        case .italian: return "Impostazioni esportate in \(fileName)"
+        case .russian: return "Настройки экспортированы в \(fileName)"
         }
     }
 
@@ -656,6 +750,8 @@ public enum L10n {
         case .simplifiedChinese: return "已导入 \(mappings) 个快捷键和 \(exceptions) 条应用例外。"
         case .german: return "\(mappings) Kurzbefehle und \(exceptions) Ausnahmen importiert."
         case .french: return "\(mappings) raccourcis et \(exceptions) exceptions importés."
+        case .italian: return "Importate \(mappings) scorciatoie e \(exceptions) eccezioni."
+        case .russian: return "Импортировано сочетаний: \(mappings), исключений: \(exceptions)."
         }
     }
 
@@ -667,6 +763,8 @@ public enum L10n {
         case (.application, .simplifiedChinese): return "应用"
         case (.application, .german): return "App"
         case (.application, .french): return "App"
+        case (.application, .italian): return "App"
+        case (.application, .russian): return "Приложение"
 
         case (.folder, .turkish): return "Klasör"
         case (.folder, .english): return "Folder"
@@ -674,6 +772,8 @@ public enum L10n {
         case (.folder, .simplifiedChinese): return "文件夹"
         case (.folder, .german): return "Ordner"
         case (.folder, .french): return "Dossier"
+        case (.folder, .italian): return "Cartella"
+        case (.folder, .russian): return "Папка"
 
         case (.file, .turkish): return "Dosya"
         case (.file, .english): return "File"
@@ -681,6 +781,42 @@ public enum L10n {
         case (.file, .simplifiedChinese): return "文件"
         case (.file, .german): return "Datei"
         case (.file, .french): return "Fichier"
+        case (.file, .italian): return "File"
+        case (.file, .russian): return "Файл"
+        }
+    }
+
+    public static func importedPaletteSummary(count: Int, fileName: String, language: AppLanguage = AppLanguage.current) -> String {
+        switch language {
+        case .turkish: return "\(count) öğe içe aktarıldı: \(fileName)"
+        case .english: return "Imported \(count) wheel items from \(fileName)"
+        case .spanish: return "Se importaron \(count) elementos desde \(fileName)"
+        case .simplifiedChinese: return "已从 \(fileName) 导入 \(count) 个圆盘项目"
+        case .german: return "\(count) Rad-Einträge importiert aus \(fileName)"
+        case .french: return "\(count) éléments importés depuis \(fileName)"
+        case .italian: return "Importati \(count) elementi da \(fileName)"
+        case .russian: return "Импортировано элементов колеса (\(count)) из \(fileName)"
+        }
+    }
+
+    public static func updateAvailableMessage(latestVersion: String, currentVersion: String, language: AppLanguage = AppLanguage.current) -> String {
+        switch language {
+        case .turkish:
+            return "SideClick'in yeni sürümü (v\(latestVersion)) yayınlandı. Şu an v\(currentVersion) kullanıyorsunuz. Şimdi güncellemek ister misiniz?"
+        case .english:
+            return "A new version of SideClick (v\(latestVersion)) is available. You are currently using v\(currentVersion). Would you like to update now?"
+        case .spanish:
+            return "Hay una nueva versión de SideClick (v\(latestVersion)) disponible. Actualmente usas v\(currentVersion). ¿Deseas actualizar ahora?"
+        case .simplifiedChinese:
+            return "SideClick 有新版本 (v\(latestVersion)) 可用。您当前使用的是 v\(currentVersion)。是否立即更新？"
+        case .german:
+            return "Eine neue Version von SideClick (v\(latestVersion)) ist verfügbar. Du verwendest derzeit v\(currentVersion). Möchtest du jetzt aktualisieren?"
+        case .french:
+            return "Une nouvelle version de SideClick (v\(latestVersion)) est disponible. Vous utilisez actuellement v\(currentVersion). Voulez-vous mettre à jour maintenant ?"
+        case .italian:
+            return "È disponibile una nuova versione di SideClick (v\(latestVersion)). Stai usando v\(currentVersion). Vuoi aggiornare ora?"
+        case .russian:
+            return "Доступна новая версия SideClick (v\(latestVersion)). Сейчас у вас установлена v\(currentVersion). Хотите обновить сейчас?"
         }
     }
 }

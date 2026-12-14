@@ -8,9 +8,9 @@ public enum ConfigStoreError: Error, Equatable, Sendable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .fileNotRegular:
-            return "Selected configuration path is not a regular file."
-        case .fileTooLarge(let maxBytes):
-            return "Configuration file exceeds the maximum allowed size (\(maxBytes) bytes)."
+            return L10n.text(.errorConfigNotRegularFile)
+        case .fileTooLarge:
+            return L10n.text(.errorConfigFileTooLarge)
         }
     }
 }
@@ -234,6 +234,36 @@ public final class ConfigStore: Sendable {
             }
         }
         result.radialLauncher.items = sanitizedWheelItems
+
+        // Hover-to-Focus & Dinamik App Wheel modları sanitizasyonu.
+        result.hoverToFocus.delayMs = min(
+            max(result.hoverToFocus.delayMs, HoverToFocusConfig.minDelayMs),
+            HoverToFocusConfig.maxDelayMs
+        )
+        var seenExcluded = Set<String>()
+        var cleanExcluded: [String] = []
+        for rawBid in result.hoverToFocus.excludedBundleIds {
+            let clean = truncateString(rawBid.trimmingCharacters(in: .whitespacesAndNewlines), maxLength: Self.maxStringLength)
+            guard !clean.isEmpty, seenExcluded.insert(clean.lowercased()).inserted else { continue }
+            cleanExcluded.append(clean)
+            if cleanExcluded.count >= Self.maxExceptionsCount { break }
+        }
+        result.hoverToFocus.excludedBundleIds = cleanExcluded
+
+        result.appWheelDynamicModes.clipboardMaxItems = min(
+            max(result.appWheelDynamicModes.clipboardMaxItems, AppWheelDynamicModesConfig.minItems),
+            AppWheelDynamicModesConfig.maxItems
+        )
+        result.appWheelDynamicModes.downloadsMaxItems = min(
+            max(result.appWheelDynamicModes.downloadsMaxItems, AppWheelDynamicModesConfig.minItems),
+            AppWheelDynamicModesConfig.maxItems
+        )
+        if result.radialLauncher.sourceMode == .clipboard && !result.appWheelDynamicModes.clipboardRingEnabled {
+            result.radialLauncher.sourceMode = .customItems
+        }
+        if result.radialLauncher.sourceMode == .downloads && !result.appWheelDynamicModes.downloadsRingEnabled {
+            result.radialLauncher.sourceMode = .customItems
+        }
 
         return result
     }

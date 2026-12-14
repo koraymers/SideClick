@@ -210,6 +210,7 @@ struct MonitorView: View {
         case .scrollRaw: return .orange
         case .scrollSmooth: return .cyan
         case .internalControl: return .purple
+        case .autoRaise: return .green
         }
     }
 }

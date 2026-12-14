@@ -25,6 +25,7 @@ public final class EventTapManager: @unchecked Sendable {
 
     public let activeAppObserver: ActiveAppObserver
     public let scrollEngine: ScrollEngine
+    public let windowFocusManager: WindowFocusManager
 
     public var onButtonCaptured: (@Sendable (MouseTrigger) -> Void)?
     public var onMouseButtonActivity: (@Sendable (Int, Bool) -> Void)?
@@ -48,11 +49,28 @@ public final class EventTapManager: @unchecked Sendable {
     public init(
         config: AppConfig,
         activeAppObserver: ActiveAppObserver = ActiveAppObserver(),
-        scrollEngine: ScrollEngine = ScrollEngine()
+        scrollEngine: ScrollEngine = ScrollEngine(),
+        windowFocusManager: WindowFocusManager = WindowFocusManager()
     ) {
         self.config = config
         self.activeAppObserver = activeAppObserver
         self.scrollEngine = scrollEngine
+        self.windowFocusManager = windowFocusManager
+
+        self.windowFocusManager.onAutoRaiseTriggered = { [weak self] autoEvent in
+            guard let self else { return }
+            self.lock.lock()
+            let logMonitor = self.isMonitorLoggingEnabled
+            self.lock.unlock()
+            guard logMonitor else { return }
+            let modeLabel = autoEvent.triggerMode.title
+            self.emitMonitorEntry(
+                kind: .autoRaise,
+                summary: "\(L10n.text(.monitorDetailAutoRaiseTriggered)): \(autoEvent.targetAppName)",
+                detail: modeLabel,
+                appName: autoEvent.targetAppName
+            )
+        }
     }
 
     deinit {
@@ -87,6 +105,7 @@ public final class EventTapManager: @unchecked Sendable {
         if newConfig.isPaused || !newConfig.scroll.smoothScrollEnabled {
             scrollEngine.stop()
         }
+        windowFocusManager.syncHoverMonitor(config: newConfig, isEngineRunning: state == .running)
         // Yalnızca duraklatmadan çıkıldığında veya kısayollar değiştiğinde tap'i yeniden etkinleştir (her slider hareketinde IPC yapma).
         if let tap = eventTap, !newConfig.isPaused, (wasPaused || mappingsChanged) {
             CGEvent.tapEnable(tap: tap, enable: true)
@@ -142,6 +161,10 @@ public final class EventTapManager: @unchecked Sendable {
         self.eventTap = tap
         self.runLoopSource = source
         self.state = .running
+        self.lock.lock()
+        let activeCfg = self.config
+        self.lock.unlock()
+        self.windowFocusManager.syncHoverMonitor(config: activeCfg, isEngineRunning: true)
 
         observeSystemWake()
         return true
@@ -149,6 +172,8 @@ public final class EventTapManager: @unchecked Sendable {
 
     public func stop() {
         scrollEngine.stop()
+        windowFocusManager.stopHoverMonitor()
+        windowFocusManager.cancelPendingHover()
 
         if let observer = wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
@@ -250,8 +275,17 @@ public final class EventTapManager: @unchecked Sendable {
 
         let policy = EffectiveAppPolicy.resolve(bundleIdentifier: frontApp.bundleIdentifier, config: currentConfig)
 
-        // A. Fare Tekerleği (Scroll) Olayları — Mos Tarzı Smooth / Reverse / Dash / Toggle
+        // A. Fare Tekerleği (Scroll) Olayları — Mos Tarzı Smooth / Reverse / Dash / Toggle + Scroll-to-Focus
         if type == .scrollWheel {
+            let momentumPhase = event.getIntegerValueField(.scrollWheelEventMomentumPhase)
+            if momentumPhase == 0 {
+                let rawCheckY = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+                let rawCheckX = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
+                if rawCheckY != 0 || rawCheckX != 0 {
+                    windowFocusManager.handleScrollEvent(at: event.location, config: currentConfig)
+                }
+            }
+
             let result = scrollEngine.handleScrollEvent(
                 event,
                 modifiers: modifiers,
@@ -265,19 +299,18 @@ public final class EventTapManager: @unchecked Sendable {
                 if rawY != 0 || rawX != 0 {
                     let isContinuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
                     let kind: MouseMonitorEntry.Kind = (result == .consume && policy.smoothScrollEnabled) ? .scrollSmooth : .scrollRaw
-                    let isTR = (AppLanguage.current == .turkish)
-                    let sourceTag = isContinuous ? "Trackpad" : (isTR ? "Fare" : "Mouse")
+                    let sourceTag = isContinuous ? L10n.text(.monitorSourceTrackpad) : L10n.text(.monitorSourceMouse)
                     let detailText: String
                     if result == .consume {
                         detailText = policy.smoothScrollEnabled
-                            ? (isTR ? "Yumuşatıldı" : "Smoothed")
-                            : (isTR ? "Dönüştürüldü" : "Transformed")
+                            ? L10n.text(.monitorDetailSmoothed)
+                            : L10n.text(.monitorDetailTransformed)
                     } else {
-                        detailText = isTR ? "Doğrudan geçirildi" : "Passed through"
+                        detailText = L10n.text(.monitorDetailPassedThrough)
                     }
                     emitMonitorEntry(
                         kind: kind,
-                        summary: "\(sourceTag) Scroll (Y:\(rawY), X:\(rawX))",
+                        summary: "\(sourceTag) \(L10n.text(.monitorKindScrollRaw)) (Y:\(rawY), X:\(rawX))",
                         detail: detailText,
                         appName: frontApp.appName
                     )
@@ -426,10 +459,9 @@ public final class EventTapManager: @unchecked Sendable {
                 return nil
             } else if logMonitor {
                 let trigger = MouseTrigger(buttonNumber: buttonNumber, modifiers: modifiers)
-                let isTR = (AppLanguage.current == .turkish)
                 let reason = policy.buttonRemappingEnabled
-                    ? (isTR ? "Eşleşen kural yok" : "No matching rule")
-                    : (isTR ? "İstisna / Duraklatıldı" : "Excluded / Paused")
+                    ? L10n.text(.monitorDetailNoMatchingRule)
+                    : L10n.text(.monitorDetailExcludedOrPaused)
                 emitMonitorEntry(
                     kind: .buttonPassThrough,
                     summary: trigger.displayTitle,

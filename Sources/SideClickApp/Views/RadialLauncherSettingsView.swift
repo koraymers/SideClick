@@ -49,9 +49,19 @@ struct RadialLauncherSettingsView: View {
     }
 
     private func refreshPreviewCache() {
-        cachedPreviewEntries = AppLauncherService.resolveEntries(for: config)
+        cachedPreviewEntries = AppLauncherService.resolveEntries(
+            for: config,
+            clipboardEntries: appState.clipboardEntries,
+            downloadEntries: appState.recentDownloads
+        )
         var urls: [UUID: URL] = [:]
-        urls.reserveCapacity(config.items.count)
+        urls.reserveCapacity(cachedPreviewEntries.count)
+        for entry in cachedPreviewEntries {
+            if let url = entry.resolvedURL {
+                urls[entry.id] = url
+                _ = WheelIconCache.shared.icon(for: url)
+            }
+        }
         for item in config.items {
             if let url = AppLauncherService.resolveURL(for: item) {
                 urls[item.id] = url
@@ -65,6 +75,7 @@ struct RadialLauncherSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SideClickTokens.Space.lg) {
                 wheelPreviewAndPaletteCard
+                dynamicRingsCard
                 triggerAndSwitchingCard
                 menuAppearanceCard
                 otherPreferencesCard
@@ -82,6 +93,12 @@ struct RadialLauncherSettingsView: View {
             refreshPreviewCache()
         }
         .onChange(of: config.sourceMode) { _ in
+            refreshPreviewCache()
+        }
+        .onChange(of: appState.clipboardEntries) { _ in
+            refreshPreviewCache()
+        }
+        .onChange(of: appState.recentDownloads) { _ in
             refreshPreviewCache()
         }
         .confirmationDialog(
@@ -170,7 +187,7 @@ struct RadialLauncherSettingsView: View {
                             appState.updateRadialLauncher { $0.sourceMode = source }
                         }
                     )) {
-                        ForEach(RadialWheelSourceMode.allCases) { source in
+                        ForEach(RadialWheelSourceMode.enabledModes(dynamicConfig: appState.config.appWheelDynamicModes)) { source in
                             Text(source.title).tag(source)
                         }
                     }
@@ -1133,5 +1150,131 @@ struct RadialLauncherSettingsView: View {
             }
         }
         return accepted
+    }
+
+    // MARK: - Dinamik Halkalar (Pano Geçmişi & Son İndirilenler)
+
+    private var dynamicRingsCard: some View {
+        let dyn = appState.config.appWheelDynamicModes
+
+        return SCSectionCard(tokens: tokens, highlighted: false) {
+            HStack {
+                Image(systemName: "sparkles.rectangle.stack.fill")
+                    .foregroundStyle(tokens.accent)
+                Text(L10n.text(.wheelDynamicSectionTitle))
+                    .font(.headline)
+                Spacer()
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: 14) {
+                // 1. Pano Geçmişi Halkası
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(L10n.text(.wheelClipboardRingToggle))
+                                .font(.callout.weight(.medium))
+                            Text("\(appState.clipboardEntries.count)/\(dyn.clipboardMaxItems)")
+                                .font(.caption2.monospacedDigit().weight(.semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(tokens.surfaceControl))
+                        }
+                        Text(L10n.text(.wheelClipboardRingDesc))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Toggle("", isOn: Binding(
+                        get: { dyn.clipboardRingEnabled },
+                        set: { enabled in
+                            appState.updateDynamicWheelModes { $0.clipboardRingEnabled = enabled }
+                        }
+                    ))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                }
+
+                if dyn.clipboardRingEnabled {
+                    HStack {
+                        Toggle(L10n.text(.wheelClipboardAutoPasteToggle), isOn: Binding(
+                            get: { dyn.clipboardAutoPaste },
+                            set: { val in
+                                appState.updateDynamicWheelModes { $0.clipboardAutoPaste = val }
+                            }
+                        ))
+                        .font(.caption)
+
+                        Spacer()
+
+                        Button {
+                            appState.clearClipboardHistory()
+                        } label: {
+                            Label(L10n.text(.wheelClipboardClearButton), systemImage: "trash")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(appState.clipboardEntries.isEmpty)
+                    }
+                }
+
+                Divider()
+
+                // 2. Son İndirilenler Halkası (Varsayılan Kapalı — Açıldığında ~/Downloads İzni İstenir)
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(L10n.text(.wheelDownloadsRingToggle))
+                                .font(.callout.weight(.medium))
+                            if dyn.downloadsRingEnabled {
+                                Text("\(appState.recentDownloads.count)/\(dyn.downloadsMaxItems)")
+                                    .font(.caption2.monospacedDigit().weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(tokens.surfaceControl))
+                            }
+                        }
+                        Text(L10n.text(.wheelDownloadsRingDesc))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Toggle("", isOn: Binding(
+                        get: { dyn.downloadsRingEnabled },
+                        set: { enabled in
+                            appState.updateDynamicWheelModes { $0.downloadsRingEnabled = enabled }
+                        }
+                    ))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                }
+
+                if appState.downloadsAccessStatus == .permissionDenied {
+                    HStack(alignment: .center, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text(L10n.text(.wheelDownloadsPermissionDenied))
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button(L10n.text(.permissionsOpenSettingsButton)) {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    .padding(8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.orange.opacity(0.12))
+                    )
+                }
+            }
+        }
     }
 }

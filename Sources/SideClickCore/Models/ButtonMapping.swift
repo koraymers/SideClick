@@ -133,7 +133,7 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
     }
 
     public func localizedMappings(language: AppLanguage) -> [ButtonMapping] {
-        func n(_ tr: String, _ en: String, _ es: String, _ zh: String, _ de: String, _ fr: String) -> String {
+        func n(_ tr: String, _ en: String, _ es: String, _ zh: String, _ de: String, _ fr: String, _ it: String, _ ru: String) -> String {
             switch language {
             case .turkish: return tr
             case .english: return en
@@ -141,6 +141,8 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
             case .simplifiedChinese: return zh
             case .german: return de
             case .french: return fr
+            case .italian: return it
+            case .russian: return ru
             }
         }
 
@@ -153,32 +155,32 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
                 ButtonMapping(
                     trigger: MouseTrigger(buttonNumber: 2),
                     action: .systemAction(.missionControl),
-                    note: n("Orta tık ile Mission Control", "Middle click for Mission Control", "Clic central para Mission Control", "中键打开调度中心", "Mittelklick für Mission Control", "Clic central pour Mission Control")
+                    note: n("Orta tık ile Mission Control", "Middle click for Mission Control", "Clic central para Mission Control", "中键打开调度中心", "Mittelklick für Mission Control", "Clic central pour Mission Control", "Clic centrale per Mission Control", "Средний клик для Mission Control")
                 ),
                 ButtonMapping(
                     trigger: MouseTrigger(buttonNumber: 3),
                     action: .systemAction(.navigateBack),
-                    note: n("Tarayıcı / IDE'de geri git", "Navigate back in Browser / IDE", "Atrás en navegador / IDE", "在浏览器或 IDE 中后退", "Im Browser / IDE zurück", "Précédent dans le navigateur / IDE")
+                    note: n("Tarayıcı / IDE'de geri git", "Navigate back in Browser / IDE", "Atrás en navegador / IDE", "在浏览器或 IDE 中后退", "Im Browser / IDE zurück", "Précédent dans le navigateur / IDE", "Indietro nel browser / IDE", "Назад в браузере / IDE")
                 ),
                 ButtonMapping(
                     trigger: MouseTrigger(buttonNumber: 4),
                     action: .systemAction(.navigateForward),
-                    note: n("Tarayıcı / IDE'de ileri git", "Navigate forward in Browser / IDE", "Adelante en navegador / IDE", "在浏览器或 IDE 中前进", "Im Browser / IDE vorwärts", "Suivant dans le navigateur / IDE")
+                    note: n("Tarayıcı / IDE'de ileri git", "Navigate forward in Browser / IDE", "Adelante en navegador / IDE", "在浏览器或 IDE 中前进", "Im Browser / IDE vorwärts", "Suivant dans le navigateur / IDE", "Avanti nel browser / IDE", "Вперёд в браузере / IDE")
                 ),
                 ButtonMapping(
                     trigger: MouseTrigger(buttonNumber: 3, modifiers: [.command]),
                     action: .systemAction(.spaceLeft),
-                    note: n("⌘ + Yan 1 ile sol masaüstüne geç", "⌘ + Side 1 to move left a Space", "⌘ + Lateral 1 al espacio izquierdo", "⌘ + 侧键 1 切换到左桌面", "⌘ + Seite 1 zum linken Space", "⌘ + Latéral 1 vers l'espace gauche")
+                    note: n("⌘ + Yan 1 ile sol masaüstüne geç", "⌘ + Side 1 to move left a Space", "⌘ + Lateral 1 al espacio izquierdo", "⌘ + 侧键 1 切换到左桌面", "⌘ + Seite 1 zum linken Space", "⌘ + Latéral 1 vers l'espace gauche", "⌘ + Laterale 1 allo spazio sinistro", "⌘ + Боковая 1 к левому рабочему столу")
                 ),
                 ButtonMapping(
                     trigger: MouseTrigger(buttonNumber: 4, modifiers: [.command]),
                     action: .systemAction(.spaceRight),
-                    note: n("⌘ + Yan 2 ile sağ masaüstüne geç", "⌘ + Side 2 to move right a Space", "⌘ + Lateral 2 al espacio derecho", "⌘ + 侧键 2 切换到右桌面", "⌘ + Seite 2 zum rechten Space", "⌘ + Latéral 2 vers l'espace droit")
+                    note: n("⌘ + Yan 2 ile sağ masaüstüne geç", "⌘ + Side 2 to move right a Space", "⌘ + Lateral 2 al espacio derecho", "⌘ + 侧键 2 切换到右桌面", "⌘ + Seite 2 zum rechten Space", "⌘ + Latéral 2 vers l'espace droit", "⌘ + Laterale 2 allo spazio destro", "⌘ + Боковая 2 к правому рабочему столу")
                 ),
                 ButtonMapping(
                     trigger: MouseTrigger(buttonNumber: 2, modifiers: [.shift]),
                     action: .systemAction(.showDesktop),
-                    note: n("⇧ + Orta tık ile masaüstünü göster", "⇧ + Middle click to show Desktop", "⇧ + Clic central para escritorio", "⇧ + 中键显示桌面", "⇧ + Mittelklick für Schreibtisch", "⇧ + Clic central pour le bureau")
+                    note: n("⇧ + Orta tık ile masaüstünü göster", "⇧ + Middle click to show Desktop", "⇧ + Clic central para escritorio", "⇧ + 中键显示桌面", "⇧ + Mittelklick für Schreibtisch", "⇧ + Clic central pour le bureau", "⇧ + Clic centrale per la Scrivania", "⇧ + Средний клик показать рабочий стол")
                 )
             ]
 
@@ -187,27 +189,27 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
                 ButtonMapping(
                     trigger: MouseTrigger(buttonNumber: 3),
                     action: .systemAction(.copy),
-                    note: n("Yan 1 ile hızlı kopyala", "Side 1 for quick copy", "Lateral 1 para copiar", "侧键 1 快速复制", "Seite 1 zum Kopieren", "Latéral 1 pour copier")
+                    note: n("Yan 1 ile hızlı kopyala", "Side 1 for quick copy", "Lateral 1 para copiar", "侧键 1 快速复制", "Seite 1 zum Kopieren", "Latéral 1 pour copier", "Laterale 1 per copiare", "Боковая 1 для копирования")
                 ),
                 ButtonMapping(
                     trigger: MouseTrigger(buttonNumber: 4),
                     action: .systemAction(.paste),
-                    note: n("Yan 2 ile hızlı yapıştır", "Side 2 for quick paste", "Lateral 2 para pegar", "侧键 2 快速粘贴", "Seite 2 zum Einfügen", "Latéral 2 pour coller")
+                    note: n("Yan 2 ile hızlı yapıştır", "Side 2 for quick paste", "Lateral 2 para pegar", "侧键 2 快速粘贴", "Seite 2 zum Einfügen", "Latéral 2 pour coller", "Laterale 2 per incollare", "Боковая 2 для вставки")
                 ),
                 ButtonMapping(
                     trigger: MouseTrigger(buttonNumber: 2, modifiers: [.shift]),
                     action: .systemAction(.mediaPlayPause),
-                    note: n("⇧ + Orta tık ile oynat / duraklat", "⇧ + Middle click to Play / Pause", "⇧ + Clic central reproducir/pausar", "⇧ + 中键播放/暂停", "⇧ + Mittelklick für Wiedergabe/Pause", "⇧ + Clic central pour Lecture/Pause")
+                    note: n("⇧ + Orta tık ile oynat / duraklat", "⇧ + Middle click to Play / Pause", "⇧ + Clic central reproducir/pausar", "⇧ + 中键播放/暂停", "⇧ + Mittelklick für Wiedergabe/Pause", "⇧ + Clic central pour Lecture/Pause", "⇧ + Clic centrale Riproduci/Pausa", "⇧ + Средний клик Воспр./Пауза")
                 ),
                 ButtonMapping(
                     trigger: MouseTrigger(buttonNumber: 3, modifiers: [.shift]),
                     action: .systemAction(.mediaPrevious),
-                    note: n("⇧ + Yan 1 ile önceki parça", "⇧ + Side 1 for previous track", "⇧ + Lateral 1 pista anterior", "⇧ + 侧键 1 上一曲", "⇧ + Seite 1 vorheriger Titel", "⇧ + Latéral 1 piste précédente")
+                    note: n("⇧ + Yan 1 ile önceki parça", "⇧ + Side 1 for previous track", "⇧ + Lateral 1 pista anterior", "⇧ + 侧键 1 上一曲", "⇧ + Seite 1 vorheriger Titel", "⇧ + Latéral 1 piste précédente", "⇧ + Laterale 1 traccia precedente", "⇧ + Боковая 1 предыдущий трек")
                 ),
                 ButtonMapping(
                     trigger: MouseTrigger(buttonNumber: 4, modifiers: [.shift]),
                     action: .systemAction(.mediaNext),
-                    note: n("⇧ + Yan 2 ile sonraki parça", "⇧ + Side 2 for next track", "⇧ + Lateral 2 pista siguiente", "⇧ + 侧键 2 下一曲", "⇧ + Seite 2 nächster Titel", "⇧ + Latéral 2 piste suivante")
+                    note: n("⇧ + Yan 2 ile sonraki parça", "⇧ + Side 2 for next track", "⇧ + Lateral 2 pista siguiente", "⇧ + 侧键 2 下一曲", "⇧ + Seite 2 nächster Titel", "⇧ + Latéral 2 piste suivante", "⇧ + Laterale 2 traccia successiva", "⇧ + Боковая 2 следующий трек")
                 )
             ]
         }
@@ -216,7 +218,7 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
 
 /// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 5
+    public static let currentSchemaVersion = 6
     /// Varsayılan global duraklatma kısayolu: ⌃⌥⌘P
     public static let defaultPauseHotkey = KeyCombo(
         keyCode: UInt16(kVK_ANSI_P),
@@ -233,7 +235,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var pauseHotkey: KeyCombo?
     public var hideMenuBarIcon: Bool
     public var showPreferencesOnLaunch: Bool
+    public var checkForUpdatesOnLaunch: Bool
     public var radialLauncher: RadialLauncherConfig
+    public var hoverToFocus: HoverToFocusConfig
+    public var appWheelDynamicModes: AppWheelDynamicModesConfig
 
     public init(
         schemaVersion: Int = AppConfig.currentSchemaVersion,
@@ -246,7 +251,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         pauseHotkey: KeyCombo? = AppConfig.defaultPauseHotkey,
         hideMenuBarIcon: Bool = false,
         showPreferencesOnLaunch: Bool = true,
-        radialLauncher: RadialLauncherConfig = RadialLauncherConfig()
+        checkForUpdatesOnLaunch: Bool = true,
+        radialLauncher: RadialLauncherConfig = RadialLauncherConfig(),
+        hoverToFocus: HoverToFocusConfig = HoverToFocusConfig(),
+        appWheelDynamicModes: AppWheelDynamicModesConfig = AppWheelDynamicModesConfig()
     ) {
         self.schemaVersion = schemaVersion
         self.isPaused = isPaused
@@ -258,7 +266,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.pauseHotkey = pauseHotkey
         self.hideMenuBarIcon = hideMenuBarIcon
         self.showPreferencesOnLaunch = showPreferencesOnLaunch
+        self.checkForUpdatesOnLaunch = checkForUpdatesOnLaunch
         self.radialLauncher = radialLauncher
+        self.hoverToFocus = hoverToFocus
+        self.appWheelDynamicModes = appWheelDynamicModes
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -272,7 +283,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case pauseHotkey
         case hideMenuBarIcon
         case showPreferencesOnLaunch
+        case checkForUpdatesOnLaunch
         case radialLauncher
+        case hoverToFocus
+        case appWheelDynamicModes
     }
 
     public init(from decoder: Decoder) throws {
@@ -291,7 +305,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         }
         self.hideMenuBarIcon = try container.decodeIfPresent(Bool.self, forKey: .hideMenuBarIcon) ?? false
         self.showPreferencesOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .showPreferencesOnLaunch) ?? true
+        self.checkForUpdatesOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .checkForUpdatesOnLaunch) ?? true
         self.radialLauncher = try container.decodeIfPresent(RadialLauncherConfig.self, forKey: .radialLauncher) ?? RadialLauncherConfig()
+        self.hoverToFocus = try container.decodeIfPresent(HoverToFocusConfig.self, forKey: .hoverToFocus) ?? HoverToFocusConfig()
+        self.appWheelDynamicModes = try container.decodeIfPresent(AppWheelDynamicModesConfig.self, forKey: .appWheelDynamicModes) ?? AppWheelDynamicModesConfig()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -307,7 +324,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         try container.encode(pauseHotkey, forKey: .pauseHotkey)
         try container.encode(hideMenuBarIcon, forKey: .hideMenuBarIcon)
         try container.encode(showPreferencesOnLaunch, forKey: .showPreferencesOnLaunch)
+        try container.encode(checkForUpdatesOnLaunch, forKey: .checkForUpdatesOnLaunch)
         try container.encode(radialLauncher, forKey: .radialLauncher)
+        try container.encode(hoverToFocus, forKey: .hoverToFocus)
+        try container.encode(appWheelDynamicModes, forKey: .appWheelDynamicModes)
     }
 
     public static var defaultMappings: [ButtonMapping] {
@@ -315,7 +335,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     }
 
     public static func defaultMappings(language: AppLanguage) -> [ButtonMapping] {
-        func n(_ tr: String, _ en: String, _ es: String, _ zh: String, _ de: String, _ fr: String) -> String {
+        func n(_ tr: String, _ en: String, _ es: String, _ zh: String, _ de: String, _ fr: String, _ it: String, _ ru: String) -> String {
             switch language {
             case .turkish: return tr
             case .english: return en
@@ -323,6 +343,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
             case .simplifiedChinese: return zh
             case .german: return de
             case .french: return fr
+            case .italian: return it
+            case .russian: return ru
             }
         }
 
@@ -331,19 +353,19 @@ public struct AppConfig: Codable, Equatable, Sendable {
                 trigger: MouseTrigger(buttonNumber: 3),
                 action: .systemAction(.navigateBack),
                 isEnabled: true,
-                note: n("Tarayıcı ve Finder'da geri git", "Go back in Browser and Finder", "Atrás en navegador y Finder", "在浏览器和访达中后退", "Im Browser und Finder zurück", "Précédent dans le navigateur et le Finder")
+                note: n("Tarayıcı ve Finder'da geri git", "Go back in Browser and Finder", "Atrás en navegador y Finder", "在浏览器和访达中后退", "Im Browser und Finder zurück", "Précédent dans le navigateur et le Finder", "Indietro nel browser e nel Finder", "Назад в браузере и Finder")
             ),
             ButtonMapping(
                 trigger: MouseTrigger(buttonNumber: 4),
                 action: .systemAction(.navigateForward),
                 isEnabled: true,
-                note: n("Tarayıcı ve Finder'da ileri git", "Go forward in Browser and Finder", "Adelante en navegador y Finder", "在浏览器和访达中前进", "Im Browser und Finder vorwärts", "Suivant dans le navigateur et le Finder")
+                note: n("Tarayıcı ve Finder'da ileri git", "Go forward in Browser and Finder", "Adelante en navegador y Finder", "在浏览器和访达中前进", "Im Browser und Finder vorwärts", "Suivant dans le navigateur et le Finder", "Avanti nel browser e nel Finder", "Вперёд в браузере и Finder")
             ),
             ButtonMapping(
                 trigger: MouseTrigger(buttonNumber: 2, modifiers: [.command]),
                 action: .systemAction(.missionControl),
                 isEnabled: true,
-                note: n("⌘ + Orta Tık ile Mission Control", "⌘ + Middle Click for Mission Control", "⌘ + Clic central para Mission Control", "⌘ + 中键打开调度中心", "⌘ + Mittelklick für Mission Control", "⌘ + Clic central pour Mission Control")
+                note: n("⌘ + Orta Tık ile Mission Control", "⌘ + Middle Click for Mission Control", "⌘ + Clic central para Mission Control", "⌘ + 中键打开调度中心", "⌘ + Mittelklick für Mission Control", "⌘ + Clic central pour Mission Control", "⌘ + Clic centrale per Mission Control", "⌘ + Средний клик для Mission Control")
             )
         ]
     }

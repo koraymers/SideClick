@@ -115,12 +115,14 @@ enum DockVisibilityController {
                 NSApp.setActivationPolicy(.accessory)
             }
             NSApp.deactivate()
+            NotificationCenter.default.post(name: .sideClickRefreshMenuBarIcon, object: nil)
         }
     }
 }
 
 extension Notification.Name {
     static let sideClickReopenSettingsRequested = Notification.Name("SideClick.reopenSettingsRequested")
+    static let sideClickRefreshMenuBarIcon = Notification.Name("SideClick.refreshMenuBarIcon")
 }
 
 final class SideClickAppDelegate: NSObject, NSApplicationDelegate {

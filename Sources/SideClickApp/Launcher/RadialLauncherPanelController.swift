@@ -10,9 +10,29 @@ private final class RadialOverlayPanel: NSPanel {
 }
 
 /// Radyal Uygulama Tekerleğini (App Wheel) ekran imlecinin altında veya ekran ortasında açan,
-/// fare hareketlerini ve açıkken klavye gezinmesini (A–Z, Oklar, Tab, ⌘H, Return, Esc) yöneten denetleyici.
+/// fare hareketlerini, dinamik Pano/İndirilenler halkalarını, sürükle-bırak (`NSDraggingSession`) akışını
+/// ve klavye gezinmesini (A–Z, Oklar, Tab, ⌘H, Return, Esc) yöneten denetleyici.
 @MainActor
-public final class RadialLauncherPanelController {
+public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
+    public struct DynamicSnapshot {
+        public let config: AppWheelDynamicModesConfig
+        public let clipboard: [ClipboardHistoryEntry]
+        public let downloads: [RecentDownloadEntry]
+        public let downloadsStatus: DownloadsAccessStatus
+
+        public init(
+            config: AppWheelDynamicModesConfig,
+            clipboard: [ClipboardHistoryEntry],
+            downloads: [RecentDownloadEntry],
+            downloadsStatus: DownloadsAccessStatus
+        ) {
+            self.config = config
+            self.clipboard = clipboard
+            self.downloads = downloads
+            self.downloadsStatus = downloadsStatus
+        }
+    }
+
     private var panel: RadialOverlayPanel?
     private let viewModel = RadialWheelViewModel()
 
@@ -27,10 +47,21 @@ public final class RadialLauncherPanelController {
     private var cachedOuterMax: Double = 200.0
     private var didActivateAppForWheel: Bool = false
 
-    public private(set) var isOpen: Bool = false
-    public var onEntryLaunched: ((RadialResolvedEntry) -> Void)?
+    /// Son İndirilenler moduna geçildiğinde sürükle-bırak yapılabilmesi için tekerleği sabit açık tutar (Tap-to-Toggle).
+    private var isPinnedOpenForDownloads: Bool = false
+    private var pendingDownloadMouseDownPoint: CGPoint?
+    private var pendingDownloadSliceIndex: Int?
+    private var isFileDragInProgress: Bool = false
 
-    public init() {
+    public private(set) var isOpen: Bool = false
+    public var dynamicDataProvider: (() -> DynamicSnapshot)?
+    public var onEntryLaunched: ((RadialResolvedEntry) -> Void)?
+    public var onClipboardCommitted: ((ClipboardHistoryEntry, Bool) -> Void)?
+    public var onWheelModeChanged: ((RadialWheelSourceMode) -> Void)?
+    public var onOpenStateChanged: ((Bool) -> Void)?
+
+    public override init() {
+        super.init()
         viewModel.onSelectEntry = { [weak self] index in
             guard let self else { return }
             self.viewModel.selectedIndex = index
@@ -63,15 +94,34 @@ public final class RadialLauncherPanelController {
         let wasAlreadyOpen = isOpen
         if !wasAlreadyOpen {
             previousFrontmostApp = NSWorkspace.shared.frontmostApplication
+            isPinnedOpenForDownloads = false
+            pendingDownloadMouseDownPoint = nil
+            pendingDownloadSliceIndex = nil
+            isFileDragInProgress = false
         }
 
-        let effectiveSource = sourceModeOverride ?? config.sourceMode
+        let snapshot = currentDynamicSnapshot()
+        var effectiveSource = sourceModeOverride ?? config.sourceMode
+        if effectiveSource == .clipboard && !snapshot.config.clipboardRingEnabled {
+            effectiveSource = .customItems
+        }
+        if effectiveSource == .downloads && !snapshot.config.downloadsRingEnabled {
+            effectiveSource = .customItems
+        }
+        if effectiveSource == .downloads {
+            isPinnedOpenForDownloads = true
+        }
+
         viewModel.config = config
+        viewModel.dynamicModesConfig = snapshot.config
+        viewModel.downloadsAccessStatus = snapshot.downloadsStatus
         viewModel.theme = theme
         viewModel.activeSourceMode = effectiveSource
         viewModel.entries = AppLauncherService.resolveEntries(
             for: config,
-            sourceModeOverride: effectiveSource
+            sourceModeOverride: effectiveSource,
+            clipboardEntries: snapshot.clipboard,
+            downloadEntries: snapshot.downloads
         )
         viewModel.selectedIndex = nil
         viewModel.refreshIcons()
@@ -107,7 +157,6 @@ public final class RadialLauncherPanelController {
             )
         }
 
-        // Eğer yalnızca arka plandayken (Settings penceresi kapalıyken) açılıyorsak paneli key yaparak A–Z/Ok/Esc tuşlarını yakala.
         let hasVisibleMainWindow = NSApp.windows.contains { window in
             window !== activePanel && window.isVisible && !(window is NSPanel)
         }
@@ -141,12 +190,43 @@ public final class RadialLauncherPanelController {
         }
 
         isOpen = true
+        onOpenStateChanged?(true)
         recomputeHitTestRadii()
         installEventMonitors()
         if !wasAlreadyOpen {
             performHapticFeedback()
         }
         updateSelectionFromMouseLocation(NSEvent.mouseLocation)
+    }
+
+    /// Canlı Pano / İndirilenler listesi güncellendiğinde açık olan tekerleği tazeler.
+    public func refreshActiveDynamicEntriesIfOpen() {
+        guard isOpen, (viewModel.activeSourceMode == .clipboard || viewModel.activeSourceMode == .downloads) else {
+            return
+        }
+        reloadEntries(for: viewModel.activeSourceMode)
+    }
+
+    private func currentDynamicSnapshot() -> DynamicSnapshot {
+        dynamicDataProvider?() ?? DynamicSnapshot(
+            config: AppWheelDynamicModesConfig(),
+            clipboard: [],
+            downloads: [],
+            downloadsStatus: .inactive
+        )
+    }
+
+    private func reloadEntries(for mode: RadialWheelSourceMode) {
+        let snapshot = currentDynamicSnapshot()
+        viewModel.dynamicModesConfig = snapshot.config
+        viewModel.downloadsAccessStatus = snapshot.downloadsStatus
+        viewModel.entries = AppLauncherService.resolveEntries(
+            for: viewModel.config,
+            sourceModeOverride: mode,
+            clipboardEntries: snapshot.clipboard,
+            downloadEntries: snapshot.downloads
+        )
+        viewModel.refreshIcons()
     }
 
     private func recomputeHitTestRadii() {
@@ -166,10 +246,20 @@ public final class RadialLauncherPanelController {
         }
     }
 
-    /// Seçili bir öğe varsa başlatır/öne getirir ve tekerleği kapatır; merkez delikteyse iptal eder.
-    /// `respectKeepVisible == true` ve kullanıcı ayarı açıksa tekerlek kapanmadan açık kalır.
-    public func commitAndClose(respectKeepVisible: Bool = false) {
+    /// Fn veya Fare Orta Tuş (Hold & Release) bırakıldığında çağrılır.
+    /// İndirilenler modundaysa sürükle-bırak yapılabilmesi için tekerleği kapatmaz (sabit açık tutar);
+    /// Pano ve diğer modlarda anında seçimi yürütüp kapatır.
+    public func handleHoldReleaseCommit() {
         guard isOpen else { return }
+        if viewModel.activeSourceMode == .downloads || isPinnedOpenForDownloads {
+            return
+        }
+        commitAndClose(respectKeepVisible: false)
+    }
+
+    /// Seçili bir öğe varsa başlatır / yapıştırır ve tekerleği kapatır; merkez delikteyse iptal eder.
+    public func commitAndClose(respectKeepVisible: Bool = false, optionModifierHeld: Bool = false) {
+        guard isOpen, !isFileDragInProgress else { return }
         let finalLoc = NSEvent.mouseLocation
         if finalLoc != lastTrackedCursorLocation {
             updateSelectionFromMouseLocation(finalLoc)
@@ -181,7 +271,32 @@ public final class RadialLauncherPanelController {
             chosenEntry = nil
         }
 
-        let keepOpen = respectKeepVisible && viewModel.config.keepMenuVisibleAfterActivation && chosenEntry != nil
+        // 1. Pano Geçmişi dilimi seçildiyse: önce önceki uygulamaya odağı geri ver, sonra kopyala/yapıştır.
+        if let chosenEntry, let clip = chosenEntry.clipboardEntry {
+            let autoPaste = viewModel.dynamicModesConfig.clipboardAutoPaste
+            performHapticFeedback()
+            closeOverlayOnly(restorePreviousApp: true)
+            onClipboardCommitted?(clip, autoPaste)
+            onEntryLaunched?(chosenEntry)
+            return
+        }
+
+        // 2. Son İndirilenler diliminde `⌥ + Tık` yapıldıysa Finder'da göster.
+        if let chosenEntry,
+           viewModel.activeSourceMode == .downloads,
+           optionModifierHeld,
+           let url = chosenEntry.resolvedURL {
+            performHapticFeedback()
+            closeOverlayOnly(restorePreviousApp: false)
+            AppLauncherService.revealInFinder(url)
+            onEntryLaunched?(chosenEntry)
+            return
+        }
+
+        let keepOpen = respectKeepVisible
+            && viewModel.config.keepMenuVisibleAfterActivation
+            && viewModel.activeSourceMode != .downloads
+            && chosenEntry != nil
         let hideOthers = viewModel.config.hideOtherAppsOnSwitch
 
         if !keepOpen {
@@ -194,11 +309,7 @@ public final class RadialLauncherPanelController {
             onEntryLaunched?(chosenEntry)
 
             if keepOpen {
-                viewModel.entries = AppLauncherService.resolveEntries(
-                    for: viewModel.config,
-                    sourceModeOverride: viewModel.activeSourceMode
-                )
-                viewModel.refreshIcons()
+                reloadEntries(for: viewModel.activeSourceMode)
                 panel?.orderFrontRegardless()
             }
         }
@@ -210,24 +321,35 @@ public final class RadialLauncherPanelController {
         closeOverlayOnly(restorePreviousApp: true)
     }
 
-    /// Açık tekerlekte Özel Palet ↔ Çalışan Uygulamalar arasında anlık geçiş yapar (Tab tuşu).
+    /// Açık tekerlekte etkin modlar arasında döngüsel geçiş yapar (`Tab` tuşu veya alt hap tıklaması).
     public func toggleSourceMode() {
         guard isOpen else { return }
-        let nextMode: RadialWheelSourceMode = (viewModel.activeSourceMode == .customItems) ? .runningApps : .customItems
-        viewModel.activeSourceMode = nextMode
-        viewModel.entries = AppLauncherService.resolveEntries(
-            for: viewModel.config,
-            sourceModeOverride: nextMode
+        let snapshot = currentDynamicSnapshot()
+        let nextMode = RadialWheelSourceMode.nextEnabledMode(
+            after: viewModel.activeSourceMode,
+            dynamicConfig: snapshot.config
         )
-        viewModel.refreshIcons()
+        if nextMode == .downloads {
+            isPinnedOpenForDownloads = true
+        }
+        viewModel.activeSourceMode = nextMode
+        reloadEntries(for: nextMode)
         viewModel.selectedIndex = nil
         updateSelectionFromMouseLocation(NSEvent.mouseLocation)
+        performHapticFeedback()
+        onWheelModeChanged?(nextMode)
     }
 
     private func closeOverlayOnly(restorePreviousApp: Bool) {
         removeEventMonitors()
         isOpen = false
+        isPinnedOpenForDownloads = false
+        pendingDownloadMouseDownPoint = nil
+        pendingDownloadSliceIndex = nil
+        isFileDragInProgress = false
+        onOpenStateChanged?(false)
         viewModel.selectedIndex = nil
+        panel?.alphaValue = 1.0
         panel?.orderOut(nil)
 
         let prevApp = previousFrontmostApp
@@ -276,20 +398,19 @@ public final class RadialLauncherPanelController {
     private func installEventMonitors() {
         removeEventMonitors()
 
-        // AppKit global event monitörü zaten ana iş parçacığında çalışır;
-        // orta/yan fare tuşları basılıyken macOS `.otherMouseDragged` üretir, bu yüzden tüm sürükleme olaylarını dinliyoruz.
         let pointerMask: NSEvent.EventTypeMask = [
             .mouseMoved,
             .leftMouseDragged,
             .rightMouseDragged,
             .otherMouseDragged,
             .leftMouseDown,
+            .leftMouseUp,
             .rightMouseDown
         ]
 
         globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: pointerMask) { [weak self] event in
             MainActor.assumeIsolated {
-                self?.handlePointerEvent(type: event.type)
+                _ = self?.handlePointerEvent(event: event, isLocal: false)
             }
         }
 
@@ -300,16 +421,14 @@ public final class RadialLauncherPanelController {
             if event.type == .keyDown {
                 return self.handleKeyDown(event) ? nil : event
             }
-            self.handlePointerEvent(type: event.type)
-            return event
+            let consumed = self.handlePointerEvent(event: event, isLocal: true)
+            return consumed ? nil : event
         }
 
-        // Yalnızca tekerlek açıkken çalışan 60 Hz imleç güvenlik takibi:
-        // CGEventTap `otherMouseDown` olayını yuttuğunda macOS/sürücü `otherMouseDragged` göndermese dahi seçimi anlık günceller.
         lastTrackedCursorLocation = NSEvent.mouseLocation
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.isOpen else { return }
+                guard let self, self.isOpen, !self.isFileDragInProgress else { return }
                 let loc = NSEvent.mouseLocation
                 if loc != self.lastTrackedCursorLocation {
                     self.updateSelectionFromMouseLocation(loc)
@@ -333,41 +452,135 @@ public final class RadialLauncherPanelController {
         }
     }
 
-    private func handlePointerEvent(type: NSEvent.EventType) {
-        guard isOpen else { return }
+    @discardableResult
+    private func handlePointerEvent(event: NSEvent, isLocal: Bool) -> Bool {
+        guard isOpen, !isFileDragInProgress else { return false }
         let loc = NSEvent.mouseLocation
 
-        switch type {
-        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+        switch event.type {
+        case .mouseMoved, .rightMouseDragged, .otherMouseDragged:
             updateSelectionFromMouseLocation(loc)
+            return false
+
+        case .leftMouseDragged:
+            if viewModel.activeSourceMode == .downloads,
+               isLocal,
+               let startPt = pendingDownloadMouseDownPoint,
+               let sliceIdx = pendingDownloadSliceIndex,
+               hypot(loc.x - startPt.x, loc.y - startPt.y) >= 5.0 {
+                pendingDownloadMouseDownPoint = nil
+                pendingDownloadSliceIndex = nil
+                startDownloadFileDragSession(sliceIndex: sliceIdx, event: event)
+                return true
+            }
+            updateSelectionFromMouseLocation(loc)
+            return false
 
         case .rightMouseDown:
             cancelAndClose()
+            return false
 
         case .leftMouseDown:
             updateSelectionFromMouseLocation(loc)
-            if viewModel.selectedIndex != nil {
-                commitAndClose(respectKeepVisible: true)
-            } else {
-                // Merkez deliğe veya tekerlek dışına tıklandıysa (alt mod hapı hariç) iptal et.
-                if let panelFrame = panel?.frame {
-                    let bottomPillRect = CGRect(
-                        x: panelFrame.minX + 20,
-                        y: panelFrame.minY,
-                        width: max(0, panelFrame.width - 40),
-                        height: 36
-                    )
-                    if NSMouseInRect(loc, bottomPillRect, false) {
-                        return
-                    }
+            if isMouseInsideBottomPill(loc) {
+                return false
+            }
+            if let idx = viewModel.selectedIndex {
+                if viewModel.activeSourceMode == .downloads {
+                    // Downloads modunda sürükle-bırak veya ⌥+Tık yapılabilmesi için mouseUp/mouseDragged beklenir.
+                    pendingDownloadMouseDownPoint = loc
+                    pendingDownloadSliceIndex = idx
+                    return isLocal
+                } else {
+                    commitAndClose(respectKeepVisible: true)
+                    return isLocal
                 }
+            } else {
                 cancelAndClose()
+                return false
             }
 
+        case .leftMouseUp:
+            if viewModel.activeSourceMode == .downloads,
+               pendingDownloadSliceIndex != nil {
+                pendingDownloadMouseDownPoint = nil
+                pendingDownloadSliceIndex = nil
+                let optHeld = event.modifierFlags.contains(.option)
+                commitAndClose(respectKeepVisible: false, optionModifierHeld: optHeld)
+                return isLocal
+            }
+            return false
+
         default:
-            break
+            return false
         }
     }
+
+    private func isMouseInsideBottomPill(_ loc: CGPoint) -> Bool {
+        guard let panelFrame = panel?.frame else { return false }
+        let bottomPillRect = CGRect(
+            x: panelFrame.minX + 20,
+            y: panelFrame.minY,
+            width: max(0, panelFrame.width - 40),
+            height: 36
+        )
+        return NSMouseInRect(loc, bottomPillRect, false)
+    }
+
+    // MARK: - NSDraggingSource (Son İndirilenler Diliminden Sürükle-Bırak)
+
+    private func startDownloadFileDragSession(sliceIndex: Int, event: NSEvent) {
+        guard sliceIndex >= 0,
+              sliceIndex < viewModel.entries.count,
+              let fileURL = viewModel.entries[sliceIndex].resolvedURL,
+              let activePanel = panel,
+              let contentView = activePanel.contentView else {
+            return
+        }
+
+        let entry = viewModel.entries[sliceIndex]
+        let dragItem = NSDraggingItem(pasteboardWriter: fileURL as NSURL)
+        let iconSize = CGFloat(viewModel.config.iconSize)
+        let icon = viewModel.icons[entry.id] ?? NSWorkspace.shared.icon(forFile: fileURL.path)
+        let dragImage = (icon.copy() as? NSImage) ?? icon
+        dragImage.size = NSSize(width: iconSize, height: iconSize)
+
+        let pointInWindow = event.locationInWindow
+        let pointInView = contentView.convert(pointInWindow, from: nil)
+        let dragFrame = NSRect(
+            x: pointInView.x - (iconSize / 2.0),
+            y: pointInView.y - (iconSize / 2.0),
+            width: iconSize,
+            height: iconSize
+        )
+        dragItem.setDraggingFrame(dragFrame, contents: dragImage)
+
+        isFileDragInProgress = true
+        performHapticFeedback()
+        // Sürükleme sırasında alttaki tarayıcı/uygulamanın bırakma hedefini kapatmamak için halkayı şeffaflaştır.
+        activePanel.alphaValue = 0.0
+
+        _ = contentView.beginDraggingSession(with: [dragItem], event: event, source: self)
+    }
+
+    nonisolated public func draggingSession(
+        _ session: NSDraggingSession,
+        sourceOperationMaskFor context: NSDraggingContext
+    ) -> NSDragOperation {
+        context == .outsideApplication ? [.copy, .link, .generic] : [.copy]
+    }
+
+    nonisolated public func draggingSession(
+        _ session: NSDraggingSession,
+        endedAt screenPoint: NSPoint,
+        operation: NSDragOperation
+    ) {
+        Task { @MainActor [weak self] in
+            self?.closeOverlayOnly(restorePreviousApp: false)
+        }
+    }
+
+    // MARK: - İmleç Dilim Seçimi & Haptic
 
     private func updateSelectionFromMouseLocation(_ screenPoint: CGPoint) {
         lastTrackedCursorLocation = screenPoint
@@ -379,7 +592,6 @@ public final class RadialLauncherPanelController {
             return
         }
 
-        // AppKit (+Y yukarı) -> RadialWheelMath (+Y aşağı) dönüşümü.
         let dx = Double(screenPoint.x - wheelCenterScreen.x)
         let dy = Double(wheelCenterScreen.y - screenPoint.y)
 
@@ -438,7 +650,7 @@ public final class RadialLauncherPanelController {
             return true
 
         case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Space:
-            commitAndClose(respectKeepVisible: true)
+            commitAndClose(respectKeepVisible: true, optionModifierHeld: flags.contains(.option))
             return true
 
         case kVK_Tab:
@@ -469,23 +681,18 @@ public final class RadialLauncherPanelController {
             break
         }
 
-        // ⌘H ile seçili çalışan uygulamayı hızlıca gizle / geri getir.
         if flags.contains(.command),
            code == kVK_ANSI_H,
+           viewModel.activeSourceMode == .customItems || viewModel.activeSourceMode == .runningApps,
            let idx = viewModel.selectedIndex,
            idx >= 0,
            idx < viewModel.entries.count {
             let entry = viewModel.entries[idx]
             AppLauncherService.toggleHide(for: entry)
-            viewModel.entries = AppLauncherService.resolveEntries(
-                for: viewModel.config,
-                sourceModeOverride: viewModel.activeSourceMode
-            )
-            viewModel.refreshIcons()
+            reloadEntries(for: viewModel.activeSourceMode)
             return true
         }
 
-        // A–Z / 0–9 ilk harf zıplaması (yardımcı tuşsuz).
         if viewModel.config.allowKeyboardSelection,
            (flags.isEmpty || flags == [.shift]),
            let chars = event.charactersIgnoringModifiers,

@@ -46,11 +46,11 @@ public enum LaunchyWheelCodec {
         public var errorDescription: String? {
             switch self {
             case .payloadTooLarge:
-                return "Palette file exceeds the 1 MiB safety limit."
+                return L10n.text(.errorPaletteTooLarge)
             case .invalidFormat:
-                return "Unsupported App Wheel palette JSON format."
+                return L10n.text(.errorPaletteInvalidFormat)
             case .noValidItems:
-                return "No valid applications, folders, or files found in the JSON file."
+                return L10n.text(.errorPaletteNoValidItems)
             }
         }
     }

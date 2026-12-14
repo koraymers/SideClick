@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ScrollSettingsView: View {
     @EnvironmentObject private var appState: AppState
+    @State private var isCustomPresetExpanded: Bool = false
 
     private var scroll: ScrollConfig {
         appState.config.scroll
@@ -12,9 +13,17 @@ struct ScrollSettingsView: View {
         appState.config.theme
     }
 
+    private var matchedPredefinedPreset: ScrollPreset? {
+        ScrollPreset.allCases.first { $0.matches(scroll) }
+    }
+
+    private var isCustomModeActive: Bool {
+        isCustomPresetExpanded || matchedPredefinedPreset == nil
+    }
+
     var body: some View {
         Form {
-            // Hızlı Kaydırma Profilleri (Default, iPhone gibi ağır, Trackpad akıcı, Hızlı, Klasik)
+            // Hızlı Kaydırma Profilleri (Default, iPhone gibi ağır, Trackpad akıcı, Hızlı, Klasik + Custom)
             Section(L10n.text(.scrollPresetsSectionTitle)) {
                 LazyVGrid(
                     columns: [GridItem(.adaptive(minimum: 135), spacing: 10)],
@@ -23,6 +32,7 @@ struct ScrollSettingsView: View {
                     ForEach(ScrollPreset.allCases) { preset in
                         scrollPresetCard(preset)
                     }
+                    customScrollPresetCard
                 }
                 .padding(.vertical, 4)
             }
@@ -55,67 +65,70 @@ struct ScrollSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section(L10n.text(.scrollSectionPhysics)) {
-                let safeStep = ConfigStore.clampFinite(scroll.step, to: 10.0...100.0, default: ScrollPreset.iphoneWeighted.step)
-                let safeSpeed = ConfigStore.clampFinite(scroll.speed, to: 1.0...10.0, default: ScrollPreset.iphoneWeighted.speed)
-                let safeDuration = ConfigStore.clampFinite(scroll.duration, to: 0.5...5.0, default: ScrollPreset.iphoneWeighted.duration)
+            if isCustomModeActive {
+                Section(L10n.text(.scrollSectionPhysics)) {
+                    let safeStep = ConfigStore.clampFinite(scroll.step, to: 10.0...100.0, default: ScrollPreset.iphoneWeighted.step)
+                    let safeSpeed = ConfigStore.clampFinite(scroll.speed, to: 1.0...10.0, default: ScrollPreset.iphoneWeighted.speed)
+                    let safeDuration = ConfigStore.clampFinite(scroll.duration, to: 0.5...5.0, default: ScrollPreset.iphoneWeighted.duration)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(L10n.text(.scrollStep))
-                        Spacer()
-                        Text("\(Int(safeStep.rounded())) px")
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(L10n.text(.scrollStep))
+                            Spacer()
+                            Text("\(Int(safeStep.rounded())) px")
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { safeStep },
+                                set: { value in appState.updateScrollConfig { $0.step = ConfigStore.clampFinite(value, to: 10.0...100.0, default: ScrollPreset.iphoneWeighted.step) } }
+                            ),
+                            in: 10...100,
+                            step: 1
+                        )
                     }
-                    Slider(
-                        value: Binding(
-                            get: { safeStep },
-                            set: { value in appState.updateScrollConfig { $0.step = ConfigStore.clampFinite(value, to: 10.0...100.0, default: ScrollPreset.iphoneWeighted.step) } }
-                        ),
-                        in: 10...100,
-                        step: 1
-                    )
-                }
-                .disabled(!scroll.smoothScrollEnabled)
+                    .disabled(!scroll.smoothScrollEnabled)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(L10n.text(.scrollSpeed))
-                        Spacer()
-                        Text(String(format: "%.1fx", safeSpeed))
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(L10n.text(.scrollSpeed))
+                            Spacer()
+                            Text(String(format: "%.1fx", safeSpeed))
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { safeSpeed },
+                                set: { value in appState.updateScrollConfig { $0.speed = ConfigStore.clampFinite(value, to: 1.0...10.0, default: ScrollPreset.iphoneWeighted.speed) } }
+                            ),
+                            in: 1.0...10.0,
+                            step: 0.2
+                        )
                     }
-                    Slider(
-                        value: Binding(
-                            get: { safeSpeed },
-                            set: { value in appState.updateScrollConfig { $0.speed = ConfigStore.clampFinite(value, to: 1.0...10.0, default: ScrollPreset.iphoneWeighted.speed) } }
-                        ),
-                        in: 1.0...10.0,
-                        step: 0.2
-                    )
-                }
-                .disabled(!scroll.smoothScrollEnabled)
+                    .disabled(!scroll.smoothScrollEnabled)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(L10n.text(.scrollDuration))
-                        Spacer()
-                        Text(String(format: "%.1f", safeDuration))
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(L10n.text(.scrollDuration))
+                            Spacer()
+                            Text(String(format: "%.1f", safeDuration))
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { safeDuration },
+                                set: { value in appState.updateScrollConfig { $0.duration = ConfigStore.clampFinite(value, to: 0.5...5.0, default: ScrollPreset.iphoneWeighted.duration) } }
+                            ),
+                            in: 0.5...5.0,
+                            step: 0.1
+                        )
                     }
-                    Slider(
-                        value: Binding(
-                            get: { safeDuration },
-                            set: { value in appState.updateScrollConfig { $0.duration = ConfigStore.clampFinite(value, to: 0.5...5.0, default: ScrollPreset.iphoneWeighted.duration) } }
-                        ),
-                        in: 0.5...5.0,
-                        step: 0.1
-                    )
+                    .disabled(!scroll.smoothScrollEnabled)
                 }
-                .disabled(!scroll.smoothScrollEnabled)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
             Section {
@@ -185,6 +198,9 @@ struct ScrollSettingsView: View {
                     Spacer()
 
                     Button(L10n.text(.scrollResetDefaults)) {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            isCustomPresetExpanded = false
+                        }
                         appState.resetScrollDefaults()
                     }
                 }
@@ -192,13 +208,20 @@ struct ScrollSettingsView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        .animation(.easeInOut(duration: 0.22), value: isCustomModeActive)
+        .onAppear {
+            isCustomPresetExpanded = (matchedPredefinedPreset == nil)
+        }
     }
 
     private func scrollPresetCard(_ preset: ScrollPreset) -> some View {
-        let isSelected = preset.matches(scroll)
+        let isSelected = !isCustomPresetExpanded && preset.matches(scroll)
         let accent = theme.accentColor.swiftUIColor
 
         return Button {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                isCustomPresetExpanded = false
+            }
             appState.applyScrollPreset(preset)
         } label: {
             VStack(alignment: .leading, spacing: 5) {
@@ -220,6 +243,49 @@ struct ScrollSettingsView: View {
                     .lineLimit(1)
 
                 Text(preset.subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
+            .frostedCard(theme: theme, highlighted: isSelected)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var customScrollPresetCard: some View {
+        let isSelected = isCustomModeActive
+        let accent = theme.accentColor.swiftUIColor
+
+        return Button {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                isCustomPresetExpanded = true
+            }
+            if !scroll.smoothScrollEnabled {
+                appState.updateScrollConfig { $0.smoothScrollEnabled = true }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.callout)
+                        .foregroundStyle(isSelected ? accent : .secondary)
+                    Spacer()
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(accent)
+                    }
+                }
+
+                Text(L10n.text(.scrollPresetCustomTitle))
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Text(L10n.text(.scrollPresetCustomDesc))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)

@@ -135,6 +135,12 @@ struct ExceptionsView: View {
                     updated.buttonRemappingEnabled = newValue
                     appState.upsertException(updated)
                 }
+
+                miniToggle(title: L10n.text(.exceptionsMiniAutoFocus), isOn: app.hoverToFocusEnabled) { newValue in
+                    var updated = app
+                    updated.hoverToFocusEnabled = newValue
+                    appState.upsertException(updated)
+                }
             }
 
             Button {
@@ -273,6 +279,7 @@ private struct ExceptionDetailSheet: View {
                     Toggle(L10n.text(.scrollSmoothToggle), isOn: $exception.smoothScrollEnabled)
                     Toggle(L10n.text(.scrollReverseToggle), isOn: $exception.reverseScrollEnabled)
                     Toggle(L10n.text(.tabMappings), isOn: $exception.buttonRemappingEnabled)
+                    Toggle(L10n.text(.exceptionsDisableAutoFocusToggle), isOn: $exception.hoverToFocusEnabled)
                 }
 
                 Section(L10n.text(.exceptionsCustomPhysicsSection)) {

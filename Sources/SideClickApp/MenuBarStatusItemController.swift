@@ -1,23 +1,37 @@
 import AppKit
 import Combine
 import SideClickCore
-import SwiftUI
 
 /// macOS 27+ üzerinde SwiftUI `MenuBarExtra(isInserted:)` kaynaklı `AppGraph` sonsuz döngüsüne girmeden
 /// native AppKit `NSStatusItem` ile menü çubuğu ikonunu ve açılır menüsünü %0 boşta CPU ile yönetir.
 @MainActor
 public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
-    private let statusItem: NSStatusItem
+    private var statusItem: NSStatusItem?
     private let menu: NSMenu
     private weak var appState: AppState?
     private var cancellables: Set<AnyCancellable> = []
+    private nonisolated(unsafe) var lifecycleObservers: [NSObjectProtocol] = []
 
     public override init() {
-        self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.menu = NSMenu()
         super.init()
         self.menu.delegate = self
-        self.statusItem.menu = self.menu
+
+        let center = NotificationCenter.default
+        for name in [NSApplication.didFinishLaunchingNotification, Notification.Name.sideClickRefreshMenuBarIcon] {
+            let obs = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.updateButtonAppearance()
+                }
+            }
+            lifecycleObservers.append(obs)
+        }
+    }
+
+    deinit {
+        for obs in lifecycleObservers {
+            NotificationCenter.default.removeObserver(obs)
+        }
     }
 
     public func attach(to appState: AppState) {
@@ -52,17 +66,43 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
         )
     }
 
+    private static let statusItemAutosaveName = "SideClick.MenuBarStatusItem"
+
     private func applyAppearance(
         config: AppConfig,
         permissionStatus: PermissionStatus,
         tapState: EventTapState
     ) {
         let shouldBeVisible = !config.hideMenuBarIcon
-        if statusItem.isVisible != shouldBeVisible {
-            statusItem.isVisible = shouldBeVisible
+        guard shouldBeVisible else {
+            if let existing = statusItem {
+                NSStatusBar.system.removeStatusItem(existing)
+                statusItem = nil
+            }
+            return
         }
 
-        if let button = statusItem.button {
+        let item: NSStatusItem
+        if let existing = statusItem {
+            if !existing.isVisible {
+                clearStaleStatusItemVisibilityDefaults()
+                existing.isVisible = true
+            }
+            item = existing
+        } else {
+            // macOS 26/27 ControlCenter, eski `NSStatusItem VisibleCC Item-0 = 0` değerini UserDefaults'ta
+            // önbellekleyip yeni oluşturulan ikonu bile gizli tutabiliyor; oluşturmadan önce temizle.
+            clearStaleStatusItemVisibilityDefaults()
+            let created = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            created.autosaveName = Self.statusItemAutosaveName
+            created.behavior = []
+            created.menu = menu
+            created.isVisible = true
+            statusItem = created
+            item = created
+        }
+
+        if let button = item.button {
             let symbolName: String
             if !permissionStatus.minimumGranted {
                 symbolName = "exclamationmark.triangle"
@@ -71,13 +111,26 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
             } else {
                 symbolName = "computermouse.fill"
             }
-            let image = NSImage(
+            let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+            let baseImage = NSImage(
                 systemSymbolName: symbolName,
                 accessibilityDescription: L10n.text(.appName)
+            ) ?? NSImage(
+                systemSymbolName: "cursorarrow.click.2",
+                accessibilityDescription: L10n.text(.appName)
             )
+            let image = baseImage?.withSymbolConfiguration(symbolConfig) ?? baseImage
             image?.isTemplate = true
             button.image = image
+            button.title = image == nil ? "SC" : ""
             button.toolTip = L10n.text(.appName)
+        }
+    }
+
+    private func clearStaleStatusItemVisibilityDefaults() {
+        let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("NSStatusItem Visible") {
+            defaults.removeObject(forKey: key)
         }
     }
 
@@ -145,11 +198,6 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
 
             menu.addItem(.separator())
 
-            if appState.config.radialLauncher.isEnabled {
-                let wheelTitle = "\(L10n.text(.menuOpenAppWheel)) (\(appState.config.radialLauncher.trigger.displayTitle()))"
-                menu.addItem(makeItem(title: wheelTitle, action: #selector(openAppWheelAction)))
-            }
-
             let pauseBase = appState.config.isPaused ? L10n.text(.menuResume) : L10n.text(.menuPause)
             let pauseTitle: String
             if let hotkey = appState.config.pauseHotkey {
@@ -160,7 +208,6 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
             menu.addItem(makeItem(title: pauseTitle, action: #selector(togglePausedAction), keyEquivalent: "p"))
         }
 
-        menu.addItem(makeItem(title: L10n.text(.menuOpenMonitor), action: #selector(openMonitorAction), keyEquivalent: "m"))
         menu.addItem(makeItem(title: L10n.text(.menuOpenPreferences), action: #selector(openMappingsAction), keyEquivalent: ","))
 
         menu.addItem(.separator())
@@ -181,14 +228,6 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
     @objc private func openMappingsAction() {
         appState?.selectedTab = .mappings
         appState?.openSettingsWindow()
-    }
-
-    @objc private func openMonitorAction() {
-        appState?.openMonitorWindow()
-    }
-
-    @objc private func openAppWheelAction() {
-        appState?.testOpenAppWheel()
     }
 
     @objc private func toggleSmoothScrollAction() {

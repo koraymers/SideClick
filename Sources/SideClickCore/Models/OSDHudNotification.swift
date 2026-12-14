@@ -92,4 +92,29 @@ public struct OSDHudNotification: Identifiable, Equatable, Sendable {
             tone: isPaused ? .warning : .positive
         )
     }
+
+    public static func wheelModeChanged(
+        _ mode: RadialWheelSourceMode,
+        language: AppLanguage = AppLanguage.current
+    ) -> OSDHudNotification {
+        OSDHudNotification(
+            symbolName: mode.sfSymbolName,
+            title: L10n.text(.hudWheelModeChanged, language: language),
+            subtitle: mode.localizedTitle(language: language),
+            tone: .accent
+        )
+    }
+
+    public static func clipboardAction(
+        autoPasted: Bool,
+        previewTitle: String,
+        language: AppLanguage = AppLanguage.current
+    ) -> OSDHudNotification {
+        OSDHudNotification(
+            symbolName: autoPasted ? "doc.on.clipboard.fill" : "doc.on.doc.fill",
+            title: L10n.text(autoPasted ? .hudClipboardPasted : .hudClipboardCopied, language: language),
+            subtitle: previewTitle,
+            tone: .positive
+        )
+    }
 }

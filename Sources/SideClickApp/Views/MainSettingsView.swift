@@ -13,6 +13,7 @@ struct MainSettingsView: View {
         .mappings,
         .appWheel,
         .scroll,
+        .hoverToFocus,
         .exceptions,
         .monitor,
         .permissions,
@@ -50,8 +51,8 @@ struct MainSettingsView: View {
     // MARK: - Sol Bölüm (Native macOS Kenar Çubuğu)
 
     private var appVersionLabel: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.3"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.1"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "14"
         return "v\(short) (\(build))"
     }
 
@@ -242,6 +243,7 @@ struct MainSettingsView: View {
         case .mappings: return accentColor
         case .appWheel: return Color(red: 0.36, green: 0.44, blue: 0.98)
         case .scroll: return Color(red: 0.06, green: 0.65, blue: 0.88)
+        case .hoverToFocus: return Color(red: 0.10, green: 0.68, blue: 0.62)
         case .exceptions: return Color(red: 0.55, green: 0.36, blue: 0.96)
         case .monitor: return Color(red: 0.08, green: 0.72, blue: 0.48)
         case .permissions: return appState.permissionStatus.minimumGranted
@@ -267,6 +269,8 @@ struct MainSettingsView: View {
                     RadialLauncherSettingsView()
                 case .scroll:
                     ScrollSettingsView()
+                case .hoverToFocus:
+                    HoverToFocusSettingsView()
                 case .exceptions:
                     ExceptionsView()
                 case .monitor:

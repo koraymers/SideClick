@@ -41,6 +41,10 @@ public final class LaunchAtLoginManager: ObservableObject {
                 prefix = "Autostart konnte nicht aktualisiert werden (App muss sich in /Applications befinden):"
             case .french:
                 prefix = "Impossible de mettre à jour l'ouverture de session (l'app doit être dans /Applications) :"
+            case .italian:
+                prefix = "Impossibile aggiornare l'avvio automatico (l'app deve trovarsi in /Applications):"
+            case .russian:
+                prefix = "Не удалось обновить автозапуск (приложение должно находиться в /Applications):"
             }
             lastError = "\(prefix) \(error.localizedDescription)"
             refresh()

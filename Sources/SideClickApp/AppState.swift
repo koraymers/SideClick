@@ -9,6 +9,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     case mappings
     case appWheel
     case scroll
+    case hoverToFocus
     case exceptions
     case monitor
     case permissions
@@ -21,6 +22,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .mappings: return L10n.text(.tabMappings)
         case .appWheel: return L10n.text(.tabAppWheel)
         case .scroll: return L10n.text(.tabScroll)
+        case .hoverToFocus: return L10n.text(.tabHoverToFocus)
         case .exceptions: return L10n.text(.tabExceptions)
         case .monitor: return L10n.text(.tabMonitor)
         case .permissions: return L10n.text(.tabPermissions)
@@ -33,6 +35,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .mappings: return "computermouse"
         case .appWheel: return "dial.medium.fill"
         case .scroll: return "waveform.path"
+        case .hoverToFocus: return "macwindow.on.rectangle"
         case .exceptions: return "app.badge.checkmark"
         case .monitor: return "waveform.path.ecg"
         case .permissions: return "lock.shield"
@@ -50,8 +53,13 @@ public final class AppState: ObservableObject {
     @Published public var selectedTab: SettingsTab = .mappings
     @Published public var isCapturingButton: Bool = false
     @Published public var capturedTrigger: MouseTrigger?
-    @Published public var lastTriggeredSummary: String?
+    @Published public var lastTriggeredMapping: ButtonMapping?
     @Published public var statusMessage: String?
+
+    public var lastTriggeredSummary: String? {
+        guard let mapping = lastTriggeredMapping else { return nil }
+        return "\(mapping.trigger.displayTitle) → \(mapping.action.displayTitle)"
+    }
     @Published public var showOnboarding: Bool
     @Published public var languageRenderToken: UUID = UUID()
 
@@ -63,6 +71,10 @@ public final class AppState: ObservableObject {
     @Published public var monitorOpenRequestCount: Int = 0
     @Published public var scrollToAboutContactToken: Int = 0
     @Published public var livePressedButtons: Set<Int> = []
+    @Published public var isCheckingForUpdates: Bool = false
+    @Published public var clipboardEntries: [ClipboardHistoryEntry] = []
+    @Published public var recentDownloads: [RecentDownloadEntry] = []
+    @Published public var downloadsAccessStatus: DownloadsAccessStatus = .inactive
 
     public let configStore: ConfigStore
     public let eventTapManager: EventTapManager
@@ -71,6 +83,8 @@ public final class AppState: ObservableObject {
     public let hudController: OSDHudController
     public let radialLauncherController: RadialLauncherPanelController
     public let menuBarController: MenuBarStatusItemController
+    public let clipboardHistoryManager: ClipboardHistoryManager
+    public let downloadsWatcher: DownloadsWatcher
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -109,6 +123,8 @@ public final class AppState: ObservableObject {
         self.hudController = OSDHudController()
         self.radialLauncherController = RadialLauncherPanelController()
         self.menuBarController = MenuBarStatusItemController()
+        self.clipboardHistoryManager = ClipboardHistoryManager(maxItems: loaded.appWheelDynamicModes.clipboardMaxItems)
+        self.downloadsWatcher = DownloadsWatcher(maxItems: loaded.appWheelDynamicModes.downloadsMaxItems)
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
@@ -118,6 +134,7 @@ public final class AppState: ObservableObject {
         self.menuBarController.attach(to: self)
         _ = globalHotkeyManager.register(loaded.pauseHotkey)
         syncAppWheelHotkey()
+        syncDynamicWheelWatchers()
         startEngineIfPermitted()
         startPermissionPolling()
         observeAppActivation()
@@ -126,6 +143,14 @@ public final class AppState: ObservableObject {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
             self?.refreshPermissions()
+        }
+
+        // Kullanıcı ayarı açıksa her açılışta sessizce GitHub Releases güncelleme kontrolü yap.
+        if loaded.checkForUpdatesOnLaunch {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(1500))
+                self?.checkForUpdates(userInitiated: false)
+            }
         }
     }
 
@@ -180,6 +205,8 @@ public final class AppState: ObservableObject {
             reopenSettingsObserver = nil
         }
         globalHotkeyManager.unregisterAll()
+        clipboardHistoryManager.stopMonitoring()
+        downloadsWatcher.stopWatching()
         radialLauncherController.cancelAndClose()
         hudController.dismiss(animated: false)
         eventTapManager.stop()
@@ -209,16 +236,6 @@ public final class AppState: ObservableObject {
 
     public var currentEffectivePolicy: EffectiveAppPolicy {
         EffectiveAppPolicy.resolve(bundleIdentifier: frontmostApp.bundleIdentifier, config: config)
-    }
-
-    public var menuBarIconName: String {
-        if !permissionStatus.minimumGranted {
-            return "exclamationmark.triangle"
-        }
-        if config.isPaused || tapState != .running {
-            return "computermouse"
-        }
-        return "computermouse.fill"
     }
 
     public var statusTitle: String {
@@ -282,7 +299,72 @@ public final class AppState: ObservableObject {
         globalHotkeyManager.onAppWheelReleased = { [weak self] in
             Task { @MainActor in
                 guard let self, self.config.radialLauncher.activationMode == .holdAndRelease else { return }
-                self.radialLauncherController.commitAndClose()
+                self.radialLauncherController.handleHoldReleaseCommit()
+            }
+        }
+
+        clipboardHistoryManager.onEntriesChanged = { [weak self] items in
+            Task { @MainActor in
+                guard let self else { return }
+                self.clipboardEntries = items
+                self.radialLauncherController.refreshActiveDynamicEntriesIfOpen()
+            }
+        }
+
+        downloadsWatcher.onUpdate = { [weak self] entries, status in
+            Task { @MainActor in
+                guard let self else { return }
+                self.recentDownloads = entries
+                self.downloadsAccessStatus = status
+                if status == .permissionDenied && self.config.appWheelDynamicModes.downloadsRingEnabled {
+                    self.config.appWheelDynamicModes.downloadsRingEnabled = false
+                    if self.config.radialLauncher.sourceMode == .downloads {
+                        self.config.radialLauncher.sourceMode = .customItems
+                    }
+                    self.persistAndSync()
+                } else {
+                    self.radialLauncherController.refreshActiveDynamicEntriesIfOpen()
+                }
+            }
+        }
+
+        radialLauncherController.dynamicDataProvider = { [weak self] in
+            guard let self else {
+                return RadialLauncherPanelController.DynamicSnapshot(
+                    config: AppWheelDynamicModesConfig(),
+                    clipboard: [],
+                    downloads: [],
+                    downloadsStatus: .inactive
+                )
+            }
+            if self.config.appWheelDynamicModes.downloadsRingEnabled {
+                _ = self.downloadsWatcher.refreshNow()
+            }
+            return RadialLauncherPanelController.DynamicSnapshot(
+                config: self.config.appWheelDynamicModes,
+                clipboard: self.clipboardHistoryManager.entries,
+                downloads: self.downloadsWatcher.entries,
+                downloadsStatus: self.downloadsWatcher.status
+            )
+        }
+
+        radialLauncherController.onOpenStateChanged = { [weak self] isOpen in
+            self?.eventTapManager.windowFocusManager.setWheelOverlayOpen(isOpen)
+        }
+
+        radialLauncherController.onWheelModeChanged = { [weak self] mode in
+            self?.showHudIfEnabled(.wheelModeChanged(mode))
+        }
+
+        radialLauncherController.onClipboardCommitted = { [weak self] clip, autoPaste in
+            guard let self else { return }
+            self.clipboardHistoryManager.writeToSystemPasteboard(clip.fullText)
+            self.showHudIfEnabled(.clipboardAction(autoPasted: autoPaste, previewTitle: clip.shortTitle))
+            if autoPaste {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(65))
+                    AppLauncherService.postCommandVPaste()
+                }
             }
         }
 
@@ -294,7 +376,7 @@ public final class AppState: ObservableObject {
 
         eventTapManager.onMappingTriggered = { [weak self] mapping in
             Task { @MainActor in
-                self?.lastTriggeredSummary = "\(mapping.trigger.displayTitle) → \(mapping.action.displayTitle)"
+                self?.lastTriggeredMapping = mapping
             }
         }
 
@@ -537,6 +619,72 @@ public final class AppState: ObservableObject {
         persistAndSync()
     }
 
+    public func setCheckForUpdatesOnLaunch(_ enabled: Bool) {
+        guard config.checkForUpdatesOnLaunch != enabled else { return }
+        config.checkForUpdatesOnLaunch = enabled
+        persistAndSync()
+    }
+
+    public static var currentAppVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.1"
+    }
+
+    /// GitHub Releases üzerinden yeni sürüm kontrolü yapar.
+    /// `userInitiated == true` ise güncel/hata durumlarında da popup gösterir;
+    /// açılıştaki otomatik kontrolde yalnızca yeni sürüm bulunduğunda popup çıkarır.
+    public func checkForUpdates(userInitiated: Bool) {
+        guard !isCheckingForUpdates else { return }
+        isCheckingForUpdates = true
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await UpdateChecker.checkLatestRelease(currentVersion: Self.currentAppVersion)
+            self.isCheckingForUpdates = false
+
+            switch result {
+            case .updateAvailable(let info):
+                self.presentUpdateAvailableAlert(info)
+
+            case .upToDate:
+                guard userInitiated else { return }
+                let alert = NSAlert()
+                alert.alertStyle = .informational
+                alert.messageText = L10n.text(.updateUpToDateTitle)
+                alert.informativeText = L10n.text(.updateUpToDateMessage)
+                alert.addButton(withTitle: L10n.text(.close))
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+
+            case .failed(let message):
+                guard userInitiated else { return }
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = L10n.text(.updateErrorTitle)
+                alert.informativeText = message
+                alert.addButton(withTitle: L10n.text(.close))
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+            }
+        }
+    }
+
+    private func presentUpdateAvailableAlert(_ info: GitHubReleaseInfo) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = L10n.text(.updateAvailableTitle)
+        alert.informativeText = L10n.updateAvailableMessage(
+            latestVersion: info.version,
+            currentVersion: Self.currentAppVersion
+        )
+        alert.addButton(withTitle: L10n.text(.updateButtonUpdate))
+        alert.addButton(withTitle: L10n.text(.updateButtonLater))
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(info.releaseURL)
+        }
+    }
+
     @discardableResult
     public func setPauseHotkey(_ combo: KeyCombo?) -> Bool {
         if let combo, !GlobalHotkeyManager.isValidGlobalHotkey(combo) {
@@ -745,7 +893,7 @@ public final class AppState: ObservableObject {
         case .openWheel:
             openAppWheel()
         case .commitAndCloseWheel:
-            radialLauncherController.commitAndClose()
+            radialLauncherController.handleHoldReleaseCommit()
         case .cancelWheel:
             radialLauncherController.cancelAndClose()
         case .toggleWheel:
@@ -886,7 +1034,101 @@ public final class AppState: ObservableObject {
 
     public func resetRadialAllSettings() {
         config.radialLauncher = RadialLauncherConfig()
+        config.appWheelDynamicModes = AppWheelDynamicModesConfig()
         persistAndSync()
+    }
+
+    // MARK: - Hover-to-Focus & Dynamic App Wheel Rings
+
+    public func updateHoverToFocus(debounceSave: Bool = false, _ mutate: (inout HoverToFocusConfig) -> Void) {
+        mutate(&config.hoverToFocus)
+        if debounceSave {
+            syncRuntimeOnly()
+            scheduleDebouncedSave()
+        } else {
+            persistAndSync()
+        }
+    }
+
+    public func addHoverExcludedApp(bundleIdentifier: String) {
+        let trimmed = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let exists = config.hoverToFocus.excludedBundleIds.contains {
+            $0.caseInsensitiveCompare(trimmed) == .orderedSame
+        }
+        guard !exists else { return }
+        config.hoverToFocus.excludedBundleIds.append(trimmed)
+        persistAndSync()
+    }
+
+    public func removeHoverExcludedApp(bundleIdentifier: String) {
+        config.hoverToFocus.excludedBundleIds.removeAll {
+            $0.caseInsensitiveCompare(bundleIdentifier) == .orderedSame
+        }
+        persistAndSync()
+    }
+
+    public func pickHoverExcludedAppWithPanel() {
+        let panel = NSOpenPanel()
+        panel.title = L10n.text(.statusPickAppTitle)
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let bundle = Bundle(url: url), let bid = bundle.bundleIdentifier else {
+            statusMessage = L10n.text(.statusAppBundleError)
+            return
+        }
+        addHoverExcludedApp(bundleIdentifier: bid)
+    }
+
+    public func updateDynamicWheelModes(_ mutate: (inout AppWheelDynamicModesConfig) -> Void) {
+        mutate(&config.appWheelDynamicModes)
+        if config.radialLauncher.sourceMode == .clipboard && !config.appWheelDynamicModes.clipboardRingEnabled {
+            config.radialLauncher.sourceMode = .customItems
+        }
+        if config.radialLauncher.sourceMode == .downloads && !config.appWheelDynamicModes.downloadsRingEnabled {
+            config.radialLauncher.sourceMode = .customItems
+        }
+        persistAndSync()
+    }
+
+    public func clearClipboardHistory() {
+        clipboardHistoryManager.clear()
+        clipboardEntries = []
+        statusMessage = L10n.text(.wheelClipboardClearedNotice)
+    }
+
+    private func syncDynamicWheelWatchers() {
+        let dyn = config.appWheelDynamicModes
+        clipboardHistoryManager.maxItems = dyn.clipboardMaxItems
+        if !config.isPaused && dyn.clipboardRingEnabled {
+            clipboardHistoryManager.startMonitoring()
+            clipboardEntries = clipboardHistoryManager.entries
+        } else {
+            clipboardHistoryManager.stopMonitoring()
+        }
+
+        downloadsWatcher.maxItems = dyn.downloadsMaxItems
+        if !config.isPaused && dyn.downloadsRingEnabled {
+            let status = downloadsWatcher.startWatching()
+            downloadsAccessStatus = status
+            recentDownloads = downloadsWatcher.entries
+            if status == .permissionDenied {
+                config.appWheelDynamicModes.downloadsRingEnabled = false
+                if config.radialLauncher.sourceMode == .downloads {
+                    config.radialLauncher.sourceMode = .customItems
+                }
+            }
+        } else {
+            let previousDenied = (downloadsAccessStatus == .permissionDenied)
+            downloadsWatcher.stopWatching()
+            recentDownloads = []
+            downloadsAccessStatus = previousDenied ? .permissionDenied : .inactive
+        }
     }
 
     public func applyRadialSizePreset(_ preset: RadialWheelSizePreset) {
@@ -923,7 +1165,7 @@ public final class AppState: ObservableObject {
             let importedItems = try LaunchyWheelCodec.importItems(from: data)
             config.radialLauncher.items = importedItems
             persistAndSync()
-            statusMessage = "\(importedItems.count) • \(url.lastPathComponent)"
+            statusMessage = L10n.importedPaletteSummary(count: importedItems.count, fileName: url.lastPathComponent)
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -942,6 +1184,7 @@ public final class AppState: ObservableObject {
         eventTapManager.updateConfig(config)
         _ = globalHotkeyManager.register(config.pauseHotkey)
         syncAppWheelHotkey()
+        syncDynamicWheelWatchers()
         if config.isPaused || !config.radialLauncher.isEnabled {
             radialLauncherController.cancelAndClose()
         }

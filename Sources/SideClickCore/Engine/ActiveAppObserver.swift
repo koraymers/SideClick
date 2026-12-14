@@ -66,7 +66,7 @@ public final class ActiveAppObserver: @unchecked Sendable {
         guard let app else { return nil }
         return FrontmostAppInfo(
             bundleIdentifier: app.bundleIdentifier,
-            appName: app.localizedName ?? app.bundleIdentifier ?? "Uygulama",
+            appName: app.localizedName ?? app.bundleIdentifier ?? L10n.text(.statusUnknownApp),
             bundlePath: app.bundleURL?.path
         )
     }

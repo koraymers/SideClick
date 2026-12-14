@@ -76,12 +76,6 @@ public enum PermissionManager {
         return AXIsProcessTrustedWithOptions(options)
     }
 
-    /// Geriye dönük uyumluluk için takma ad.
-    @discardableResult
-    public static func promptForAccessibility() -> Bool {
-        promptForMinimumAccessibility()
-    }
-
     /// macOS'un Giriş İzleme izin istemini tetikler ve uygulamayı TCC listesine kaydeder.
     @discardableResult
     public static func promptForInputMonitoring() -> Bool {

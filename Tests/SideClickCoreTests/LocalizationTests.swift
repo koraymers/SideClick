@@ -2,9 +2,9 @@ import Carbon.HIToolbox
 import SideClickCore
 import Testing
 
-@Suite("Localization (TR / EN / ES / zh-Hans), Themes & ScrollPresets Tests")
+@Suite("Localization (8 Languages), Themes & ScrollPresets Tests")
 struct LocalizationTests {
-    @Test("AppLanguage resolves all 6 supported macOS languages with English fallback")
+    @Test("AppLanguage resolves all 8 supported macOS languages with English fallback")
     func preferredLanguageResolution() {
         #expect(AppLanguage.resolve(preferredLanguages: ["tr-TR", "en-US"]) == .turkish)
         #expect(AppLanguage.resolve(preferredLanguages: ["en-US", "tr-TR"]) == .english)
@@ -16,19 +16,23 @@ struct LocalizationTests {
         #expect(AppLanguage.resolve(preferredLanguages: ["de-AT"]) == .german)
         #expect(AppLanguage.resolve(preferredLanguages: ["fr-FR", "en-US"]) == .french)
         #expect(AppLanguage.resolve(preferredLanguages: ["fr-CA"]) == .french)
+        #expect(AppLanguage.resolve(preferredLanguages: ["it-IT", "en-US"]) == .italian)
+        #expect(AppLanguage.resolve(preferredLanguages: ["it-CH"]) == .italian)
+        #expect(AppLanguage.resolve(preferredLanguages: ["ru-RU", "en-US"]) == .russian)
+        #expect(AppLanguage.resolve(preferredLanguages: ["ru"]) == .russian)
         #expect(AppLanguage.resolve(preferredLanguages: ["ja-JP", "ko-KR"]) == .english)
         #expect(AppLanguage.resolve(preferredLanguages: []) == .english)
 
-        AppLanguage.setOverride(.german)
-        #expect(AppLanguage.current == .german)
-        AppLanguage.setOverride(.french)
-        #expect(AppLanguage.current == .french)
+        AppLanguage.setOverride(.italian)
+        #expect(AppLanguage.current == .italian)
+        AppLanguage.setOverride(.russian)
+        #expect(AppLanguage.current == .russian)
         AppLanguage.setOverride(nil)
     }
 
-    @Test("Every L10nKey returns non-empty text in all 6 languages (TR, EN, ES, zh-Hans, DE, FR)")
-    func allL10nKeysNonEmptyInAllSixLanguages() {
-        #expect(AppLanguage.allCases.count == 6)
+    @Test("Every L10nKey returns non-empty text in all 8 languages")
+    func allL10nKeysNonEmptyInAllEightLanguages() {
+        #expect(AppLanguage.allCases.count == 8)
         for key in L10nKey.allCases {
             for lang in AppLanguage.allCases {
                 let text = L10n.text(key, language: lang)
@@ -37,7 +41,7 @@ struct LocalizationTests {
         }
     }
 
-    @Test("App Exposé and Browser Middle Click are clearly localized in all 6 languages")
+    @Test("App Exposé and Browser Middle Click are clearly localized in all 8 languages")
     func appExposeAndBrowserMiddleClickLocalized() {
         #expect(SystemAction.appExpose.localizedTitle(language: .turkish).contains("Uygulama Pencerelerini"))
         #expect(SystemAction.appExpose.localizedTitle(language: .english).contains("Show App Windows"))
@@ -45,6 +49,8 @@ struct LocalizationTests {
         #expect(SystemAction.appExpose.localizedTitle(language: .simplifiedChinese).contains("显示当前应用所有窗口"))
         #expect(SystemAction.appExpose.localizedTitle(language: .german).contains("App-Fenster anzeigen"))
         #expect(SystemAction.appExpose.localizedTitle(language: .french).contains("Afficher les fenêtres"))
+        #expect(SystemAction.appExpose.localizedTitle(language: .italian).contains("Mostra finestre"))
+        #expect(SystemAction.appExpose.localizedTitle(language: .russian).contains("Окна приложения"))
 
         for lang in AppLanguage.allCases {
             #expect(SystemAction.browserMiddleClick.localizedCategory(language: lang) == L10n.text(.catNavigation, language: lang))

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 
 /// Tekerlek üzerinde gösterilmek üzere canlı çalışma durumu çözümlenmiş öğe.
@@ -10,6 +11,8 @@ public struct RadialResolvedEntry: Identifiable, Equatable, Sendable {
     public let isFrontmost: Bool
     public let isInstalled: Bool
     public let resolvedURL: URL?
+    public let clipboardEntry: ClipboardHistoryEntry?
+    public let downloadEntry: RecentDownloadEntry?
 
     public init(
         item: RadialWheelItem,
@@ -17,7 +20,9 @@ public struct RadialResolvedEntry: Identifiable, Equatable, Sendable {
         isHidden: Bool,
         isFrontmost: Bool,
         isInstalled: Bool,
-        resolvedURL: URL?
+        resolvedURL: URL?,
+        clipboardEntry: ClipboardHistoryEntry? = nil,
+        downloadEntry: RecentDownloadEntry? = nil
     ) {
         self.item = item
         self.isRunning = isRunning
@@ -25,6 +30,8 @@ public struct RadialResolvedEntry: Identifiable, Equatable, Sendable {
         self.isFrontmost = isFrontmost
         self.isInstalled = isInstalled
         self.resolvedURL = resolvedURL
+        self.clipboardEntry = clipboardEntry
+        self.downloadEntry = downloadEntry
     }
 }
 
@@ -115,10 +122,12 @@ public enum AppLauncherService {
         )
     }
 
-    /// Tekerleğin aktif kaynağına (`customItems` veya `runningApps`) göre çözümlenmiş öğe listesini üretir.
+    /// Tekerleğin aktif kaynağına (`customItems`, `runningApps`, `clipboard`, `downloads`) göre çözümlenmiş öğe listesini üretir.
     public static func resolveEntries(
         for config: RadialLauncherConfig,
         sourceModeOverride: RadialWheelSourceMode? = nil,
+        clipboardEntries: [ClipboardHistoryEntry] = [],
+        downloadEntries: [RecentDownloadEntry] = [],
         excludingBundleID: String? = Bundle.main.bundleIdentifier
     ) -> [RadialResolvedEntry] {
         let runningApps = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
@@ -195,7 +204,7 @@ public enum AppLauncherService {
             }
 
             return sorted.prefix(RadialLauncherConfig.maxItemsCount).map { app in
-                let fallbackName = app.bundleURL?.deletingPathExtension().lastPathComponent ?? "App"
+                let fallbackName = app.bundleURL?.deletingPathExtension().lastPathComponent ?? L10n.wheelItemKind(.application)
                 let name = app.localizedName ?? fallbackName
                 let item = RadialWheelItem(
                     kind: .application,
@@ -215,6 +224,60 @@ public enum AppLauncherService {
                     resolvedURL: app.bundleURL
                 )
             }
+
+        case .clipboard:
+            return clipboardEntries.prefix(RadialLauncherConfig.maxItemsCount).map { clip in
+                let item = RadialWheelItem(
+                    id: clip.id,
+                    kind: .file,
+                    displayName: clip.shortTitle,
+                    bundleIdentifier: nil,
+                    path: nil
+                )
+                return RadialResolvedEntry(
+                    item: item,
+                    isRunning: false,
+                    isHidden: false,
+                    isFrontmost: false,
+                    isInstalled: true,
+                    resolvedURL: nil,
+                    clipboardEntry: clip
+                )
+            }
+
+        case .downloads:
+            return downloadEntries.prefix(RadialLauncherConfig.maxItemsCount).map { dl in
+                let item = RadialWheelItem(
+                    id: dl.id,
+                    kind: dl.isDirectory ? .folder : .file,
+                    displayName: dl.displayName,
+                    bundleIdentifier: nil,
+                    path: dl.url.path
+                )
+                return RadialResolvedEntry(
+                    item: item,
+                    isRunning: false,
+                    isHidden: false,
+                    isFrontmost: false,
+                    isInstalled: FileManager.default.fileExists(atPath: dl.url.path),
+                    resolvedURL: dl.url,
+                    downloadEntry: dl
+                )
+            }
+        }
+    }
+
+    /// Seçilen dosyayı veya klasörü Finder içinde seçili olarak gösterir (`⌥ + Tık`).
+    @MainActor
+    public static func revealInFinder(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// Aktif uygulamaya sentetik `⌘V` (Yapıştır) kısayolu gönderir.
+    public static func postCommandVPaste() {
+        let pasteCombo = KeyCombo(keyCode: UInt16(kVK_ANSI_V), modifiers: [.command])
+        DispatchQueue.global(qos: .userInteractive).async {
+            ActionDispatcher.dispatch(.keyCombo(pasteCombo)) { _ in }
         }
     }
 

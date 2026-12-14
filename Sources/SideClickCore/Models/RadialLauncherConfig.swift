@@ -223,10 +223,12 @@ public enum RadialActivationMode: String, Codable, CaseIterable, Identifiable, S
     }
 }
 
-/// Tekerleğin göstereceği öğe kaynağı: Kullanıcının özel paleti veya o an çalışan uygulamalar.
+/// Tekerleğin göstereceği öğe kaynağı: Özel palet, çalışan uygulamalar, pano geçmişi veya son indirilenler.
 public enum RadialWheelSourceMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case customItems
     case runningApps
+    case clipboard
+    case downloads
 
     public var id: String { rawValue }
 
@@ -238,7 +240,43 @@ public enum RadialWheelSourceMode: String, Codable, CaseIterable, Identifiable, 
         switch self {
         case .customItems: return L10n.text(.wheelSourceCustom, language: language)
         case .runningApps: return L10n.text(.wheelSourceRunning, language: language)
+        case .clipboard: return L10n.text(.wheelSourceClipboard, language: language)
+        case .downloads: return L10n.text(.wheelSourceDownloads, language: language)
         }
+    }
+
+    public var sfSymbolName: String {
+        switch self {
+        case .customItems: return "dial.medium.fill"
+        case .runningApps: return "square.grid.2x2.fill"
+        case .clipboard: return "doc.on.clipboard.fill"
+        case .downloads: return "arrow.down.circle.fill"
+        }
+    }
+
+    /// Kullanıcının etkinleştirdiği dinamik halka ayarlarına göre döngüdeki aktif modları döndürür.
+    public static func enabledModes(dynamicConfig: AppWheelDynamicModesConfig) -> [RadialWheelSourceMode] {
+        var modes: [RadialWheelSourceMode] = [.customItems, .runningApps]
+        if dynamicConfig.clipboardRingEnabled {
+            modes.append(.clipboard)
+        }
+        if dynamicConfig.downloadsRingEnabled {
+            modes.append(.downloads)
+        }
+        return modes
+    }
+
+    /// `Tab` tuşuyla bir sonraki etkin moda geçiş yapar.
+    public static func nextEnabledMode(
+        after current: RadialWheelSourceMode,
+        dynamicConfig: AppWheelDynamicModesConfig
+    ) -> RadialWheelSourceMode {
+        let modes = enabledModes(dynamicConfig: dynamicConfig)
+        guard !modes.isEmpty else { return .customItems }
+        if let idx = modes.firstIndex(of: current) {
+            return modes[(idx + 1) % modes.count]
+        }
+        return modes[0]
     }
 }
 
@@ -512,6 +550,12 @@ public struct RadialLauncherConfig: Codable, Equatable, Sendable {
         case .french:
             calcName = "Calculette"
             settingsName = "Réglages Système"
+        case .italian:
+            calcName = "Calcolatrice"
+            settingsName = "Impostazioni di Sistema"
+        case .russian:
+            calcName = "Калькулятор"
+            settingsName = "Системные настройки"
         case .english:
             calcName = "Calculator"
             settingsName = "System Settings"

@@ -43,10 +43,10 @@ private func makePolicy(
 
 print("=== Running SideClickCore Exhaustive Unit Test Suite ===")
 
-// 1. Localization (6 Languages: TR / EN / ES / zh-Hans / DE / FR + Theme + ScrollPresets)
-print("\n[1] Localization (6 Languages), Themes & ScrollPresets")
+// 1. Localization (8 Languages: TR / EN / ES / zh-Hans / DE / FR / IT / RU + Theme + ScrollPresets)
+print("\n[1] Localization (8 Languages), Themes & ScrollPresets")
 do {
-    check(AppLanguage.allCases.count == 6, "Supports all 6 languages (TR, EN, ES, zh-Hans, DE, FR)")
+    check(AppLanguage.allCases.count == 8, "Supports all 8 languages (TR, EN, ES, zh-Hans, DE, FR, IT, RU)")
     check(AppLanguage.resolve(preferredLanguages: ["tr-TR", "en-US"]) == .turkish, "Resolves tr-TR to Turkish")
     check(AppLanguage.resolve(preferredLanguages: ["en-US", "tr-TR"]) == .english, "Resolves en-US to English")
     check(AppLanguage.resolve(preferredLanguages: ["es-ES", "en-US"]) == .spanish, "Resolves es-ES to Spanish")
@@ -54,13 +54,15 @@ do {
     check(AppLanguage.resolve(preferredLanguages: ["zh-CN"]) == .simplifiedChinese, "Resolves zh-CN to Simplified Chinese")
     check(AppLanguage.resolve(preferredLanguages: ["de-DE", "en-US"]) == .german, "Resolves de-DE to German")
     check(AppLanguage.resolve(preferredLanguages: ["fr-FR", "en-US"]) == .french, "Resolves fr-FR to French")
+    check(AppLanguage.resolve(preferredLanguages: ["it-IT", "en-US"]) == .italian, "Resolves it-IT to Italian")
+    check(AppLanguage.resolve(preferredLanguages: ["ru-RU", "en-US"]) == .russian, "Resolves ru-RU to Russian")
     check(AppLanguage.resolve(preferredLanguages: ["ja-JP", "ko-KR"]) == .english, "Falls back to English for unsupported languages (ja-JP/ko-KR)")
     check(AppLanguage.resolve(preferredLanguages: []) == .english, "Empty preferredLanguages falls back to English")
 
-    AppLanguage.setOverride(.german)
-    check(AppLanguage.current == .german, "Language override switches to German")
-    AppLanguage.setOverride(.french)
-    check(AppLanguage.current == .french, "Language override switches to French")
+    AppLanguage.setOverride(.italian)
+    check(AppLanguage.current == .italian, "Language override switches to Italian")
+    AppLanguage.setOverride(.russian)
+    check(AppLanguage.current == .russian, "Language override switches to Russian")
     AppLanguage.setOverride(nil)
 
     let allKeysNonEmpty = L10nKey.allCases.allSatisfy { key in
@@ -68,15 +70,17 @@ do {
             !L10n.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
-    check(allKeysNonEmpty, "All \(L10nKey.allCases.count) L10nKeys non-empty in all 6 languages (TR/EN/ES/zh-Hans/DE/FR)")
+    check(allKeysNonEmpty, "All \(L10nKey.allCases.count) L10nKeys non-empty in all 8 languages (TR/EN/ES/zh-Hans/DE/FR/IT/RU)")
 
     check(SystemAction.appExpose.localizedTitle(language: .turkish).contains("Uygulama Pencerelerini")
           && SystemAction.appExpose.localizedTitle(language: .english).contains("Show App Windows")
           && SystemAction.appExpose.localizedTitle(language: .spanish).contains("Mostrar ventanas")
           && SystemAction.appExpose.localizedTitle(language: .simplifiedChinese).contains("显示当前应用所有窗口")
           && SystemAction.appExpose.localizedTitle(language: .german).contains("App-Fenster anzeigen")
-          && SystemAction.appExpose.localizedTitle(language: .french).contains("Afficher les fenêtres"),
-          "App Exposé clearly explained in all 6 languages")
+          && SystemAction.appExpose.localizedTitle(language: .french).contains("Afficher les fenêtres")
+          && SystemAction.appExpose.localizedTitle(language: .italian).contains("Mostra finestre")
+          && SystemAction.appExpose.localizedTitle(language: .russian).contains("Окна приложения"),
+          "App Exposé clearly explained in all 8 languages")
 
     check(AppLanguage.allCases.allSatisfy { SystemAction.browserMiddleClick.localizedCategory(language: $0) == L10n.text(.catNavigation, language: $0) },
           "Browser Middle Click categorized under Navigation in all 6 languages")
@@ -890,6 +894,335 @@ do {
         reloadedMid.radialLauncher.middleClickOpensWheel == true &&
         reloadedMid.radialLauncher.animationSpeed == .slow,
         "App Wheel: middle-click switch, SystemAction.openAppWheel in list & fade-in speed (Fast/Medium/Slow)"
+    )
+
+    // 10. GitHub Releases Update Checker
+    print("\n[10] GitHub Releases Update Checker")
+    check(
+        UpdateChecker.isVersion("v1.0.5", newerThan: "1.0.4") &&
+        UpdateChecker.isVersion("1.0.10", newerThan: "1.0.9") &&
+        UpdateChecker.isVersion("1.1.0", newerThan: "1.0.99") &&
+        !UpdateChecker.isVersion("1.0.4", newerThan: "1.0.4") &&
+        !UpdateChecker.isVersion("1.0.3", newerThan: "1.0.4") &&
+        !UpdateChecker.isVersion("invalid", newerThan: "1.0.4"),
+        "UpdateChecker: semantic version comparison handles v-prefix, multi-digit patches & invalid strings"
+    )
+
+    let safeURL = UpdateChecker.validatedReleaseURL(from: "https://github.com/koraymers/SideClick/releases/tag/v1.0.5")
+    let unsafeHost = UpdateChecker.validatedReleaseURL(from: "https://evil.example.com/SideClick/releases")
+    let unsafeScheme = UpdateChecker.validatedReleaseURL(from: "http://github.com/koraymers/SideClick/releases/tag/v1.0.5")
+    check(
+        safeURL.absoluteString == "https://github.com/koraymers/SideClick/releases/tag/v1.0.5" &&
+        unsafeHost == UpdateChecker.fallbackReleasesPageURL &&
+        unsafeScheme == UpdateChecker.fallbackReleasesPageURL,
+        "Security: UpdateChecker restricts release URLs to https://github.com/koraymers/SideClick/"
+    )
+
+    let newerJSON = Data(#"{"tag_name":"v1.0.5","name":"SideClick 1.0.5","html_url":"https://github.com/koraymers/SideClick/releases/tag/v1.0.5","draft":false,"prerelease":false}"#.utf8)
+    let sameJSON = Data(#"{"tag_name":"v1.0.4","name":"SideClick 1.0.4","html_url":"https://github.com/koraymers/SideClick/releases/tag/v1.0.4","draft":false,"prerelease":false}"#.utf8)
+    let draftJSON = Data(#"{"tag_name":"v2.0.0","draft":true,"prerelease":false}"#.utf8)
+    let newerRes = UpdateChecker.evaluateReleaseData(newerJSON, currentVersion: "1.0.4")
+    let sameRes = UpdateChecker.evaluateReleaseData(sameJSON, currentVersion: "1.0.4")
+    let draftRes = UpdateChecker.evaluateReleaseData(draftJSON, currentVersion: "1.0.4")
+    var updateAvailableMatched = false
+    if case .updateAvailable(let info) = newerRes, info.version == "1.0.5" {
+        updateAvailableMatched = true
+    }
+    var upToDateMatched = false
+    if case .upToDate(let curr, let lat) = sameRes, curr == "1.0.4", lat == "1.0.4" {
+        upToDateMatched = true
+    }
+    var draftIgnored = false
+    if case .upToDate = draftRes {
+        draftIgnored = true
+    }
+    check(
+        updateAvailableMatched && upToDateMatched && draftIgnored,
+        "UpdateChecker: evaluates newer release, up-to-date release & ignores draft releases"
+    )
+
+    let updateMessagesOk = AppLanguage.allCases.allSatisfy { lang in
+        !L10n.updateAvailableMessage(latestVersion: "1.0.5", currentVersion: "1.0.4", language: lang).isEmpty &&
+        !L10n.text(.updateUpToDateMessage, language: lang).isEmpty
+    }
+    var updCfg = AppConfig()
+    check(updCfg.checkForUpdatesOnLaunch == true, "AppConfig: checkForUpdatesOnLaunch defaults to true")
+    updCfg.checkForUpdatesOnLaunch = false
+    try store.save(updCfg)
+    let reloadedUpd = store.load()
+    check(
+        updateMessagesOk && reloadedUpd.checkForUpdatesOnLaunch == false,
+        "UpdateChecker: localized messages in all 8 languages & persists checkForUpdatesOnLaunch"
+    )
+
+    // 11. Hover-to-Focus (Auto-Raise) & Dynamic App Wheel Rings (Clipboard & Downloads)
+    print("\n[11] Hover-to-Focus (Auto-Raise) & Dynamic App Wheel Rings")
+
+    // 11a. Çoklu monitör koordinat dönüşümü (AppKit sol-alt ↔ CoreGraphics sol-üst)
+    let mainH: CGFloat = 1169.0
+    let akPrimary = CGPoint(x: 420, y: 1130) // Menü çubuğuna yakın üst nokta
+    let cgPrimary = WindowFocusManager.appKitToCoreGraphicsPoint(akPrimary, mainDisplayHeight: mainH)
+    let akRoundTrip = WindowFocusManager.coreGraphicsToAppKitPoint(cgPrimary, mainDisplayHeight: mainH)
+    let akSecondaryAbove = CGPoint(x: -500, y: 1569) // Ana ekranın üstünde/solunda 2. monitör (CG Y negatif olmalı)
+    let cgSecondaryAbove = WindowFocusManager.appKitToCoreGraphicsPoint(akSecondaryAbove, mainDisplayHeight: mainH)
+    check(
+        cgPrimary == CGPoint(x: 420, y: 39) &&
+        akRoundTrip == akPrimary &&
+        cgSecondaryAbove == CGPoint(x: -500, y: -400),
+        "WindowFocusManager: multi-monitor AppKit ↔ CoreGraphics Y-axis conversion accurate"
+    )
+
+    // 11b. Sistem pencereleri, açık menüler, tam ekran oyun/video ve istisna kuralları
+    var htfCfg = AppConfig()
+    htfCfg.hoverToFocus = HoverToFocusConfig(
+        enabled: true,
+        mode: .onHover,
+        delayMs: 300,
+        raiseWindow: true,
+        excludedBundleIds: ["com.valve.dota2"]
+    )
+    let screens = [CGRect(x: 0, y: 0, width: 1800, height: 1169), CGRect(x: 1800, y: 0, width: 2560, height: 1440)]
+    let safariFront = WindowCandidateInfo(
+        windowID: 10,
+        ownerPID: 100,
+        ownerName: "Safari",
+        bundleIdentifier: "com.apple.Safari",
+        bounds: CGRect(x: 80, y: 80, width: 900, height: 700),
+        layer: 0
+    )
+    let vscodeBack = WindowCandidateInfo(
+        windowID: 20,
+        ownerPID: 200,
+        ownerName: "Code",
+        bundleIdentifier: "com.microsoft.VSCode",
+        bounds: CGRect(x: 700, y: 120, width: 950, height: 800),
+        layer: 0
+    )
+    let dockOverlay = WindowCandidateInfo(
+        windowID: 30,
+        ownerPID: 300,
+        ownerName: "Dock",
+        bundleIdentifier: "com.apple.dock",
+        bounds: CGRect(x: 500, y: 1090, width: 800, height: 79),
+        layer: 20
+    )
+    let popupMenu = WindowCandidateInfo(
+        windowID: 40,
+        ownerPID: 100,
+        ownerName: "Safari",
+        bundleIdentifier: "com.apple.Safari",
+        bounds: CGRect(x: 650, y: 200, width: 220, height: 280),
+        layer: 101
+    )
+
+    // İmleç (1200, 400) arka plandaki VS Code üzerinde → VS Code seçilmeli
+    let pickedVSCode = WindowFocusManager.selectTargetWindow(
+        at: CGPoint(x: 1200, y: 400),
+        windowsFrontToBack: [safariFront, vscodeBack],
+        frontmostPID: 100,
+        frontmostTopWindowID: 10,
+        screenBounds: screens,
+        config: htfCfg
+    )
+    // Açık bir sağ tık / menü çubuğu menüsü (layer 101) varken bastırılmalı
+    let suppressedByMenu = WindowFocusManager.selectTargetWindow(
+        at: CGPoint(x: 1200, y: 400),
+        windowsFrontToBack: [popupMenu, safariFront, vscodeBack],
+        frontmostPID: 100,
+        frontmostTopWindowID: 10,
+        screenBounds: screens,
+        config: htfCfg
+    )
+    // Dock / sistem penceresi üzerinde odak çalmamalı
+    let suppressedByDock = WindowFocusManager.selectTargetWindow(
+        at: CGPoint(x: 900, y: 1120),
+        windowsFrontToBack: [dockOverlay, vscodeBack],
+        frontmostPID: 100,
+        frontmostTopWindowID: 10,
+        screenBounds: screens,
+        config: htfCfg
+    )
+    // Tam ekran oyun/video ön plandayken aynı ekranda odak çalmamalı
+    let fullscreenGame = WindowCandidateInfo(
+        windowID: 50,
+        ownerPID: 500,
+        ownerName: "Game",
+        bundleIdentifier: "com.example.game",
+        bounds: CGRect(x: 0, y: 0, width: 1800, height: 1169),
+        layer: 0
+    )
+    let suppressedByFullscreen = WindowFocusManager.selectTargetWindow(
+        at: CGPoint(x: 1200, y: 400),
+        windowsFrontToBack: [fullscreenGame, vscodeBack],
+        frontmostPID: 500,
+        frontmostTopWindowID: 50,
+        screenBounds: screens,
+        config: htfCfg
+    )
+    check(
+        pickedVSCode?.windowID == 20 &&
+        suppressedByMenu == nil &&
+        suppressedByDock == nil &&
+        suppressedByFullscreen == nil,
+        "WindowFocusManager: focuses background window while suppressing on popup menus, Dock & fullscreen apps"
+    )
+
+    // Blacklist istisnası ve excludedBundleIds kontrolü
+    let excludedDota = WindowCandidateInfo(
+        windowID: 60,
+        ownerPID: 600,
+        ownerName: "Dota 2",
+        bundleIdentifier: "com.valve.dota2",
+        bounds: CGRect(x: 1100, y: 100, width: 600, height: 600),
+        layer: 0
+    )
+    var htfWithEx = htfCfg
+    htfWithEx.exceptions.mode = .blacklist
+    htfWithEx.exceptions.apps = [
+        AppException(
+            bundleIdentifier: "com.microsoft.VSCode",
+            appName: "VS Code",
+            hoverToFocusEnabled: false
+        )
+    ]
+    let blockedByExcludedList = WindowFocusManager.selectTargetWindow(
+        at: CGPoint(x: 1300, y: 300),
+        windowsFrontToBack: [safariFront, excludedDota],
+        frontmostPID: 100,
+        frontmostTopWindowID: 10,
+        screenBounds: screens,
+        config: htfCfg
+    )
+    let blockedByAppException = WindowFocusManager.selectTargetWindow(
+        at: CGPoint(x: 1200, y: 400),
+        windowsFrontToBack: [safariFront, vscodeBack],
+        frontmostPID: 100,
+        frontmostTopWindowID: 10,
+        screenBounds: screens,
+        config: htfWithEx
+    )
+    check(
+        blockedByExcludedList == nil && blockedByAppException == nil,
+        "WindowFocusManager: respects excludedBundleIds and AppException.hoverToFocusEnabled"
+    )
+
+    // 11c. ClipboardHistoryManager: 8 öğe FIFO, şifre yöneticisi gizlilik filtresi ve 500 karakter önizleme sınırı
+    let clipMgr = ClipboardHistoryManager(maxItems: 8)
+    let concealedRejected = clipMgr.ingestSnapshot(
+        PasteboardSnapshot(
+            changeCount: 1,
+            types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"],
+            plainText: "SuperSecretPassword123!"
+        )
+    )
+    let transientRejected = clipMgr.ingestSnapshot(
+        PasteboardSnapshot(
+            changeCount: 2,
+            types: ["public.utf8-plain-text", "org.nspasteboard.TransientType"],
+            plainText: "OTP-994821"
+        )
+    )
+    let autoGenRejected = clipMgr.ingestSnapshot(
+        PasteboardSnapshot(
+            changeCount: 3,
+            types: ["public.utf8-plain-text", "org.nspasteboard.AutoGeneratedType"],
+            plainText: "AutoGeneratedToken"
+        )
+    )
+    for i in 1...10 {
+        let longBody = i == 10 ? String(repeating: "A", count: 620) : "Snippet #\(i)"
+        _ = clipMgr.ingestSnapshot(
+            PasteboardSnapshot(changeCount: 10 + i, types: ["public.utf8-plain-text"], plainText: longBody)
+        )
+    }
+    let clipItems = clipMgr.entries
+    check(
+        !concealedRejected &&
+        !transientRejected &&
+        !autoGenRejected &&
+        clipItems.count == 8 &&
+        clipItems[0].previewText.count == 501 && // 500 karakter + "…"
+        clipItems.last?.fullText == "Snippet #3",
+        "Privacy & FIFO: ClipboardHistoryManager rejects Concealed/Transient/AutoGenerated & caps 8 items / 500-char preview"
+    )
+    clipMgr.clear()
+    check(clipMgr.entries.isEmpty, "ClipboardHistoryManager: clear() wipes RAM history immediately")
+
+    // 11d. DownloadsWatcher: varsayılan kapalı (A2), geçici (.crdownload/.part) ve gizli dosyaları filtreleme, son 8 sıralama
+    let defaultDyn = AppWheelDynamicModesConfig()
+    check(
+        defaultDyn.clipboardRingEnabled == true &&
+        defaultDyn.downloadsRingEnabled == false &&
+        defaultDyn.clipboardMaxItems == 8 &&
+        defaultDyn.downloadsMaxItems == 8,
+        "AppWheelDynamicModesConfig: clipboard enabled & downloads disabled by default (8 slices)"
+    )
+
+    let tempDownloadsDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("SideClickDownloadsTest-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDownloadsDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDownloadsDir) }
+
+    let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+    for i in 1...10 {
+        let fileURL = tempDownloadsDir.appendingPathComponent(String(format: "file-%02d.pdf", i))
+        try Data("test-\(i)".utf8).write(to: fileURL)
+        let modDate = baseDate.addingTimeInterval(Double(i) * 60.0)
+        try FileManager.default.setAttributes([.modificationDate: modDate], ofItemAtPath: fileURL.path)
+    }
+    try Data("partial".utf8).write(to: tempDownloadsDir.appendingPathComponent("incomplete.crdownload"))
+    try Data("partial2".utf8).write(to: tempDownloadsDir.appendingPathComponent("video.part"))
+    try Data("hidden".utf8).write(to: tempDownloadsDir.appendingPathComponent(".DS_Store"))
+
+    let watcher = DownloadsWatcher(directoryURL: tempDownloadsDir, maxItems: 8)
+    let watchStatus = watcher.refreshNow()
+    let scannedDownloads = watcher.entries
+    check(
+        watchStatus == .active &&
+        scannedDownloads.count == 8 &&
+        scannedDownloads.first?.displayName == "file-10.pdf" &&
+        scannedDownloads.last?.displayName == "file-03.pdf" &&
+        !scannedDownloads.contains(where: { $0.displayName.contains("crdownload") || $0.displayName.contains(".part") }),
+        "DownloadsWatcher: scans newest 8 files in descending date order and skips .crdownload/.part/hidden files"
+    )
+
+    // 11e. RadialWheelSourceMode döngüsü, ConfigStore sanitizasyonu, HUD & Auto-Raise Canlı Günlük 8 dil kontrolü
+    var bothEnabledDyn = AppWheelDynamicModesConfig(clipboardRingEnabled: true, downloadsRingEnabled: true)
+    let mode1 = RadialWheelSourceMode.nextEnabledMode(after: .customItems, dynamicConfig: bothEnabledDyn)
+    let mode2 = RadialWheelSourceMode.nextEnabledMode(after: mode1, dynamicConfig: bothEnabledDyn)
+    let mode3 = RadialWheelSourceMode.nextEnabledMode(after: mode2, dynamicConfig: bothEnabledDyn)
+    let mode4 = RadialWheelSourceMode.nextEnabledMode(after: mode3, dynamicConfig: bothEnabledDyn)
+    bothEnabledDyn.downloadsRingEnabled = false
+    let modeSkipDownloads = RadialWheelSourceMode.nextEnabledMode(after: .clipboard, dynamicConfig: bothEnabledDyn)
+    check(
+        mode1 == .runningApps && mode2 == .clipboard && mode3 == .downloads && mode4 == .customItems &&
+        modeSkipDownloads == .customItems,
+        "RadialWheelSourceMode: Tab cycles across enabled dynamic rings and skips disabled modes"
+    )
+
+    var dirtyPhase6 = AppConfig()
+    dirtyPhase6.hoverToFocus.delayMs = 50_000
+    dirtyPhase6.hoverToFocus.excludedBundleIds = [" com.apple.Terminal ", "COM.APPLE.TERMINAL", ""]
+    dirtyPhase6.appWheelDynamicModes.clipboardMaxItems = 999
+    dirtyPhase6.appWheelDynamicModes.downloadsRingEnabled = false
+    dirtyPhase6.radialLauncher.sourceMode = .downloads
+    let cleanPhase6 = ConfigStore.sanitize(dirtyPhase6)
+    try store.save(cleanPhase6)
+    let reloadedPhase6 = store.load()
+    let phase6LocalizedOk = AppLanguage.allCases.allSatisfy { lang in
+        !L10n.text(.tabHoverToFocus, language: lang).isEmpty &&
+        !L10n.text(.monitorDetailAutoRaiseTriggered, language: lang).isEmpty &&
+        !MouseMonitorEntry.Kind.autoRaise.localizedTitle(language: lang).isEmpty &&
+        !OSDHudNotification.wheelModeChanged(.clipboard, language: lang).title.isEmpty &&
+        !OSDHudNotification.clipboardAction(autoPasted: true, previewTitle: "Hello", language: lang).title.isEmpty
+    }
+    check(
+        reloadedPhase6.hoverToFocus.delayMs == 1000 &&
+        reloadedPhase6.hoverToFocus.excludedBundleIds == ["com.apple.Terminal"] &&
+        reloadedPhase6.appWheelDynamicModes.clipboardMaxItems == 16 &&
+        reloadedPhase6.radialLauncher.sourceMode == .customItems &&
+        phase6LocalizedOk,
+        "ConfigStore & L10n: sanitizes & persists v6 hoverToFocus/appWheelDynamicModes and localizes HUD + Auto-Raise log in 8 languages"
     )
 } catch {
     failed += 1
