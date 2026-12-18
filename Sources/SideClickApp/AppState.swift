@@ -76,6 +76,19 @@ public final class AppState: ObservableObject {
     @Published public var clipboardEntries: [ClipboardHistoryEntry] = []
     @Published public var recentDownloads: [RecentDownloadEntry] = []
     @Published public var downloadsAccessStatus: DownloadsAccessStatus = .inactive
+    @Published public var detectedMice: [DetectedMouseHardware] = []
+    @Published public var detectedPrimaryMouse: DetectedMouseHardware?
+    @Published public var sessionDiscoveredButtons: Set<Int> = []
+
+    /// Bağlı tüm harici farelerin desteklediği birleşik 0-tabanlı buton kümesi (`nil` = şu an harici fare bağlı değil).
+    public var combinedDetectedButtons: Set<Int>? {
+        guard !detectedMice.isEmpty else { return nil }
+        var set = Set<Int>()
+        for mouse in detectedMice {
+            set.formUnion(mouse.supportedButtonNumbers)
+        }
+        return set
+    }
 
     public let configStore: ConfigStore
     public let eventTapManager: EventTapManager
@@ -86,6 +99,7 @@ public final class AppState: ObservableObject {
     public let menuBarController: MenuBarStatusItemController
     public let clipboardHistoryManager: ClipboardHistoryManager
     public let downloadsWatcher: DownloadsWatcher
+    public let mouseHardwareDetector: MouseHardwareDetector
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -126,12 +140,16 @@ public final class AppState: ObservableObject {
         self.menuBarController = MenuBarStatusItemController()
         self.clipboardHistoryManager = ClipboardHistoryManager(maxItems: loaded.appWheelDynamicModes.clipboardMaxItems)
         self.downloadsWatcher = DownloadsWatcher(maxItems: loaded.appWheelDynamicModes.downloadsMaxItems)
+        self.mouseHardwareDetector = MouseHardwareDetector()
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
         }
 
         configureCallbacks()
+        self.mouseHardwareDetector.startMonitoring()
+        self.detectedMice = self.mouseHardwareDetector.detectedMice
+        self.detectedPrimaryMouse = self.mouseHardwareDetector.primaryMouse
         self.menuBarController.attach(to: self)
         _ = globalHotkeyManager.register(loaded.pauseHotkey)
         syncAppWheelHotkey()
@@ -207,6 +225,7 @@ public final class AppState: ObservableObject {
             reopenSettingsObserver = nil
         }
         globalHotkeyManager.unregisterAll()
+        mouseHardwareDetector.stopMonitoring()
         clipboardHistoryManager.stopMonitoring()
         downloadsWatcher.stopWatching()
         radialLauncherController.cancelAndClose()
@@ -310,6 +329,14 @@ public final class AppState: ObservableObject {
                 guard let self else { return }
                 self.clipboardEntries = items
                 self.radialLauncherController.refreshActiveDynamicEntriesIfOpen()
+            }
+        }
+
+        mouseHardwareDetector.onHardwareChanged = { [weak self] mice, primary in
+            Task { @MainActor in
+                guard let self else { return }
+                self.detectedMice = mice
+                self.detectedPrimaryMouse = primary
             }
         }
 
@@ -566,6 +593,9 @@ public final class AppState: ObservableObject {
         livePulseTasks[buttonNumber]?.cancel()
         if isPressed {
             livePressedButtons.insert(buttonNumber)
+            if MouseButtonLabel.isRemappable(buttonNumber) {
+                sessionDiscoveredButtons.insert(buttonNumber)
+            }
             // Güvenlik zaman aşımı: mouseUp kaybolsa dahi parlama 1.5sn içinde temizlenir.
             livePulseTasks[buttonNumber] = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(1500))

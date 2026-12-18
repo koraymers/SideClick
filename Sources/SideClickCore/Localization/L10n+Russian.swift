@@ -473,6 +473,10 @@ extension L10n {
         case .hudClipboardCopied: return "Скопировано в буфер обмена"
         case .monitorKindAutoRaise: return "Auto-Raise"
         case .monitorDetailAutoRaiseTriggered: return "Сработал Auto-Raise"
+
+        case .mouseMapNoExternalMouse: return "Внешняя мышь не подключена (стандартная схема)"
+        case .editorDetectedButtonsSection: return "Обнаруженные кнопки мыши"
+        case .editorOtherButtonsSection: return "Другие кнопки"
         }
     }
 }

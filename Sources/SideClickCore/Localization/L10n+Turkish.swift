@@ -473,6 +473,10 @@ extension L10n {
         case .hudClipboardCopied: return "Panoya Kopyalandı"
         case .monitorKindAutoRaise: return "Auto-Raise"
         case .monitorDetailAutoRaiseTriggered: return "Auto-Raise Tetiklendi"
+
+        case .mouseMapNoExternalMouse: return "Harici fare bağlı değil (varsayılan şema)"
+        case .editorDetectedButtonsSection: return "Algılanan Fare Tuşları"
+        case .editorOtherButtonsSection: return "Diğer Tuşlar"
         }
     }
 }

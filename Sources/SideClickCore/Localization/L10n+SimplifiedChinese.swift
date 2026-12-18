@@ -473,6 +473,10 @@ extension L10n {
         case .hudClipboardCopied: return "已复制到剪贴板"
         case .monitorKindAutoRaise: return "自动置顶"
         case .monitorDetailAutoRaiseTriggered: return "已触发自动置顶 (Auto-Raise)"
+
+        case .mouseMapNoExternalMouse: return "未连接外接鼠标（默认布局）"
+        case .editorDetectedButtonsSection: return "已识别的鼠标按键"
+        case .editorOtherButtonsSection: return "其他按键"
         }
     }
 }

@@ -591,6 +591,11 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case hudClipboardCopied
     case monitorKindAutoRaise
     case monitorDetailAutoRaiseTriggered
+
+    // Otomatik Fare Donanımı & Tuş Sayısı Algılama
+    case mouseMapNoExternalMouse
+    case editorDetectedButtonsSection
+    case editorOtherButtonsSection
 }
 
 /// 8 dilli (TR / EN / ES / zh-Hans / DE / FR / IT / RU) tip-güvenli yerelleştirme motoru.
@@ -816,6 +821,19 @@ public enum L10n {
             return "È disponibile una nuova versione di SideClick (v\(latestVersion)). Stai usando v\(currentVersion). Vuoi aggiornare ora?"
         case .russian:
             return "Доступна новая версия SideClick (v\(latestVersion)). Сейчас у вас установлена v\(currentVersion). Хотите обновить сейчас?"
+        }
+    }
+
+    public static func detectedMouseHardwareBadge(name: String, buttonCount: Int, language: AppLanguage = AppLanguage.current) -> String {
+        switch language {
+        case .turkish: return "\(name) • \(buttonCount) tuş algılandı"
+        case .english: return "\(name) • \(buttonCount) buttons detected"
+        case .spanish: return "\(name) • \(buttonCount) botones detectados"
+        case .simplifiedChinese: return "\(name) • 已识别 \(buttonCount) 个按键"
+        case .german: return "\(name) • \(buttonCount) Tasten erkannt"
+        case .french: return "\(name) • \(buttonCount) boutons détectés"
+        case .italian: return "\(name) • \(buttonCount) pulsanti rilevati"
+        case .russian: return "\(name) • обнаружено кнопок: \(buttonCount)"
         }
     }
 }

@@ -473,6 +473,10 @@ extension L10n {
         case .hudClipboardCopied: return "Copié dans le presse-papiers"
         case .monitorKindAutoRaise: return "Auto-Raise"
         case .monitorDetailAutoRaiseTriggered: return "Auto-Raise déclenché"
+
+        case .mouseMapNoExternalMouse: return "Aucune souris externe connectée (disposition par défaut)"
+        case .editorDetectedButtonsSection: return "Boutons de souris détectés"
+        case .editorOtherButtonsSection: return "Autres boutons"
         }
     }
 }

@@ -1277,6 +1277,43 @@ do {
         phase6LocalizedOk,
         "ConfigStore & L10n: sanitizes & persists v6 hoverToFocus/appWheelDynamicModes and localizes HUD + Auto-Raise log in 8 languages"
     )
+
+    // 12. Automatic Mouse Hardware Button Detection (IOKit HID ReportDescriptor & Dynamic VisualMouseMap)
+    print("\n[12] Automatic Mouse Hardware Button Detection")
+    // 3-tuşlu fare HID Report Descriptor (Usage Page Button 0x09, Usage Min 1, Usage Max 3, Input Data/Var/Abs 0x02)
+    let hid3Button = Data([0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01, 0x95, 0x03, 0x75, 0x01, 0x81, 0x02, 0xC0])
+    // 8-tuşlu fare HID Report Descriptor (Usage Min 1, Usage Max 8)
+    let hid8Button = Data([0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x05, 0x09, 0x19, 0x01, 0x29, 0x08, 0x95, 0x08, 0x75, 0x01, 0x81, 0x02, 0xC0])
+    let parsed3 = MouseHardwareDetector.parseButtonUsagesFromHIDReportDescriptor(hid3Button)
+    let parsed8 = MouseHardwareDetector.parseButtonUsagesFromHIDReportDescriptor(hid8Button)
+    var parsedElements = Set<Int>()
+    MouseHardwareDetector.collectButtonUsagesFromElements(
+        [["Elements": [["UsagePage": 9, "Usage": 1], ["UsagePage": 9, "Usage": 2], ["UsagePage": 9, "Usage": 3], ["UsagePage": 9, "Usage": 4], ["UsagePage": 9, "Usage": 5]]]],
+        into: &parsedElements
+    )
+    check(
+        parsed3 == Set([1, 2, 3]) &&
+        parsed8 == Set(1...8) &&
+        parsedElements == Set(1...5),
+        "MouseHardwareDetector: parses 3-button, 5-button Elements & 8-button HID ReportDescriptors accurately"
+    )
+
+    // 3-tuşlu farede (L=0, R=1, M3=2) yan tuşlar (M4/M5) gizlenmeli ve varsayılan tuş M3 (2) olmalı
+    let map3 = VisualMouseMapModel.build(from: [], detectedHardwareButtons: Set([0, 1, 2]))
+    // 8-tuşlu farede (0...7) M3, M4, M5 + M6/M7/M8 ekstra tuşları açılışta otomatik görünmeli
+    let map8 = VisualMouseMapModel.build(from: [], detectedHardwareButtons: Set(0...7))
+    // Harici fare bağlı değilken (nil) varsayılan M3/M4/M5 görünümü korunmalı
+    let mapNil = VisualMouseMapModel.build(from: [], detectedHardwareButtons: nil)
+    let hwBadgesLocalized = AppLanguage.allCases.allSatisfy { lang in
+        !L10n.detectedMouseHardwareBadge(name: "ProtoArc EM11 NL", buttonCount: 5, language: lang).isEmpty
+    }
+    check(
+        map3.showsMiddleButton && !map3.showsSideBackButton && !map3.showsSideForwardButton && map3.preferredDefaultButtonNumber == 2 &&
+        map8.showsMiddleButton && map8.showsSideBackButton && map8.showsSideForwardButton && map8.extraButtons.map(\.buttonNumber) == [5, 6, 7] &&
+        mapNil.showsMiddleButton && mapNil.showsSideBackButton && mapNil.showsSideForwardButton &&
+        hwBadgesLocalized,
+        "VisualMouseMapModel: adapts visible buttons dynamically to 3-button, 8-button & disconnected mice (8 languages)"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

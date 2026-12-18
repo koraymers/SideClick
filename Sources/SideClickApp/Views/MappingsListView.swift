@@ -22,7 +22,9 @@ struct MappingsListView: View {
     private var mouseMapModel: VisualMouseMapModel {
         VisualMouseMapModel.build(
             from: appState.config.mappings,
-            livePressedButtons: appState.livePressedButtons
+            livePressedButtons: appState.livePressedButtons,
+            detectedHardwareButtons: appState.combinedDetectedButtons,
+            discoveredButtons: appState.sessionDiscoveredButtons
         )
     }
 
@@ -34,9 +36,10 @@ struct MappingsListView: View {
 
             ScrollView {
                 VStack(spacing: SideClickTokens.Space.lg) {
-                    // 1. İnteraktif Fare Şeması (Visual Mouse Map — App Wheel sahnesiyle birebir tasarım)
+                    // 1. İnteraktif Fare Şeması (Visual Mouse Map — bağlı fare tuşlarına göre dinamik)
                     VisualMouseMapView(
                         model: mouseMapModel,
+                        detectedMouse: appState.detectedPrimaryMouse,
                         activePressedButtons: appState.livePressedButtons,
                         activeShortcutsCount: appState.activeMappingsCount,
                         isHighlighted: !appState.config.isPaused,
@@ -52,7 +55,10 @@ struct MappingsListView: View {
                             }
                         },
                         onAddShortcut: {
-                            editorContext = MappingEditorContext(mapping: nil, initialButtonNumber: 3)
+                            editorContext = MappingEditorContext(
+                                mapping: nil,
+                                initialButtonNumber: mouseMapModel.preferredDefaultButtonNumber
+                            )
                         }
                     )
 

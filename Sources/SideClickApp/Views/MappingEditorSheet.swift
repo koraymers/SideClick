@@ -108,9 +108,31 @@ struct MappingEditorSheet: View {
                 Section(L10n.text(.editorSectionTrigger)) {
                     HStack(spacing: 12) {
                         Picker(L10n.text(.editorMouseButton), selection: $buttonNumber) {
-                            ForEach(2...31, id: \.self) { num in
-                                Text("\(MouseButtonLabel.title(for: num)) [\(MouseButtonLabel.shortBadge(for: num))]")
-                                    .tag(num)
+                            let detected = (appState.combinedDetectedButtons ?? [])
+                                .union(appState.sessionDiscoveredButtons)
+                                .filter { MouseButtonLabel.isRemappable($0) }
+                                .sorted()
+                            if !detected.isEmpty {
+                                Section(L10n.text(.editorDetectedButtonsSection)) {
+                                    ForEach(detected, id: \.self) { num in
+                                        Text("\(MouseButtonLabel.title(for: num)) [\(MouseButtonLabel.shortBadge(for: num))]")
+                                            .tag(num)
+                                    }
+                                }
+                                let others = (2...31).filter { !detected.contains($0) }
+                                if !others.isEmpty {
+                                    Section(L10n.text(.editorOtherButtonsSection)) {
+                                        ForEach(others, id: \.self) { num in
+                                            Text("\(MouseButtonLabel.title(for: num)) [\(MouseButtonLabel.shortBadge(for: num))]")
+                                                .tag(num)
+                                        }
+                                    }
+                                }
+                            } else {
+                                ForEach(2...31, id: \.self) { num in
+                                    Text("\(MouseButtonLabel.title(for: num)) [\(MouseButtonLabel.shortBadge(for: num))]")
+                                        .tag(num)
+                                }
                             }
                         }
 

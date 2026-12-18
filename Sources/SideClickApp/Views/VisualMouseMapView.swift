@@ -7,6 +7,7 @@ import SwiftUI
 /// - Herhangi bir tuşa tıklayarak doğrudan o tuş için kısayol düzenleme/ekleme ekranını açar.
 struct VisualMouseMapView: View {
     let model: VisualMouseMapModel
+    let detectedMouse: DetectedMouseHardware?
     let activePressedButtons: Set<Int>
     let activeShortcutsCount: Int
     let isHighlighted: Bool
@@ -69,10 +70,38 @@ struct VisualMouseMapView: View {
             .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.8), value: activePressedButtons)
         } content: {
             VStack(spacing: 14) {
-                // App Wheel'deki "Display mode | Custom Palette ⌄" satırıyla birebir aynı üst kontrol şeridi
-                HStack {
-                    Text(L10n.text(.mappingsPresets))
-                        .font(.subheadline.weight(.medium))
+                // Algılanan fare donanımı & Hazır Şablonlar üst kontrol şeridi
+                HStack(spacing: 10) {
+                    if let mouse = detectedMouse {
+                        HStack(spacing: 6) {
+                            Image(systemName: "computermouse.fill")
+                                .font(.caption)
+                                .foregroundStyle(tokens.accent)
+                            Text(L10n.detectedMouseHardwareBadge(name: mouse.productName, buttonCount: mouse.totalButtonCount))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule().fill(tokens.surfaceControl)
+                        )
+                        .overlay {
+                            Capsule().stroke(tokens.borderSubtle, lineWidth: 1)
+                        }
+                    } else {
+                        HStack(spacing: 6) {
+                            Image(systemName: "computermouse")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(L10n.text(.mouseMapNoExternalMouse))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
                     Spacer()
                     Menu {
                         ForEach(MappingPreset.allCases) { preset in
@@ -110,22 +139,30 @@ struct VisualMouseMapView: View {
                     isHighlighted: !activePressedButtons.isEmpty,
                     minHeight: 254
                 ) {
-                    // 3 Sütunlu Etkileşimli Şema: [Yan Tuş Çağrıları (M5/M4)] — [Fare Gövdesi] — [Orta Tuş Çağrısı (M3)]
+                    // Dinamik Etkileşimli Şema: Bağlı farenin gerçek tuş sayısına göre yan/orta çağrı kartları
                     HStack(alignment: .center, spacing: 18) {
-                        // Sol Sütun: Yan İleri (M5) ve Yan Geri (M4)
-                        VStack(spacing: 12) {
-                            calloutCard(for: model.sideForwardButton, alignment: .trailing)
-                            calloutCard(for: model.sideBackButton, alignment: .trailing)
+                        // Sol Sütun: Yalnızca bağlı farede mevcut (veya atanmış) yan tuşlar (M5/M4)
+                        if model.hasAnySideButton {
+                            VStack(spacing: 12) {
+                                if model.showsSideForwardButton {
+                                    calloutCard(for: model.sideForwardButton, alignment: .trailing)
+                                }
+                                if model.showsSideBackButton {
+                                    calloutCard(for: model.sideBackButton, alignment: .trailing)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: .infinity)
 
                         // Merkez: Şekillendirilmiş Ergonomik 2B Fare Şeması
                         mouseSilhouette
                             .frame(width: 146, height: 196)
 
-                        // Sağ Sütun: Orta Tuş / Tekerlek (M3) + Korumalı Sol/Sağ Bilgisi
+                        // Sağ Sütun: Orta Tuş / Tekerlek (M3 — varsa) + Korumalı Sol/Sağ Bilgisi
                         VStack(spacing: 12) {
-                            calloutCard(for: model.middleButton, alignment: .leading)
+                            if model.showsMiddleButton {
+                                calloutCard(for: model.middleButton, alignment: .leading)
+                            }
 
                             HStack(spacing: 6) {
                                 Image(systemName: "lock.shield.fill")
@@ -241,77 +278,83 @@ struct VisualMouseMapView: View {
             .frame(width: 112, height: 184)
             .allowsHitTesting(false)
 
-            // Orta Tekerlek / M3 Hotspot (button 2)
-            hotspotButton(
-                buttonNumber: 2,
-                state: model.middleButton,
-                isPressed: isM3Pressed
-            ) {
-                Capsule()
-                    .fill(hotspotFill(state: model.middleButton, isPressed: isM3Pressed, isHovered: hoveredButton == 2))
-                    .frame(width: 18, height: 38)
-                    .overlay {
-                        Capsule()
-                            .stroke(
-                                isM3Pressed || hoveredButton == 2 ? tokens.accent : tokens.borderStrong,
-                                lineWidth: isM3Pressed ? 2.2 : 1.2
-                            )
-                    }
-                    .overlay {
-                        VStack(spacing: 3) {
-                            ForEach(0..<3, id: \.self) { _ in
-                                Capsule()
-                                    .fill(Color.white.opacity(isM3Pressed ? 0.9 : 0.35))
-                                    .frame(width: 7, height: 1.5)
+            // Orta Tekerlek / M3 Hotspot (button 2 — bağlı farede varsa)
+            if model.showsMiddleButton {
+                hotspotButton(
+                    buttonNumber: 2,
+                    state: model.middleButton,
+                    isPressed: isM3Pressed
+                ) {
+                    Capsule()
+                        .fill(hotspotFill(state: model.middleButton, isPressed: isM3Pressed, isHovered: hoveredButton == 2))
+                        .frame(width: 18, height: 38)
+                        .overlay {
+                            Capsule()
+                                .stroke(
+                                    isM3Pressed || hoveredButton == 2 ? tokens.accent : tokens.borderStrong,
+                                    lineWidth: isM3Pressed ? 2.2 : 1.2
+                                )
+                        }
+                        .overlay {
+                            VStack(spacing: 3) {
+                                ForEach(0..<3, id: \.self) { _ in
+                                    Capsule()
+                                        .fill(Color.white.opacity(isM3Pressed ? 0.9 : 0.35))
+                                        .frame(width: 7, height: 1.5)
+                                }
                             }
                         }
-                    }
-                    .shadow(color: isM3Pressed ? tokens.accent : .clear, radius: isM3Pressed ? 12 : 0)
-                    .scaleEffect(isM3Pressed ? 1.14 : (hoveredButton == 2 ? 1.06 : 1.0))
+                        .shadow(color: isM3Pressed ? tokens.accent : .clear, radius: isM3Pressed ? 12 : 0)
+                        .scaleEffect(isM3Pressed ? 1.14 : (hoveredButton == 2 ? 1.06 : 1.0))
+                }
+                .offset(x: 0, y: -48)
             }
-            .offset(x: 0, y: -48)
 
-            // Yan İleri / M5 Hotspot (button 4 — üst başparmak tuşu)
-            hotspotButton(
-                buttonNumber: 4,
-                state: model.sideForwardButton,
-                isPressed: isM5Pressed
-            ) {
-                Capsule()
-                    .fill(hotspotFill(state: model.sideForwardButton, isPressed: isM5Pressed, isHovered: hoveredButton == 4))
-                    .frame(width: 12, height: 32)
-                    .overlay {
-                        Capsule()
-                            .stroke(
-                                isM5Pressed || hoveredButton == 4 ? tokens.accent : tokens.borderStrong,
-                                lineWidth: isM5Pressed ? 2.2 : 1.2
-                            )
-                    }
-                    .shadow(color: isM5Pressed ? tokens.accent : .clear, radius: isM5Pressed ? 12 : 0)
-                    .scaleEffect(isM5Pressed ? 1.18 : (hoveredButton == 4 ? 1.08 : 1.0))
+            // Yan İleri / M5 Hotspot (button 4 — bağlı farede varsa)
+            if model.showsSideForwardButton {
+                hotspotButton(
+                    buttonNumber: 4,
+                    state: model.sideForwardButton,
+                    isPressed: isM5Pressed
+                ) {
+                    Capsule()
+                        .fill(hotspotFill(state: model.sideForwardButton, isPressed: isM5Pressed, isHovered: hoveredButton == 4))
+                        .frame(width: 12, height: 32)
+                        .overlay {
+                            Capsule()
+                                .stroke(
+                                    isM5Pressed || hoveredButton == 4 ? tokens.accent : tokens.borderStrong,
+                                    lineWidth: isM5Pressed ? 2.2 : 1.2
+                                )
+                        }
+                        .shadow(color: isM5Pressed ? tokens.accent : .clear, radius: isM5Pressed ? 12 : 0)
+                        .scaleEffect(isM5Pressed ? 1.18 : (hoveredButton == 4 ? 1.08 : 1.0))
+                }
+                .offset(x: -57, y: -18)
             }
-            .offset(x: -57, y: -18)
 
-            // Yan Geri / M4 Hotspot (button 3 — alt başparmak tuşu)
-            hotspotButton(
-                buttonNumber: 3,
-                state: model.sideBackButton,
-                isPressed: isM4Pressed
-            ) {
-                Capsule()
-                    .fill(hotspotFill(state: model.sideBackButton, isPressed: isM4Pressed, isHovered: hoveredButton == 3))
-                    .frame(width: 12, height: 32)
-                    .overlay {
-                        Capsule()
-                            .stroke(
-                                isM4Pressed || hoveredButton == 3 ? tokens.accent : tokens.borderStrong,
-                                lineWidth: isM4Pressed ? 2.2 : 1.2
-                            )
-                    }
-                    .shadow(color: isM4Pressed ? tokens.accent : .clear, radius: isM4Pressed ? 12 : 0)
-                    .scaleEffect(isM4Pressed ? 1.18 : (hoveredButton == 3 ? 1.08 : 1.0))
+            // Yan Geri / M4 Hotspot (button 3 — bağlı farede varsa)
+            if model.showsSideBackButton {
+                hotspotButton(
+                    buttonNumber: 3,
+                    state: model.sideBackButton,
+                    isPressed: isM4Pressed
+                ) {
+                    Capsule()
+                        .fill(hotspotFill(state: model.sideBackButton, isPressed: isM4Pressed, isHovered: hoveredButton == 3))
+                        .frame(width: 12, height: 32)
+                        .overlay {
+                            Capsule()
+                                .stroke(
+                                    isM4Pressed || hoveredButton == 3 ? tokens.accent : tokens.borderStrong,
+                                    lineWidth: isM4Pressed ? 2.2 : 1.2
+                                )
+                        }
+                        .shadow(color: isM4Pressed ? tokens.accent : .clear, radius: isM4Pressed ? 12 : 0)
+                        .scaleEffect(isM4Pressed ? 1.18 : (hoveredButton == 3 ? 1.08 : 1.0))
+                }
+                .offset(x: -57, y: 20)
             }
-            .offset(x: -57, y: 20)
         }
         .animation(reduceMotion ? nil : .spring(response: 0.2, dampingFraction: 0.65), value: activePressedButtons)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoveredButton)
