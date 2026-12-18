@@ -75,6 +75,7 @@ struct RadialLauncherSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SideClickTokens.Space.lg) {
                 wheelPreviewAndPaletteCard
+                wheel2EnhancementsCard
                 dynamicRingsCard
                 triggerAndSwitchingCard
                 menuAppearanceCard
@@ -114,6 +115,57 @@ struct RadialLauncherSettingsView: View {
     }
 
     // MARK: - 1. Canlı Noktalı Izgara Tekerlek Önizlemesi & Palet Yönetimi
+
+    private var wheel2EnhancementsCard: some View {
+        let cta = DownloadsPermissionCTA.resolve(accessStatus: appState.downloadsAccessStatus)
+        return SCSectionCard(tokens: tokens) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Wheel2Strings.text(.wheel2Title))
+                        .font(.headline)
+                    Text(Wheel2Strings.text(.wheel2Subtitle))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { appState.config.appWheel2.isEnabled },
+                    set: { val in appState.updateAppWheel2 { $0.isEnabled = val } }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: 10) {
+                if cta.shouldShowGrantButton {
+                    HStack(spacing: 10) {
+                        Image(systemName: "folder.badge.questionmark")
+                            .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(cta.title)
+                                .font(.callout.weight(.medium))
+                            Text(cta.message)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(cta.buttonTitle ?? Wheel2Strings.text(.grantPermissionButton)) {
+                            appState.grantDownloadsPermissionInline()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                    .padding(10)
+                    .background(Color.orange.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+
+                Text(Wheel2Strings.text(.maxTwoLevelsDeepNotice))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
 
     private var wheelPreviewAndPaletteCard: some View {
         SCSectionCard(tokens: tokens, highlighted: config.isEnabled) {

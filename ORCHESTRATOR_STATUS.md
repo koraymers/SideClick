@@ -36,12 +36,12 @@ Baseline: `v1.1.3` (+ automatic HID mouse button detection, 161/161 tests)
 - [x] `US-5.2` (`Agent-Pointer`): Precision / Sniper Mode (Hold) slowing pointer by 30–70% (default 40%)
 
 ## Phase 3 — Differentiators: Macros & App Wheel 2.0
-- [ ] `US-6.1` (`Agent-Actions`): `MacroExecutionEngine` (Shortcut, Wait, Open/Focus App, Type Text, Built-in Action, macOS Shortcut, 3+ starter templates)
-- [ ] `US-6.2` (`Agent-Actions`): Macro safety (`Esc` / Global Pause `≤50ms` abort, Secure Input skip, no recursion, max 50 steps)
-- [ ] `US-7.1` (`Agent-UI`): App Wheel 2.0 slice types (Built-in Action, Macro, macOS Shortcut, Web URL + Launchy compatibility)
-- [ ] `US-7.2` (`Agent-UI`): Nested Group sub-wheels (max 2 levels)
-- [ ] `US-7.3` (`Agent-UI`): Per-app App Wheel palettes via E2 profile engine
-- [ ] `US-7.4` (`Agent-UI`): Recent Downloads inline "Grant Permission" action
+- [x] `US-6.1` (`Agent-Actions`): `MacroExecutionEngine` (Shortcut, Wait, Open/Focus App, Type Text, Built-in Action, macOS Shortcut, 3+ starter templates)
+- [x] `US-6.2` (`Agent-Actions`): Macro safety (`Esc` / Global Pause `≤50ms` abort, Secure Input skip, no recursion, max 50 steps)
+- [x] `US-7.1` (`Agent-UI`): App Wheel 2.0 slice types (Built-in Action, Macro, macOS Shortcut, Web URL + Launchy compatibility)
+- [x] `US-7.2` (`Agent-UI`): Nested Group sub-wheels (max 2 levels)
+- [x] `US-7.3` (`Agent-UI`): Per-app App Wheel palettes via E2 profile engine
+- [x] `US-7.4` (`Agent-UI`): Recent Downloads inline "Grant Permission" action
 
 ## Phase 4 — Device Profiles, Advanced Scrolling & Horizontal/Tilt Wheel
 - [ ] `US-8.1` (`Agent-Rules`): `IOHIDDeviceWatcher` (`VID/PID/name`) + per-device profiles (`App > Device > Global` precedence)

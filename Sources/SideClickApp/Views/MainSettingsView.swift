@@ -12,6 +12,7 @@ struct MainSettingsView: View {
     private let primaryTabs: [SettingsTab] = [
         .mappings,
         .gestures,
+        .macros,
         .appWheel,
         .scroll,
         .pointer,
@@ -244,6 +245,7 @@ struct MainSettingsView: View {
         switch tab {
         case .mappings: return accentColor
         case .gestures: return Color(red: 0.90, green: 0.48, blue: 0.16)
+        case .macros: return Color(red: 0.72, green: 0.32, blue: 0.92)
         case .appWheel: return Color(red: 0.36, green: 0.44, blue: 0.98)
         case .scroll: return Color(red: 0.06, green: 0.65, blue: 0.88)
         case .pointer: return Color(red: 0.86, green: 0.28, blue: 0.56)
@@ -271,6 +273,8 @@ struct MainSettingsView: View {
                     MappingsListView()
                 case .gestures:
                     GesturesSettingsView()
+                case .macros:
+                    MacrosSettingsView()
                 case .appWheel:
                     RadialLauncherSettingsView()
                 case .scroll:

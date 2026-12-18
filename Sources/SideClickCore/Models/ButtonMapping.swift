@@ -218,7 +218,7 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
 
 /// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 8
+    public static let currentSchemaVersion = 9
     /// Varsayılan global duraklatma kısayolu: ⌃⌥⌘P
     public static let defaultPauseHotkey = KeyCombo(
         keyCode: UInt16(kVK_ANSI_P),
@@ -244,6 +244,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var menuBarRightClickAction: MenuBarRightClickAction
     public var gestures: GestureConfig
     public var pointer: PointerConfig
+    public var macros: MacroConfig
+    public var appWheel2: AppWheel2Config
 
     public init(
         schemaVersion: Int = AppConfig.currentSchemaVersion,
@@ -264,7 +266,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         buttonClickSlots: [Int: ButtonClickSlots] = [:],
         menuBarRightClickAction: MenuBarRightClickAction = .off,
         gestures: GestureConfig = GestureConfig(),
-        pointer: PointerConfig = PointerConfig()
+        pointer: PointerConfig = PointerConfig(),
+        macros: MacroConfig = MacroConfig(),
+        appWheel2: AppWheel2Config = AppWheel2Config()
     ) {
         self.schemaVersion = schemaVersion
         self.isPaused = isPaused
@@ -285,6 +289,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.menuBarRightClickAction = menuBarRightClickAction
         self.gestures = gestures
         self.pointer = pointer
+        self.macros = macros
+        self.appWheel2 = appWheel2
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -307,6 +313,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case menuBarRightClickAction
         case gestures
         case pointer
+        case macros
+        case appWheel2
     }
 
     public init(from decoder: Decoder) throws {
@@ -344,6 +352,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.menuBarRightClickAction = try container.decodeIfPresent(MenuBarRightClickAction.self, forKey: .menuBarRightClickAction) ?? .off
         self.gestures = try container.decodeIfPresent(GestureConfig.self, forKey: .gestures) ?? GestureConfig()
         self.pointer = (try container.decodeIfPresent(PointerConfig.self, forKey: .pointer) ?? PointerConfig()).sanitized()
+        self.macros = (try container.decodeIfPresent(MacroConfig.self, forKey: .macros) ?? MacroConfig()).sanitized()
+        self.appWheel2 = (try container.decodeIfPresent(AppWheel2Config.self, forKey: .appWheel2) ?? AppWheel2Config()).sanitized()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -369,6 +379,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         try container.encode(menuBarRightClickAction, forKey: .menuBarRightClickAction)
         try container.encode(gestures, forKey: .gestures)
         try container.encode(pointer, forKey: .pointer)
+        try container.encode(macros, forKey: .macros)
+        try container.encode(appWheel2, forKey: .appWheel2)
     }
 
     public static var defaultMappings: [ButtonMapping] {

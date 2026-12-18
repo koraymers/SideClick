@@ -23,3 +23,7 @@ Physical-device, sleep/wake, ProMotion 120 Hz, and multi-monitor verification ch
 10. [ ] Gestures tab: enable Gestures (OFF by default), apply Spaces/Browser preset, click "Preview Compass" and verify non-activating frosted-glass Compass HUD renders cleanly in Light/Dark/Reduce Motion.
 11. [ ] Middle-click Auto-Scroll & Drag-to-Scroll: verify tap vs hold-drag conflict split and smooth 60/120 Hz inertial scrolling.
 12. [ ] Pointer tab: test Mac Default / Like Windows / Precision presets and Precision Mode (Hold) 40% slowdown on external mouse; verify Trackpad is untouched and system settings restore on Pause or Quit.
+
+## Phase 3 — Macros & App Wheel 2.0
+13. [ ] Macros tab: enable Macros (OFF by default), add a starter template, press `Esc` mid-wait to confirm immediate abort + HUD notice, and test a `Type Text` macro while focused in a password field (Secure Input) to verify automatic skip + HUD warning.
+14. [ ] App Wheel 2.0: verify inline "Grant Permission" CTA appears when Downloads access is not active and disappears after granting access; test Web Link, Macro, Apple Shortcut, and 2-level Group sub-wheel slices.

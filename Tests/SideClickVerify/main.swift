@@ -1498,6 +1498,60 @@ do {
         trail.count == 24 && phase2LocalizedOk,
         "CompassHUD & Phase 2 L10n: bounded 24-pt trail & all Gestures/Pointer/Compass strings localized in 8 languages (US-4.2)"
     )
+
+    // 16. Phase 3 — Macros, Safety Guardrails & App Wheel 2.0
+    print("\n[16] Phase 3 — Macros, Safety Guardrails & App Wheel 2.0")
+    let defaultMacros = MacroConfig()
+    let defaultWheel2 = AppWheel2Config()
+    let macroTemplates = MacroDefinition.starterTemplates()
+    check(
+        !defaultMacros.isEnabled && !defaultWheel2.isEnabled && macroTemplates.count >= 3,
+        "Phase 3 Defaults-OFF: MacroConfig & AppWheel2Config default OFF, with >=3 starter templates (US-6.1, US-7.1)"
+    )
+    let overSizedMacro = MacroDefinition(
+        name: "Big",
+        steps: (0..<75).map { _ in MacroStepItem(kind: .wait(milliseconds: 5000)) },
+        isEnabled: true
+    ).sanitized()
+    let firstWaitMs: Int
+    if case .wait(let ms) = overSizedMacro.steps.first?.kind { firstWaitMs = ms } else { firstWaitMs = -1 }
+    check(
+        overSizedMacro.steps.count == MacroDefinition.maxSteps && firstWaitMs == 2000,
+        "MacroDefinition: caps steps at 50 and clamps wait duration to 100...2000ms (US-6.1, US-6.2)"
+    )
+    let shortcutsURL = SystemMacroStepPerformer.makeShortcutsURL(for: "Morning Setup & Focus")
+    check(
+        shortcutsURL?.scheme == "shortcuts" && shortcutsURL?.absoluteString.contains("%26") == true,
+        "MacroExecutionEngine: launches Apple Shortcuts via percent-encoded shortcuts:// URL with zero shell (US-6.1)"
+    )
+    let validWeb = Wheel2URLValidator.sanitizedWebURL("https://apple.com/macos")
+    let blockedJS = Wheel2URLValidator.sanitizedWebURL("javascript:alert(1)")
+    let blockedFile = Wheel2URLValidator.sanitizedWebURL("file:///etc/passwd")
+    check(
+        validWeb != nil && blockedJS == nil && blockedFile == nil,
+        "Wheel2URLValidator: accepts https:// and rejects javascript:/file: schemes (US-7.1)"
+    )
+    let deepLevel3 = Wheel2Slice(title: "L3", symbolName: "folder", action: .nestedGroup(children: [
+        Wheel2Slice(title: "Leaf", symbolName: "star", action: .builtInAction(.missionControl))
+    ]))
+    let deepLevel2 = Wheel2Slice(title: "L2", symbolName: "folder", action: .nestedGroup(children: [deepLevel3]))
+    let sanitizedWheel2 = AppWheel2Config(isEnabled: true, globalSlices: [deepLevel2]).sanitized()
+    let nestedChildrenCount: Int
+    if case .nestedGroup(let kids) = sanitizedWheel2.globalSlices.first?.action {
+        nestedChildrenCount = kids.count
+    } else {
+        nestedChildrenCount = -1
+    }
+    let ctaDenied = DownloadsPermissionCTA.resolve(accessStatus: .permissionDenied)
+    let ctaActive = DownloadsPermissionCTA.resolve(accessStatus: .active)
+    let phase3LocalizedOk = AppLanguage.allCases.allSatisfy { lang in
+        MacrosStringKey.allCases.allSatisfy { !MacrosStrings.text($0, language: lang).isEmpty } &&
+        Wheel2StringKey.allCases.allSatisfy { !Wheel2Strings.text($0, language: lang).isEmpty }
+    }
+    check(
+        nestedChildrenCount == 0 && ctaDenied.shouldShowGrantButton && !ctaActive.shouldShowGrantButton && phase3LocalizedOk,
+        "AppWheel2 & Phase 3 L10n: strips >2-level nested groups, resolves Downloads CTA, and localizes 8 languages (US-7.2–7.4)"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 public enum SettingsTab: String, CaseIterable, Identifiable {
     case mappings
     case gestures
+    case macros
     case appWheel
     case scroll
     case pointer
@@ -24,6 +25,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .mappings: return L10n.text(.tabMappings)
         case .gestures: return GesturesStrings.text(.tabTitle)
+        case .macros: return MacrosStrings.text(.tabMacros)
         case .appWheel: return L10n.text(.tabAppWheel)
         case .scroll: return L10n.text(.tabScroll)
         case .pointer: return PointerStrings.text(.tabPointer)
@@ -39,6 +41,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .mappings: return "computermouse"
         case .gestures: return "hand.draw"
+        case .macros: return "bolt.horizontal.circle"
         case .appWheel: return "dial.medium.fill"
         case .scroll: return "waveform.path"
         case .pointer: return "cursorarrow.motionlines"
@@ -111,6 +114,7 @@ public final class AppState: ObservableObject {
     public let permissionCoordinator: PermissionCoordinator
     public let pointerControlManager: PointerControlManager
     public let gestureCompassHUDController: GestureCompassHUDController
+    public let macroExecutionEngine: MacroExecutionEngine
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -155,6 +159,7 @@ public final class AppState: ObservableObject {
         self.permissionCoordinator = PermissionCoordinator()
         self.pointerControlManager = PointerControlManager()
         self.gestureCompassHUDController = GestureCompassHUDController()
+        self.macroExecutionEngine = MacroExecutionEngine()
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
@@ -1405,6 +1410,81 @@ public final class AppState: ObservableObject {
             pointerControlManager.restoreSystemDefaults()
         } else {
             _ = pointerControlManager.apply(config: config.pointer)
+        }
+        if config.isPaused || !config.macros.isEnabled {
+            Task { await macroExecutionEngine.cancelActiveMacro() }
+        }
+    }
+
+    public func updateMacros(_ mutate: (inout MacroConfig) -> Void) {
+        mutate(&config.macros)
+        config.macros = config.macros.sanitized()
+        persistAndSync()
+    }
+
+    public func addMacroTemplate(_ template: MacroDefinition) {
+        updateMacros { cfg in
+            cfg.isEnabled = true
+            var copy = template
+            copy.id = UUID()
+            cfg.macros.append(copy)
+        }
+    }
+
+    public func deleteMacro(id: UUID) {
+        updateMacros { cfg in
+            cfg.macros.removeAll { $0.id == id }
+        }
+    }
+
+    public func runMacro(id: UUID) {
+        guard config.macros.isEnabled, !config.isPaused,
+              let macro = config.macros.macros.first(where: { $0.id == id }) else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.macroExecutionEngine.execute(macro)
+            await MainActor.run {
+                switch outcome {
+                case .skippedSecureInput:
+                    self.showHudIfEnabled(OSDHudNotification(
+                        symbolName: "lock.shield",
+                        title: MacrosStrings.text(.safetyNoticeSecureInputPaused)
+                    ))
+                case .cancelled:
+                    self.showHudIfEnabled(OSDHudNotification(
+                        symbolName: "stop.circle",
+                        title: MacrosStrings.text(.safetyNoticeStoppedByEscape)
+                    ))
+                default:
+                    break
+                }
+            }
+        }
+    }
+
+    public func cancelActiveMacro() {
+        Task { await macroExecutionEngine.cancelActiveMacro() }
+    }
+
+    public func resetMacrosToDefaults() {
+        config.macros = MacroConfig()
+        Task { await macroExecutionEngine.cancelActiveMacro() }
+        persistAndSync()
+    }
+
+    public func updateAppWheel2(_ mutate: (inout AppWheel2Config) -> Void) {
+        mutate(&config.appWheel2)
+        config.appWheel2 = config.appWheel2.sanitized()
+        persistAndSync()
+    }
+
+    public func grantDownloadsPermissionInline() {
+        let state = permissionCoordinator.requestDownloadsPermission()
+        if state == .granted {
+            config.appWheelDynamicModes.downloadsRingEnabled = true
+            persistAndSync()
+        } else {
+            _ = permissionCoordinator.openDownloadsSettings()
         }
     }
 
