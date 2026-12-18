@@ -51,6 +51,6 @@ Baseline: `v1.1.3` (+ automatic HID mouse button detection, 161/161 tests)
 - [x] `US-10.2` (`Agent-Actions`): Screen-edge & menu-bar scroll (brightness / volume + Mini HUD, disabled in fullscreen, default OFF)
 
 ## Phase 5 — Optional Hardware, Backup, Security Audit & Final Build
-- [ ] `US-11.1`–`US-11.4` (`Agent-Platform`): Isolated optional Logitech HID++ module (default OFF, banner, thumb wheel/gesture, wake restore, BLE M720 compat)
-- [ ] `US-12.1` (`Agent-Rules`): Full `.sideclick.json` backup/selective export with dangerous-action confirmation & zero clipboard/downloads export
-- [ ] `US-13.1` (`Agent-QA`): Final regression suite, 8/6-language & jargon audit, `security-audit-gate` (`SECURITY_AUDIT.md`), `THREAT-MODEL.md`, `CHANGELOG.md`, and final ad-hoc signed `dist/` test-ready build
+- [x] `US-11.1`–`US-11.4` (`Agent-Platform`): Isolated optional Logitech HID++ module (default OFF, banner, thumb wheel/gesture, wake restore, BLE M720 compat)
+- [x] `US-12.1` (`Agent-Rules`): Full `.sideclick.json` backup/selective export with dangerous-action confirmation & zero clipboard/downloads export
+- [x] `US-13.1` (`Agent-QA`): Final regression suite, 8/6-language & jargon audit, `security-audit-gate` (`SECURITY_AUDIT.md`), `THREAT-MODEL.md`, `CHANGELOG.md`, and final ad-hoc signed `dist/` test-ready build

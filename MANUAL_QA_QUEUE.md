@@ -31,3 +31,8 @@ Physical-device, sleep/wake, ProMotion 120 Hz, and multi-monitor verification ch
 ## Phase 4 — Device Profiles, Advanced Scrolling & Tilt / Screen-Edge Scroll
 15. [ ] Devices tab: connect 2 external mice + Built-in Trackpad / Magic Mouse rows; verify `App > Device > Global` precedence and independent vertical/horizontal scroll direction toggles.
 16. [ ] Scrolling tab: verify all 8 Advanced Scroll Filters (`US-9.1`–`9.8`), Tilt Wheel (`US-10.1`), and Screen-Edge / Menu-Bar Scrolling (`US-10.2`) default OFF and behave cleanly when enabled (with automatic fullscreen suppression).
+
+## Phase 5 — Optional Logitech Module, Secure `.sideclick.json` Backup & Final Verification
+17. [ ] Devices tab (with a Logitech mouse connected): confirm non-intrusive opt-in banner appears while module is OFF; test enabling Thumb Wheel, Gesture Button, Restore After Sleep, and Bluetooth Multi-Device Compatibility.
+18. [ ] Settings → Backup: test Full Backup and Selective Export (`.sideclick.json`); import a backup containing `Type Text` or `Lock Screen` and verify the warning confirmation dialog lists the sensitive actions before applying, and confirm exported JSON contains zero clipboard/downloads entries.
+19. [ ] Launch `open dist/SideClick.app`, verify menu bar icon, Light/Dark/High Contrast/Reduce Motion, and language switching across all 8 languages (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`).

@@ -1636,6 +1636,123 @@ do {
         edgeMenuBar == .adjustBrightness(stepUp: true) && edgeFullscreenBlocked == .none && phase4LocalizedOk,
         "TiltAndEdgeScrollEngine & Phase 4 L10n: tilt cooldown, menu-bar brightness, fullscreen block & 8-language copy (US-10.1, US-10.2)"
     )
+
+    // 18. Phase 5 — Optional Logitech Hardware & Secure Full/Selective Backup (.sideclick.json)
+    print("\n[18] Phase 5 — Optional Logitech Hardware & Secure Backup")
+    let defLogi = LogitechOptionalConfig()
+    let mxDevice = DeviceIdentity(vendorID: LogitechDeviceDetector.logitechVendorID, productID: 0xB034, productName: "MX Master 3S", category: .externalMouse)
+    let logiBanner = LogitechDeviceDetector.evaluateBanner(devices: [mxDevice], config: defLogi)
+    let logiOffController = LogitechOptionalController(config: defLogi)
+    let offRoute = logiOffController.routeEvent(.thumbWheel(delta: 1))
+    let enabledLogiCfg = LogitechOptionalConfig(
+        isEnabled: true,
+        thumbWheelEnabled: true,
+        thumbWheelLeftAction: .systemAction(.spaceLeft),
+        thumbWheelRightAction: .systemAction(.spaceRight),
+        gestureButtonEnabled: true,
+        gestureButtonAction: .systemAction(.missionControl),
+        bleKeyboardCompatEnabled: true,
+        bleCompatButtonActions: [101: .systemAction(.copy)]
+    )
+    let logiOnController = LogitechOptionalController(config: enabledLogiCfg)
+    let thumbRight = logiOnController.routeEvent(.thumbWheel(delta: 1))
+    let gestureDown = logiOnController.routeEvent(.gestureButtonDown)
+    let bleRoute = logiOnController.routeEvent(.bleCompatibilityButton(usageCode: 101))
+    logiOnController.handleSystemWake()
+    check(
+        !defLogi.isEnabled && !defLogi.thumbWheelEnabled && !defLogi.gestureButtonEnabled && !defLogi.bleKeyboardCompatEnabled &&
+        logiBanner.shouldShowBanner && offRoute == nil &&
+        thumbRight == .systemAction(.spaceRight) && gestureDown == .systemAction(.missionControl) &&
+        bleRoute == .systemAction(.copy) && logiOnController.wakeRestoreCount == 1,
+        "LogitechOptionalModule: defaults OFF, zero traffic when OFF, opt-in banner, thumb/gesture/BLE routing & wake restore (US-11.1–11.4)"
+    )
+
+    var backupSourceCfg = AppConfig()
+    backupSourceCfg.macros = MacroConfig(
+        isEnabled: true,
+        macros: [MacroDefinition(name: "Type & Lock", steps: [
+            MacroStepItem(kind: .typeText("hello")),
+            MacroStepItem(kind: .builtInAction(.lockScreen))
+        ])]
+    )
+    let backupData = try SideClickBackupCodec.exportBackup(from: backupSourceCfg, scope: .fullBackup, appVersion: "1.2.0")
+    let backupJSONText = String(decoding: backupData, as: UTF8.self)
+    let backupInspection = try SideClickBackupCodec.inspectImport(from: backupData)
+    var refusedUnconfirmed = false
+    do {
+        _ = try SideClickBackupCodec.applyImport(backupInspection, onto: AppConfig(), userConfirmedDangerousActions: false)
+    } catch {
+        refusedUnconfirmed = true
+    }
+    let appliedConfirmed = try SideClickBackupCodec.applyImport(backupInspection, onto: AppConfig(), userConfirmedDangerousActions: true)
+    check(
+        !backupJSONText.contains("clipboardEntries") &&
+        !backupJSONText.contains("recentDownloads") &&
+        backupInspection.requiresExplicitConfirmation &&
+        backupInspection.dangerousFindings.count >= 2 &&
+        refusedUnconfirmed &&
+        appliedConfirmed.macros.macros.count == 1,
+        "SideClickBackupCodec: exports without clipboard/downloads history, flags dangerous actions & enforces explicit confirmation (US-12.1)"
+    )
+
+    // 19. Final Gate — 8-Language Completeness & Zero-Technical-Jargon Audit (US-13.1)
+    print("\n[19] Final Gate — 8-Language Completeness & Zero-Jargon Audit")
+    let bannedJargonPatterns = [
+        "hid\\+\\+",
+        "\\bcgevent\\b",
+        "\\bevent tap\\b",
+        "\\bbundle ?id\\b",
+        "\\biohidmanager\\b",
+        "\\bsmappservice\\b",
+        "\\bdelta\\b",
+        "\\bpid\\b",
+        "\\bvid\\b"
+    ]
+    let bannedRegexes = try bannedJargonPatterns.map {
+        try NSRegularExpression(pattern: $0, options: [.caseInsensitive])
+    }
+    func hasBannedJargon(_ text: String) -> Bool {
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return bannedRegexes.contains { $0.firstMatch(in: text, options: [], range: range) != nil }
+    }
+
+    var allFeatureCatalogsEmptyCount = 0
+    var allFeatureCatalogsJargonHits: [String] = []
+    for lang in AppLanguage.allCases {
+        var samples: [(String, String)] = []
+        samples.append(contentsOf: PlatformStringKey.allCases.map { ("Platform.\($0.rawValue)", PlatformStrings.text($0, language: lang)) })
+        samples.append(contentsOf: CoreResilienceStringKey.allCases.map { ("CoreResilience.\($0.rawValue)", CoreResilienceStrings.text($0, language: lang)) })
+        samples.append(contentsOf: OnboardingStringKey.allCases.map { ("Onboarding.\($0.rawValue)", OnboardingStrings.text($0, language: lang)) })
+        samples.append(contentsOf: AppRulesStringKey.allCases.map { ("AppRules.\($0.rawValue)", AppRulesStrings.text($0, language: lang)) })
+        samples.append(contentsOf: ActionsStringKey.allCases.map { ("Actions.\($0.rawValue)", ActionsStrings.text($0, language: lang)) })
+        samples.append(contentsOf: QuickWinsStringKey.allCases.map { ("QuickWins.\($0.rawValue)", QuickWinsStrings.text($0, language: lang)) })
+        samples.append(contentsOf: GesturesStringKey.allCases.map { ("Gestures.\($0.rawValue)", GesturesStrings.text($0, language: lang)) })
+        samples.append(contentsOf: PointerStringKey.allCases.map { ("Pointer.\($0.rawValue)", PointerStrings.text($0, language: lang)) })
+        samples.append(contentsOf: CompassHUDStringKey.allCases.map { ("CompassHUD.\($0.rawValue)", CompassHUDStrings.text($0, language: lang)) })
+        samples.append(contentsOf: MacrosStringKey.allCases.map { ("Macros.\($0.rawValue)", MacrosStrings.text($0, language: lang)) })
+        samples.append(contentsOf: Wheel2StringKey.allCases.map { ("Wheel2.\($0.rawValue)", Wheel2Strings.text($0, language: lang)) })
+        samples.append(contentsOf: DevicesStringKey.allCases.map { ("Devices.\($0.rawValue)", DevicesStrings.text($0, language: lang)) })
+        samples.append(contentsOf: AdvancedScrollStringKey.allCases.map { ("AdvancedScroll.\($0.rawValue)", AdvancedScrollStrings.text($0, language: lang)) })
+        samples.append(contentsOf: TiltEdgeStringKey.allCases.map { ("TiltEdge.\($0.rawValue)", TiltEdgeStrings.text($0, language: lang)) })
+        samples.append(contentsOf: LogitechStringKey.allCases.map { ("Logitech.\($0.rawValue)", LogitechStrings.text($0, language: lang)) })
+        samples.append(contentsOf: BackupStringKey.allCases.map { ("Backup.\($0.rawValue)", BackupStrings.text($0, language: lang)) })
+
+        for (label, value) in samples {
+            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                allFeatureCatalogsEmptyCount += 1
+            }
+            if hasBannedJargon(value) {
+                allFeatureCatalogsJargonHits.append("\(lang.rawValue):\(label)=\(value)")
+            }
+        }
+    }
+    if !allFeatureCatalogsJargonHits.isEmpty {
+        print("  Jargon hits: \(allFeatureCatalogsJargonHits.prefix(10))")
+    }
+    check(
+        allFeatureCatalogsEmptyCount == 0 && allFeatureCatalogsJargonHits.isEmpty,
+        "Final 8-Language & Zero-Jargon Audit: all 16 feature catalogs non-empty and jargon-free across all 8 languages (US-13.1)"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

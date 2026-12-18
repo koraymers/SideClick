@@ -2,6 +2,35 @@
 
 All notable changes to **SideClick** are documented in this file.
 
+## [1.2.0] - 2026-12-19
+
+### Added
+- **Phase 0 — Reliability, Least-Privilege Permissions & Onboarding:**
+  - Central `PermissionCoordinator` with Accessibility-only first launch, Just-in-Time `~/Downloads` & Automation badges, bounded `<= 1 s` polling only while Permissions is open, and macOS Fn (🌐) key conflict detection with one-click Keyboard Settings deep link.
+  - Self-healing `EventTapManager` recovery for `tapDisabledByTimeout` / `tapDisabledByUserInput` with plain-language menu bar "What happened?" alert, sleep/wake tap rebuild, ProMotion 60–120 Hz display-link refresh adaptation, and RAM clipboard wipe on screen lock/sleep.
+  - `SMAppService` Launch at Login moved-bundle re-registration and Homebrew Cask update awareness with zero-network guarantee when auto-check is off.
+  - Redesigned Onboarding with 3 feel cards (*Like Mac*, *Like Windows*, *Set up later*) and an embedded live Mouse Test area.
+- **Phase 1 — Unified Rule Engine, Starter Templates, Actions & UI Quick Wins:**
+  - Zero-I/O `AppRuleEngine` with per-app button profiles (`App > Global` precedence, Global inheritance, explicit `Disabled in this app` override), `config.corrupt.<timestamp>.json` backup on corrupted settings, and 8 external JSON starter templates (`Chrome`, `Safari`, `Arc`, `Figma`, `VS Code`, `Xcode`, `Finder`, `Video Editors`).
+  - App Pills UI (`[Global] [App] [+ Starter Templates]`) in Shortcuts and `"Customize for [Frontmost App]…"` quick action in the menu bar.
+  - New actions: `Line Start (⌘←)`, `Line End (⌘→)`, and native `Smart Zoom`, plus 3 click-type slots (`Single Click`, `Double Click`, `Hold`) with zero added single-click delay when Double-Click is empty.
+  - Progressive disclosure `DisclosureGroup("Advanced")` with live `.monospacedDigit()` readouts in Scroll Settings and optional Menu Bar Right-Click Action (default OFF).
+- **Phase 2 — Unified Gesture Engine, Auto-Scroll, Compass HUD & Pointer Precision:**
+  - New **Gestures** tab with 4-way/8-way directional gesture recognizer (`25 pt` deadzone, click replay, wheel combos, Spaces & Browser presets), Windows-style middle-click Auto-Scroll with tap vs hold-drag conflict split, 360° Drag-to-Scroll, Smooth Spaces Switching (Reduce Motion safe), and non-activating frosted-glass Compass HUD overlay.
+  - New **Pointer** tab with *Mac Default*, *Like Windows*, and *Precision* presets, external-mouse-only speed/acceleration control that restores system settings on Pause or Quit, and Precision / Sniper Mode (Hold, 30–70% slowdown, default 40%).
+- **Phase 3 — Macros & App Wheel 2.0:**
+  - New **Macros** tab with `Task`-based async `MacroExecutionEngine` (Send Shortcut, Wait `100–2000 ms`, Open/Focus App, Type Text, Built-in Action, Apple Shortcut via `shortcuts://` URL), 3+ starter templates, `Esc` / Global Pause `<= 50 ms` abort, `IsSecureEventInputEnabled()` protection, anti-recursion, and 50-step cap.
+  - App Wheel 2.0 slice models (Built-in Action, Macro, Apple Shortcut, validated `https://` Web Links, max 2-level nested Group sub-wheels), per-app wheel palettes, Launchy JSON bridge, and inline Recent Downloads "Grant Permission" CTA.
+- **Phase 4 — Device Profiles, Advanced Scrolling & Tilt / Screen-Edge Scroll:**
+  - New **Devices** tab with zero-TCC `IOHIDDeviceWatcher`, `App > Device > Global` precedence, and per-device vertical/horizontal scroll direction toggles (including Built-in Trackpad & Apple Magic Mouse rows).
+  - 8 opt-in Advanced Scroll Filters (Precision scroll modifier, End-of-page bounce, Instant glide stop, Remote Desktop/VM double-reversal guard, Automated scroll filter, Sticky scroll modifiers, `⌘ + scroll` pinch zoom, Erratic reverse-pulse filter), Horizontal/Tilt wheel actions, and Screen-Edge / Menu-Bar brightness & volume scrolling (auto-disabled in fullscreen).
+- **Phase 5 — Optional Logitech Hardware Support, Secure `.sideclick.json` Backups & Security Audit:**
+  - Isolated optional Logitech hardware support (default OFF, non-intrusive opt-in banner when a Logitech mouse is connected, thumb wheel & gesture button routing, wake restore, Bluetooth multi-device compatibility).
+  - Versioned `.sideclick.json` Full & Selective Backup export/import (`Full Settings`, `Per-App Profiles`, `Gestures`, `Macros`) with dangerous-action confirmation dialog (*Force Quit*, *Lock Screen*, *Type Text*) and guaranteed exclusion of clipboard and downloads history.
+  - Complete 8-language (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`) jargon-free localization audit, `SECURITY_AUDIT.md` (8/8 checks passing), updated `ARCHITECTURE.md` and `THREAT-MODEL.md`, and 192/192 passing `SideClickVerify` regression suite.
+
+---
+
 ## [1.1.3] - 2026-12-15
 
 ### Changed

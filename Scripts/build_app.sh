@@ -3,8 +3,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
-VERSION="${VERSION:-1.1.3}"
-BUILD_NUMBER="${BUILD_NUMBER:-16}"
+VERSION="${VERSION:-1.2.0}"
+BUILD_NUMBER="${BUILD_NUMBER:-17}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
@@ -40,6 +40,12 @@ chmod +x "${MACOS_DIR}/${APP_NAME}"
 cp "${ROOT_DIR}/Resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "${CONTENTS_DIR}/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${CONTENTS_DIR}/Info.plist"
+
+# Baslangic sablonlarini paket icine kopyala (Resources/Templates)
+if [[ -d "${ROOT_DIR}/Resources/Templates" ]]; then
+    mkdir -p "${RESOURCES_DIR}/Templates"
+    cp -R "${ROOT_DIR}/Resources/Templates/." "${RESOURCES_DIR}/Templates/"
+fi
 
 # Uygulama ikonu uret (.icns)
 echo "==> Uygulama ikonu (AppIcon.icns) uretiliyor..."

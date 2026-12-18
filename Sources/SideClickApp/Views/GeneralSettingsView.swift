@@ -263,19 +263,23 @@ struct GeneralSettingsView: View {
                     }
                 }
 
-                // 5. Yedekleme ve Sıfırlama
+                // 5. Yedekleme ve Sıfırlama (US-12.1: Tam & Seçici .sideclick.json Yedekleme)
                 Section(L10n.text(.generalSectionBackup)) {
                     HStack(spacing: 12) {
-                        Button {
-                            appState.exportConfigWithPanel()
+                        Menu {
+                            ForEach(BackupExportScope.allCases) { scope in
+                                Button(scope.title) {
+                                    appState.exportBackupWithPanel(scope: scope)
+                                }
+                            }
                         } label: {
-                            Label(L10n.text(.generalExportJSON), systemImage: "square.and.arrow.up")
+                            Label(BackupStrings.text(.exportFullBackup), systemImage: "square.and.arrow.up")
                         }
 
                         Button {
-                            appState.importConfigWithPanel()
+                            appState.importBackupWithPanel()
                         } label: {
-                            Label(L10n.text(.generalImportJSON), systemImage: "square.and.arrow.down")
+                            Label(BackupStrings.text(.importBackup), systemImage: "square.and.arrow.down")
                         }
 
                         Spacer()
@@ -286,6 +290,10 @@ struct GeneralSettingsView: View {
                             Label(L10n.text(.generalResetAll), systemImage: "arrow.counterclockwise")
                         }
                     }
+
+                    Text(BackupStrings.text(.privacyHistoryExcludedNote))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
 
                     LabeledContent(L10n.text(.generalConfigFilePath)) {
                         Text(appState.configStore.fileURL.path)

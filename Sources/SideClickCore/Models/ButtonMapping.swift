@@ -218,7 +218,7 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
 
 /// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 10
+    public static let currentSchemaVersion = 11
     /// Varsayılan global duraklatma kısayolu: ⌃⌥⌘P
     public static let defaultPauseHotkey = KeyCombo(
         keyCode: UInt16(kVK_ANSI_P),
@@ -250,6 +250,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var advancedScroll: AdvancedScrollConfig
     public var horizontalTilt: HorizontalTiltConfig
     public var screenEdgeScroll: ScreenEdgeScrollConfig
+    public var logitechOptional: LogitechOptionalConfig
 
     public init(
         schemaVersion: Int = AppConfig.currentSchemaVersion,
@@ -276,7 +277,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         deviceProfiles: DeviceProfilesConfig = DeviceProfilesConfig(),
         advancedScroll: AdvancedScrollConfig = AdvancedScrollConfig(),
         horizontalTilt: HorizontalTiltConfig = HorizontalTiltConfig(),
-        screenEdgeScroll: ScreenEdgeScrollConfig = ScreenEdgeScrollConfig()
+        screenEdgeScroll: ScreenEdgeScrollConfig = ScreenEdgeScrollConfig(),
+        logitechOptional: LogitechOptionalConfig = LogitechOptionalConfig()
     ) {
         self.schemaVersion = schemaVersion
         self.isPaused = isPaused
@@ -303,6 +305,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.advancedScroll = advancedScroll
         self.horizontalTilt = horizontalTilt
         self.screenEdgeScroll = screenEdgeScroll
+        self.logitechOptional = logitechOptional
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -331,6 +334,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case advancedScroll
         case horizontalTilt
         case screenEdgeScroll
+        case logitechOptional
     }
 
     public init(from decoder: Decoder) throws {
@@ -374,6 +378,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.advancedScroll = (try container.decodeIfPresent(AdvancedScrollConfig.self, forKey: .advancedScroll) ?? AdvancedScrollConfig()).sanitized()
         self.horizontalTilt = (try container.decodeIfPresent(HorizontalTiltConfig.self, forKey: .horizontalTilt) ?? HorizontalTiltConfig()).sanitized()
         self.screenEdgeScroll = (try container.decodeIfPresent(ScreenEdgeScrollConfig.self, forKey: .screenEdgeScroll) ?? ScreenEdgeScrollConfig()).sanitized()
+        self.logitechOptional = (try container.decodeIfPresent(LogitechOptionalConfig.self, forKey: .logitechOptional) ?? LogitechOptionalConfig()).sanitized()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -405,6 +410,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         try container.encode(advancedScroll, forKey: .advancedScroll)
         try container.encode(horizontalTilt, forKey: .horizontalTilt)
         try container.encode(screenEdgeScroll, forKey: .screenEdgeScroll)
+        try container.encode(logitechOptional, forKey: .logitechOptional)
     }
 
     public static var defaultMappings: [ButtonMapping] {

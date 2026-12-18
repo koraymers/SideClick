@@ -118,8 +118,95 @@ struct DevicesSettingsView: View {
                     }
                     .padding(6)
                 }
+
+                // Phase 5 (US-11.1–11.4): Isolated Optional Logitech Hardware Support (default OFF)
+                logitechOptionalSection
             }
             .padding(20)
+        }
+    }
+
+    @ViewBuilder
+    private var logitechOptionalSection: some View {
+        let logi = appState.config.logitechOptional
+        let banner = LogitechDeviceDetector.evaluateBanner(
+            devices: appState.watchedDevices,
+            config: logi
+        )
+
+        if banner.shouldShowBanner {
+            GroupBox {
+                HStack(spacing: 12) {
+                    Image(systemName: "computermouse.fill")
+                        .font(.title2)
+                        .foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(LogitechStrings.text(.bannerTitle))
+                            .font(.headline)
+                        Text(LogitechStrings.text(.bannerMessage))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(LogitechStrings.text(.enableEnhancedControls)) {
+                        appState.updateLogitechOptional { $0.isEnabled = true }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    Button(LogitechStrings.text(.dismissBanner)) {
+                        appState.updateLogitechOptional { $0.bannerDismissed = true }
+                    }
+                    .controlSize(.small)
+                }
+                .padding(6)
+            }
+        }
+
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(LogitechStrings.text(.sectionTitle))
+                            .font(.headline)
+                        Text(LogitechStrings.text(.sectionSubtitle))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(LogitechStrings.text(.resetToDefaults)) {
+                        appState.resetLogitechOptionalToDefaults()
+                    }
+                    .controlSize(.small)
+                }
+
+                Toggle(LogitechStrings.text(.enableEnhancedControls), isOn: Binding(
+                    get: { logi.isEnabled },
+                    set: { val in appState.updateLogitechOptional { $0.isEnabled = val } }
+                ))
+
+                if logi.isEnabled {
+                    Toggle(LogitechStrings.text(.thumbWheelEnableToggle), isOn: Binding(
+                        get: { logi.thumbWheelEnabled },
+                        set: { val in appState.updateLogitechOptional { $0.thumbWheelEnabled = val } }
+                    ))
+                    Toggle(LogitechStrings.text(.gestureButtonEnableToggle), isOn: Binding(
+                        get: { logi.gestureButtonEnabled },
+                        set: { val in appState.updateLogitechOptional { $0.gestureButtonEnabled = val } }
+                    ))
+                    Toggle(LogitechStrings.text(.restoreAfterWakeToggle), isOn: Binding(
+                        get: { logi.restoreAfterWakeEnabled },
+                        set: { val in appState.updateLogitechOptional { $0.restoreAfterWakeEnabled = val } }
+                    ))
+                    Toggle(LogitechStrings.text(.bluetoothMultiDeviceCompatToggle), isOn: Binding(
+                        get: { logi.bleKeyboardCompatEnabled },
+                        set: { val in appState.updateLogitechOptional { $0.bleKeyboardCompatEnabled = val } }
+                    ))
+                    Text(LogitechStrings.text(.bluetoothMultiDeviceCompatDesc))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(6)
         }
     }
 

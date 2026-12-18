@@ -120,6 +120,7 @@ public final class AppState: ObservableObject {
     public let gestureCompassHUDController: GestureCompassHUDController
     public let macroExecutionEngine: MacroExecutionEngine
     public let iohidDeviceWatcher: IOHIDDeviceWatcher
+    public let logitechController: LogitechOptionalController
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -166,6 +167,7 @@ public final class AppState: ObservableObject {
         self.gestureCompassHUDController = GestureCompassHUDController()
         self.macroExecutionEngine = MacroExecutionEngine()
         self.iohidDeviceWatcher = IOHIDDeviceWatcher()
+        self.logitechController = LogitechOptionalController(config: loaded.logitechOptional)
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
@@ -796,7 +798,7 @@ public final class AppState: ObservableObject {
     }
 
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.3"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
     }
 
     /// GitHub Releases üzerinden yeni sürüm kontrolü yapar.
@@ -1428,6 +1430,7 @@ public final class AppState: ObservableObject {
         if config.isPaused || !config.macros.isEnabled {
             Task { await macroExecutionEngine.cancelActiveMacro() }
         }
+        logitechController.updateConfig(config.logitechOptional)
     }
 
     public func updateMacros(_ mutate: (inout MacroConfig) -> Void) {
@@ -1535,6 +1538,76 @@ public final class AppState: ObservableObject {
         config.horizontalTilt = HorizontalTiltConfig()
         config.screenEdgeScroll = ScreenEdgeScrollConfig()
         persistAndSync()
+    }
+
+    public func updateLogitechOptional(_ mutate: (inout LogitechOptionalConfig) -> Void) {
+        mutate(&config.logitechOptional)
+        config.logitechOptional = config.logitechOptional.sanitized()
+        persistAndSync()
+    }
+
+    public func resetLogitechOptionalToDefaults() {
+        config.logitechOptional = LogitechOptionalConfig()
+        persistAndSync()
+    }
+
+    public func exportBackupWithPanel(scope: BackupExportScope) {
+        let panel = NSSavePanel()
+        panel.title = BackupStrings.text(.exportFullBackup)
+        panel.nameFieldStringValue = "sideclick-\(scope.rawValue).\(SideClickBackupEnvelope.fileExtension)"
+        panel.allowedContentTypes = [.json]
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try SideClickBackupCodec.exportBackup(
+                from: config,
+                scope: scope,
+                appVersion: Self.currentAppVersion
+            )
+            try data.write(to: url, options: [.atomic])
+            statusMessage = L10n.exportedFile(url.lastPathComponent)
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    public func importBackupWithPanel() {
+        let panel = NSOpenPanel()
+        panel.title = BackupStrings.text(.importBackup)
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try configStore.readBoundedData(from: url)
+            let inspection = try SideClickBackupCodec.inspectImport(from: data)
+            var confirmed = !inspection.requiresExplicitConfirmation
+            if inspection.requiresExplicitConfirmation {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = BackupStrings.text(.reviewSensitiveActionsTitle)
+                let details = inspection.dangerousFindings
+                    .prefix(8)
+                    .map { "• \($0.kind.title): \($0.sourceLabel)" }
+                    .joined(separator: "\n")
+                alert.informativeText = "\(BackupStrings.text(.reviewSensitiveActionsMessage))\n\n\(details)"
+                alert.addButton(withTitle: BackupStrings.text(.importAnyway))
+                alert.addButton(withTitle: BackupStrings.text(.cancelImport))
+                NSApp.activate(ignoringOtherApps: true)
+                confirmed = (alert.runModal() == .alertFirstButtonReturn)
+            }
+            guard confirmed else { return }
+            let merged = try SideClickBackupCodec.applyImport(
+                inspection,
+                onto: config,
+                userConfirmedDangerousActions: confirmed
+            )
+            config = merged
+            persistAndSync()
+            statusMessage = BackupStrings.text(.backupImportedSuccessfully)
+        } catch {
+            statusMessage = BackupStrings.text(.invalidBackupFile)
+        }
     }
 
     public func updateGestures(_ mutate: (inout GestureConfig) -> Void) {
