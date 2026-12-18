@@ -13,6 +13,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     case appWheel
     case scroll
     case pointer
+    case devices
     case hoverToFocus
     case exceptions
     case monitor
@@ -29,6 +30,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .appWheel: return L10n.text(.tabAppWheel)
         case .scroll: return L10n.text(.tabScroll)
         case .pointer: return PointerStrings.text(.tabPointer)
+        case .devices: return DevicesStrings.text(.tabDevices)
         case .hoverToFocus: return L10n.text(.tabHoverToFocus)
         case .exceptions: return L10n.text(.tabExceptions)
         case .monitor: return L10n.text(.tabMonitor)
@@ -45,6 +47,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .appWheel: return "dial.medium.fill"
         case .scroll: return "waveform.path"
         case .pointer: return "cursorarrow.motionlines"
+        case .devices: return "computermouse.fill"
         case .hoverToFocus: return "macwindow.on.rectangle"
         case .exceptions: return "app.badge.checkmark"
         case .monitor: return "waveform.path.ecg"
@@ -90,6 +93,7 @@ public final class AppState: ObservableObject {
     @Published public var detectedPrimaryMouse: DetectedMouseHardware?
     @Published public var sessionDiscoveredButtons: Set<Int> = []
     @Published public var selectedProfileBundleId: String? = nil
+    @Published public var watchedDevices: [DeviceIdentity] = []
 
     /// Bağlı tüm harici farelerin desteklediği birleşik 0-tabanlı buton kümesi (`nil` = şu an harici fare bağlı değil).
     public var combinedDetectedButtons: Set<Int>? {
@@ -115,6 +119,7 @@ public final class AppState: ObservableObject {
     public let pointerControlManager: PointerControlManager
     public let gestureCompassHUDController: GestureCompassHUDController
     public let macroExecutionEngine: MacroExecutionEngine
+    public let iohidDeviceWatcher: IOHIDDeviceWatcher
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -160,6 +165,7 @@ public final class AppState: ObservableObject {
         self.pointerControlManager = PointerControlManager()
         self.gestureCompassHUDController = GestureCompassHUDController()
         self.macroExecutionEngine = MacroExecutionEngine()
+        self.iohidDeviceWatcher = IOHIDDeviceWatcher()
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
@@ -169,6 +175,13 @@ public final class AppState: ObservableObject {
         self.mouseHardwareDetector.startMonitoring()
         self.detectedMice = self.mouseHardwareDetector.detectedMice
         self.detectedPrimaryMouse = self.mouseHardwareDetector.primaryMouse
+        self.iohidDeviceWatcher.onDevicesChanged = { [weak self] devices in
+            Task { @MainActor in
+                self?.watchedDevices = devices
+            }
+        }
+        self.iohidDeviceWatcher.start()
+        self.watchedDevices = self.iohidDeviceWatcher.detectedDevices
         self.menuBarController.attach(to: self)
         _ = globalHotkeyManager.register(loaded.pauseHotkey)
         syncAppWheelHotkey()
@@ -245,6 +258,7 @@ public final class AppState: ObservableObject {
         }
         globalHotkeyManager.unregisterAll()
         mouseHardwareDetector.stopMonitoring()
+        iohidDeviceWatcher.stop()
         clipboardHistoryManager.stopMonitoring()
         downloadsWatcher.stopWatching()
         radialLauncherController.cancelAndClose()
@@ -1486,6 +1500,41 @@ public final class AppState: ObservableObject {
         } else {
             _ = permissionCoordinator.openDownloadsSettings()
         }
+    }
+
+    public func updateDeviceProfiles(_ mutate: (inout DeviceProfilesConfig) -> Void) {
+        mutate(&config.deviceProfiles)
+        persistAndSync()
+    }
+
+    public func resetDeviceProfilesToDefaults() {
+        config.deviceProfiles = DeviceProfilesConfig()
+        persistAndSync()
+    }
+
+    public func updateAdvancedScroll(_ mutate: (inout AdvancedScrollConfig) -> Void) {
+        mutate(&config.advancedScroll)
+        config.advancedScroll = config.advancedScroll.sanitized()
+        persistAndSync()
+    }
+
+    public func updateHorizontalTilt(_ mutate: (inout HorizontalTiltConfig) -> Void) {
+        mutate(&config.horizontalTilt)
+        config.horizontalTilt = config.horizontalTilt.sanitized()
+        persistAndSync()
+    }
+
+    public func updateScreenEdgeScroll(_ mutate: (inout ScreenEdgeScrollConfig) -> Void) {
+        mutate(&config.screenEdgeScroll)
+        config.screenEdgeScroll = config.screenEdgeScroll.sanitized()
+        persistAndSync()
+    }
+
+    public func resetAdvancedScrollAndEdgeDefaults() {
+        config.advancedScroll = AdvancedScrollConfig()
+        config.horizontalTilt = HorizontalTiltConfig()
+        config.screenEdgeScroll = ScreenEdgeScrollConfig()
+        persistAndSync()
     }
 
     public func updateGestures(_ mutate: (inout GestureConfig) -> Void) {

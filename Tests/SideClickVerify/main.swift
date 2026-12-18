@@ -1552,6 +1552,90 @@ do {
         nestedChildrenCount == 0 && ctaDenied.shouldShowGrantButton && !ctaActive.shouldShowGrantButton && phase3LocalizedOk,
         "AppWheel2 & Phase 3 L10n: strips >2-level nested groups, resolves Downloads CTA, and localizes 8 languages (US-7.2–7.4)"
     )
+
+    // 17. Phase 4 — Device Profiles, Advanced Scroll Filters & Tilt / Screen-Edge Scroll
+    print("\n[17] Phase 4 — Device Profiles, Advanced Scroll Filters & Tilt/Edge")
+    let defDevices = DeviceProfilesConfig()
+    let defAdvScroll = AdvancedScrollConfig()
+    let defTilt = HorizontalTiltConfig()
+    let defEdge = ScreenEdgeScrollConfig()
+    check(
+        !defDevices.isEnabled && !defAdvScroll.endOfPageBounceEnabled && !defAdvScroll.glideStopOnDirectionChangeEnabled &&
+        !defAdvScroll.remoteDesktopDoubleReversalGuardEnabled && !defAdvScroll.ignoreSyntheticScrollEnabled &&
+        !defAdvScroll.stickyScrollModifiersEnabled && !defAdvScroll.commandScrollPinchZoomEnabled &&
+        !defAdvScroll.reversePulseFilterEnabled && !defTilt.isEnabled && !defEdge.isEnabled,
+        "Phase 4 Defaults-OFF: DeviceProfiles, all 8 AdvancedScroll filters, HorizontalTilt & ScreenEdgeScroll default OFF"
+    )
+    let devProfile = DeviceProfile(
+        deviceKey: "dev-mx",
+        displayName: "MX Master",
+        category: .externalMouse,
+        reverseVerticalScroll: true,
+        buttonOverrides: [3: .custom(.systemAction(.copy))]
+    )
+    let appOverride = AppButtonProfile(
+        bundleIdentifier: "com.apple.Safari",
+        displayName: "Safari",
+        buttonOverrides: [3: .custom(.systemAction(.smartZoom))]
+    )
+    let resolvedAppWins = DevicePrecedenceResolver.resolveButtonAction(
+        buttonNumber: 3,
+        appProfile: appOverride,
+        deviceProfile: devProfile,
+        globalMappings: AppConfig.defaultMappings
+    )
+    let resolvedDeviceWins = DevicePrecedenceResolver.resolveButtonAction(
+        buttonNumber: 3,
+        appProfile: nil,
+        deviceProfile: devProfile,
+        globalMappings: AppConfig.defaultMappings
+    )
+    check(
+        resolvedAppWins == .systemAction(.smartZoom) && resolvedDeviceWins == .systemAction(.copy),
+        "DevicePrecedenceResolver: enforces strict App > Device > Global precedence (US-8.1)"
+    )
+    var advPipeline = AdvancedScrollFilterPipeline()
+    var pinchCfg = AdvancedScrollConfig()
+    pinchCfg.commandScrollPinchZoomEnabled = true
+    let pinchResult = advPipeline.process(
+        deltaY: 5,
+        deltaX: 0,
+        modifiers: [.command],
+        eventSource: .localHardware,
+        frontmostBundleId: "com.apple.Preview",
+        timestampMs: 1000,
+        config: pinchCfg
+    )
+    let isPinchOk: Bool
+    if case .pinchZoom(let mag) = pinchResult { isPinchOk = (mag != 0) } else { isPinchOk = false }
+    var revFilterCfg = AdvancedScrollConfig()
+    revFilterCfg.reversePulseFilterEnabled = true
+    var revPipeline = AdvancedScrollFilterPipeline()
+    _ = revPipeline.process(deltaY: -3, deltaX: 0, modifiers: [], eventSource: .localHardware, frontmostBundleId: nil, timestampMs: 100, config: revFilterCfg)
+    _ = revPipeline.process(deltaY: -3, deltaX: 0, modifiers: [], eventSource: .localHardware, frontmostBundleId: nil, timestampMs: 120, config: revFilterCfg)
+    let spikeBlocked = revPipeline.process(deltaY: 1, deltaX: 0, modifiers: [], eventSource: .localHardware, frontmostBundleId: nil, timestampMs: 140, config: revFilterCfg)
+    check(
+        isPinchOk && spikeBlocked == .suppress,
+        "AdvancedScrollFilterPipeline: Cmd+scroll pinch zoom & erratic reverse-pulse filter work cleanly (US-9.7, US-9.8)"
+    )
+    var tiltRec = HorizontalTiltRecognizer()
+    let tiltCfg = HorizontalTiltConfig(isEnabled: true, tiltLeftAction: .systemAction(.spaceLeft), tiltRightAction: .systemAction(.spaceRight), cooldownMs: 200)
+    let tiltHit = tiltRec.processHorizontalPulse(deltaX: -1, timestampMs: 1000, config: tiltCfg)
+    let tiltDebounced = tiltRec.processHorizontalPulse(deltaX: -1, timestampMs: 1050, config: tiltCfg)
+    let edgeCfg = ScreenEdgeScrollConfig(isEnabled: true, menuBarScrollBrightness: true, leftEdgeScrollVolume: true, rightEdgeScrollVolume: true, disableInFullscreen: true)
+    let edgeFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let edgeMenuBar = ScreenEdgeScrollResolver.resolve(cursor: CGPoint(x: 500, y: 10), screenFrame: edgeFrame, isFullscreen: false, deltaY: 2, config: edgeCfg)
+    let edgeFullscreenBlocked = ScreenEdgeScrollResolver.resolve(cursor: CGPoint(x: 500, y: 10), screenFrame: edgeFrame, isFullscreen: true, deltaY: 2, config: edgeCfg)
+    let phase4LocalizedOk = AppLanguage.allCases.allSatisfy { lang in
+        DevicesStringKey.allCases.allSatisfy { !DevicesStrings.text($0, language: lang).isEmpty } &&
+        AdvancedScrollStringKey.allCases.allSatisfy { !AdvancedScrollStrings.text($0, language: lang).isEmpty } &&
+        TiltEdgeStringKey.allCases.allSatisfy { !TiltEdgeStrings.text($0, language: lang).isEmpty }
+    }
+    check(
+        tiltHit == .systemAction(.spaceLeft) && tiltDebounced == nil &&
+        edgeMenuBar == .adjustBrightness(stepUp: true) && edgeFullscreenBlocked == .none && phase4LocalizedOk,
+        "TiltAndEdgeScrollEngine & Phase 4 L10n: tilt cooldown, menu-bar brightness, fullscreen block & 8-language copy (US-10.1, US-10.2)"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

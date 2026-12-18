@@ -27,3 +27,7 @@ Physical-device, sleep/wake, ProMotion 120 Hz, and multi-monitor verification ch
 ## Phase 3 — Macros & App Wheel 2.0
 13. [ ] Macros tab: enable Macros (OFF by default), add a starter template, press `Esc` mid-wait to confirm immediate abort + HUD notice, and test a `Type Text` macro while focused in a password field (Secure Input) to verify automatic skip + HUD warning.
 14. [ ] App Wheel 2.0: verify inline "Grant Permission" CTA appears when Downloads access is not active and disappears after granting access; test Web Link, Macro, Apple Shortcut, and 2-level Group sub-wheel slices.
+
+## Phase 4 — Device Profiles, Advanced Scrolling & Tilt / Screen-Edge Scroll
+15. [ ] Devices tab: connect 2 external mice + Built-in Trackpad / Magic Mouse rows; verify `App > Device > Global` precedence and independent vertical/horizontal scroll direction toggles.
+16. [ ] Scrolling tab: verify all 8 Advanced Scroll Filters (`US-9.1`–`9.8`), Tilt Wheel (`US-10.1`), and Screen-Edge / Menu-Bar Scrolling (`US-10.2`) default OFF and behave cleanly when enabled (with automatic fullscreen suppression).

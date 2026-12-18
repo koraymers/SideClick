@@ -44,11 +44,11 @@ Baseline: `v1.1.3` (+ automatic HID mouse button detection, 161/161 tests)
 - [x] `US-7.4` (`Agent-UI`): Recent Downloads inline "Grant Permission" action
 
 ## Phase 4 — Device Profiles, Advanced Scrolling & Horizontal/Tilt Wheel
-- [ ] `US-8.1` (`Agent-Rules`): `IOHIDDeviceWatcher` (`VID/PID/name`) + per-device profiles (`App > Device > Global` precedence)
-- [ ] `US-8.2` (`Agent-Rules`): Per-device vertical/horizontal direction toggles (including Trackpad & Magic Mouse rows)
-- [ ] `US-9.1`–`US-9.8` (`Agent-Core`): Advanced scroll filters (Precision modifier, End bounce, Glide stop, Remote/VM double-reversal guard, Synthetic filter, Sticky modifiers, `⌘+scroll` pinch zoom, Reverse-pulse filter) — all default OFF
-- [ ] `US-10.1` (`Agent-Actions`): Horizontal / Tilt wheel mapping to virtual button actions
-- [ ] `US-10.2` (`Agent-Actions`): Screen-edge & menu-bar scroll (brightness / volume + Mini HUD, disabled in fullscreen, default OFF)
+- [x] `US-8.1` (`Agent-Rules`): `IOHIDDeviceWatcher` (`VID/PID/name`) + per-device profiles (`App > Device > Global` precedence)
+- [x] `US-8.2` (`Agent-Rules`): Per-device vertical/horizontal direction toggles (including Trackpad & Magic Mouse rows)
+- [x] `US-9.1`–`US-9.8` (`Agent-Core`): Advanced scroll filters (Precision modifier, End bounce, Glide stop, Remote/VM double-reversal guard, Synthetic filter, Sticky modifiers, `⌘+scroll` pinch zoom, Reverse-pulse filter) — all default OFF
+- [x] `US-10.1` (`Agent-Actions`): Horizontal / Tilt wheel mapping to virtual button actions
+- [x] `US-10.2` (`Agent-Actions`): Screen-edge & menu-bar scroll (brightness / volume + Mini HUD, disabled in fullscreen, default OFF)
 
 ## Phase 5 — Optional Hardware, Backup, Security Audit & Final Build
 - [ ] `US-11.1`–`US-11.4` (`Agent-Platform`): Isolated optional Logitech HID++ module (default OFF, banner, thumb wheel/gesture, wake restore, BLE M720 compat)

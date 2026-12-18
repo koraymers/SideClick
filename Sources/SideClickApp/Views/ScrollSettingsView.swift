@@ -185,6 +185,7 @@ struct ScrollSettingsView: View {
                             isAdvancedExpanded = false
                         }
                         appState.resetScrollDefaults()
+                        appState.resetAdvancedScrollAndEdgeDefaults()
                     } label: {
                         Label(
                             QuickWinsStrings.text(.resetToDefaultsTitle),
@@ -193,6 +194,67 @@ struct ScrollSettingsView: View {
                     }
                     .accessibilityLabel(QuickWinsStrings.text(.resetToDefaultsAccessibilityLabel))
                     .accessibilityHint(QuickWinsStrings.text(.resetToDefaultsAccessibilityHint))
+                }
+            }
+
+            // Phase 4: US-9.1–9.8 Advanced Scroll Filters & US-10.1–10.2 Tilt / Screen-Edge Scroll (all default OFF)
+            Section(AdvancedScrollStrings.text(.sectionTitle)) {
+                Toggle(AdvancedScrollStrings.text(.endOfPageBounceTitle), isOn: Binding(
+                    get: { appState.config.advancedScroll.endOfPageBounceEnabled },
+                    set: { val in appState.updateAdvancedScroll { $0.endOfPageBounceEnabled = val } }
+                ))
+                Toggle(AdvancedScrollStrings.text(.instantGlideStopTitle), isOn: Binding(
+                    get: { appState.config.advancedScroll.glideStopOnDirectionChangeEnabled },
+                    set: { val in appState.updateAdvancedScroll { $0.glideStopOnDirectionChangeEnabled = val } }
+                ))
+                Toggle(AdvancedScrollStrings.text(.remoteDesktopGuardTitle), isOn: Binding(
+                    get: { appState.config.advancedScroll.remoteDesktopDoubleReversalGuardEnabled },
+                    set: { val in appState.updateAdvancedScroll { $0.remoteDesktopDoubleReversalGuardEnabled = val } }
+                ))
+                Toggle(AdvancedScrollStrings.text(.ignoreAutomatedScrollTitle), isOn: Binding(
+                    get: { appState.config.advancedScroll.ignoreSyntheticScrollEnabled },
+                    set: { val in appState.updateAdvancedScroll { $0.ignoreSyntheticScrollEnabled = val } }
+                ))
+                Toggle(AdvancedScrollStrings.text(.stickyScrollModifiersTitle), isOn: Binding(
+                    get: { appState.config.advancedScroll.stickyScrollModifiersEnabled },
+                    set: { val in appState.updateAdvancedScroll { $0.stickyScrollModifiersEnabled = val } }
+                ))
+                Toggle(AdvancedScrollStrings.text(.commandScrollPinchZoomTitle), isOn: Binding(
+                    get: { appState.config.advancedScroll.commandScrollPinchZoomEnabled },
+                    set: { val in appState.updateAdvancedScroll { $0.commandScrollPinchZoomEnabled = val } }
+                ))
+                Toggle(AdvancedScrollStrings.text(.reversePulseFilterTitle), isOn: Binding(
+                    get: { appState.config.advancedScroll.reversePulseFilterEnabled },
+                    set: { val in appState.updateAdvancedScroll { $0.reversePulseFilterEnabled = val } }
+                ))
+            }
+
+            Section(TiltEdgeStrings.text(.screenEdgeSectionTitle)) {
+                Toggle(TiltEdgeStrings.text(.tiltWheelEnableTitle), isOn: Binding(
+                    get: { appState.config.horizontalTilt.isEnabled },
+                    set: { val in appState.updateHorizontalTilt { $0.isEnabled = val } }
+                ))
+                Toggle(TiltEdgeStrings.text(.screenEdgeEnableTitle), isOn: Binding(
+                    get: { appState.config.screenEdgeScroll.isEnabled },
+                    set: { val in appState.updateScreenEdgeScroll { $0.isEnabled = val } }
+                ))
+                if appState.config.screenEdgeScroll.isEnabled {
+                    Toggle(TiltEdgeStrings.text(.menuBarScrollBrightnessTitle), isOn: Binding(
+                        get: { appState.config.screenEdgeScroll.menuBarScrollBrightness },
+                        set: { val in appState.updateScreenEdgeScroll { $0.menuBarScrollBrightness = val } }
+                    ))
+                    Toggle(TiltEdgeStrings.text(.leftEdgeScrollVolumeTitle), isOn: Binding(
+                        get: { appState.config.screenEdgeScroll.leftEdgeScrollVolume },
+                        set: { val in appState.updateScreenEdgeScroll { $0.leftEdgeScrollVolume = val } }
+                    ))
+                    Toggle(TiltEdgeStrings.text(.rightEdgeScrollVolumeTitle), isOn: Binding(
+                        get: { appState.config.screenEdgeScroll.rightEdgeScrollVolume },
+                        set: { val in appState.updateScreenEdgeScroll { $0.rightEdgeScrollVolume = val } }
+                    ))
+                    Toggle(TiltEdgeStrings.text(.disableInFullscreenTitle), isOn: Binding(
+                        get: { appState.config.screenEdgeScroll.disableInFullscreen },
+                        set: { val in appState.updateScreenEdgeScroll { $0.disableInFullscreen = val } }
+                    ))
                 }
             }
         }

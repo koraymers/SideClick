@@ -218,7 +218,7 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
 
 /// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 9
+    public static let currentSchemaVersion = 10
     /// Varsayılan global duraklatma kısayolu: ⌃⌥⌘P
     public static let defaultPauseHotkey = KeyCombo(
         keyCode: UInt16(kVK_ANSI_P),
@@ -246,6 +246,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var pointer: PointerConfig
     public var macros: MacroConfig
     public var appWheel2: AppWheel2Config
+    public var deviceProfiles: DeviceProfilesConfig
+    public var advancedScroll: AdvancedScrollConfig
+    public var horizontalTilt: HorizontalTiltConfig
+    public var screenEdgeScroll: ScreenEdgeScrollConfig
 
     public init(
         schemaVersion: Int = AppConfig.currentSchemaVersion,
@@ -268,7 +272,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
         gestures: GestureConfig = GestureConfig(),
         pointer: PointerConfig = PointerConfig(),
         macros: MacroConfig = MacroConfig(),
-        appWheel2: AppWheel2Config = AppWheel2Config()
+        appWheel2: AppWheel2Config = AppWheel2Config(),
+        deviceProfiles: DeviceProfilesConfig = DeviceProfilesConfig(),
+        advancedScroll: AdvancedScrollConfig = AdvancedScrollConfig(),
+        horizontalTilt: HorizontalTiltConfig = HorizontalTiltConfig(),
+        screenEdgeScroll: ScreenEdgeScrollConfig = ScreenEdgeScrollConfig()
     ) {
         self.schemaVersion = schemaVersion
         self.isPaused = isPaused
@@ -291,6 +299,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.pointer = pointer
         self.macros = macros
         self.appWheel2 = appWheel2
+        self.deviceProfiles = deviceProfiles
+        self.advancedScroll = advancedScroll
+        self.horizontalTilt = horizontalTilt
+        self.screenEdgeScroll = screenEdgeScroll
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -315,6 +327,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case pointer
         case macros
         case appWheel2
+        case deviceProfiles
+        case advancedScroll
+        case horizontalTilt
+        case screenEdgeScroll
     }
 
     public init(from decoder: Decoder) throws {
@@ -354,6 +370,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.pointer = (try container.decodeIfPresent(PointerConfig.self, forKey: .pointer) ?? PointerConfig()).sanitized()
         self.macros = (try container.decodeIfPresent(MacroConfig.self, forKey: .macros) ?? MacroConfig()).sanitized()
         self.appWheel2 = (try container.decodeIfPresent(AppWheel2Config.self, forKey: .appWheel2) ?? AppWheel2Config()).sanitized()
+        self.deviceProfiles = try container.decodeIfPresent(DeviceProfilesConfig.self, forKey: .deviceProfiles) ?? DeviceProfilesConfig()
+        self.advancedScroll = (try container.decodeIfPresent(AdvancedScrollConfig.self, forKey: .advancedScroll) ?? AdvancedScrollConfig()).sanitized()
+        self.horizontalTilt = (try container.decodeIfPresent(HorizontalTiltConfig.self, forKey: .horizontalTilt) ?? HorizontalTiltConfig()).sanitized()
+        self.screenEdgeScroll = (try container.decodeIfPresent(ScreenEdgeScrollConfig.self, forKey: .screenEdgeScroll) ?? ScreenEdgeScrollConfig()).sanitized()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -381,6 +401,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         try container.encode(pointer, forKey: .pointer)
         try container.encode(macros, forKey: .macros)
         try container.encode(appWheel2, forKey: .appWheel2)
+        try container.encode(deviceProfiles, forKey: .deviceProfiles)
+        try container.encode(advancedScroll, forKey: .advancedScroll)
+        try container.encode(horizontalTilt, forKey: .horizontalTilt)
+        try container.encode(screenEdgeScroll, forKey: .screenEdgeScroll)
     }
 
     public static var defaultMappings: [ButtonMapping] {

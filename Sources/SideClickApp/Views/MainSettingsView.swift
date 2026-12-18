@@ -16,6 +16,7 @@ struct MainSettingsView: View {
         .appWheel,
         .scroll,
         .pointer,
+        .devices,
         .hoverToFocus,
         .exceptions,
         .monitor,
@@ -249,6 +250,7 @@ struct MainSettingsView: View {
         case .appWheel: return Color(red: 0.36, green: 0.44, blue: 0.98)
         case .scroll: return Color(red: 0.06, green: 0.65, blue: 0.88)
         case .pointer: return Color(red: 0.86, green: 0.28, blue: 0.56)
+        case .devices: return Color(red: 0.22, green: 0.58, blue: 0.86)
         case .hoverToFocus: return Color(red: 0.10, green: 0.68, blue: 0.62)
         case .exceptions: return Color(red: 0.55, green: 0.36, blue: 0.96)
         case .monitor: return Color(red: 0.08, green: 0.72, blue: 0.48)
@@ -281,6 +283,8 @@ struct MainSettingsView: View {
                     ScrollSettingsView()
                 case .pointer:
                     PointerSettingsView()
+                case .devices:
+                    DevicesSettingsView()
                 case .hoverToFocus:
                     HoverToFocusSettingsView()
                 case .exceptions:
