@@ -22,6 +22,8 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
     case redo
     case selectAll
     case save
+    case lineStart
+    case lineEnd
 
     // Masaüstü ve Pencereler
     case missionControl
@@ -39,6 +41,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
     case zoomIn
     case zoomOut
     case zoomReset
+    case smartZoom
 
     // Medya, Ses ve Parlaklık
     case mediaPlayPause
@@ -107,6 +110,8 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .redo: return "Yinele (⌘⇧Z)"
             case .selectAll: return "Tümünü Seç (⌘A)"
             case .save: return "Kaydet (⌘S)"
+            case .lineStart: return ActionsStrings.text(.lineStartActionTitle, language: language)
+            case .lineEnd: return ActionsStrings.text(.lineEndActionTitle, language: language)
 
             case .missionControl: return "Mission Control (Tüm Masaüstleri)"
             case .appExpose: return "Uygulama Pencerelerini Göster (App Exposé)"
@@ -122,6 +127,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .zoomIn: return "Yakınlaştır (⌘+)"
             case .zoomOut: return "Uzaklaştır (⌘-)"
             case .zoomReset: return "Gerçek Boyut (⌘0)"
+            case .smartZoom: return ActionsStrings.text(.smartZoom, language: language)
 
             case .mediaPlayPause: return "Oynat / Duraklat"
             case .mediaNext: return "Sonraki Parça"
@@ -170,6 +176,8 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .redo: return "Redo (⌘⇧Z)"
             case .selectAll: return "Select All (⌘A)"
             case .save: return "Save (⌘S)"
+            case .lineStart: return ActionsStrings.text(.lineStartActionTitle, language: language)
+            case .lineEnd: return ActionsStrings.text(.lineEndActionTitle, language: language)
 
             case .missionControl: return "Mission Control (All Spaces)"
             case .appExpose: return "Show App Windows (App Exposé)"
@@ -185,6 +193,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .zoomIn: return "Zoom In (⌘+)"
             case .zoomOut: return "Zoom Out (⌘-)"
             case .zoomReset: return "Actual Size (⌘0)"
+            case .smartZoom: return ActionsStrings.text(.smartZoom, language: language)
 
             case .mediaPlayPause: return "Play / Pause"
             case .mediaNext: return "Next Track"
@@ -233,6 +242,8 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .redo: return "Rehacer (⌘⇧Z)"
             case .selectAll: return "Seleccionar todo (⌘A)"
             case .save: return "Guardar (⌘S)"
+            case .lineStart: return ActionsStrings.text(.lineStartActionTitle, language: language)
+            case .lineEnd: return ActionsStrings.text(.lineEndActionTitle, language: language)
 
             case .missionControl: return "Mission Control (Todos los espacios)"
             case .appExpose: return "Mostrar ventanas de la app (App Exposé)"
@@ -248,6 +259,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .zoomIn: return "Acercar (⌘+)"
             case .zoomOut: return "Alejar (⌘-)"
             case .zoomReset: return "Tamaño real (⌘0)"
+            case .smartZoom: return ActionsStrings.text(.smartZoom, language: language)
 
             case .mediaPlayPause: return "Reproducir / Pausar"
             case .mediaNext: return "Pista siguiente"
@@ -296,6 +308,8 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .redo: return "重做 (⌘⇧Z)"
             case .selectAll: return "全选 (⌘A)"
             case .save: return "保存 (⌘S)"
+            case .lineStart: return ActionsStrings.text(.lineStartActionTitle, language: language)
+            case .lineEnd: return ActionsStrings.text(.lineEndActionTitle, language: language)
 
             case .missionControl: return "调度中心 (Mission Control)"
             case .appExpose: return "显示当前应用所有窗口 (App Exposé)"
@@ -311,6 +325,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .zoomIn: return "放大 (⌘+)"
             case .zoomOut: return "缩小 (⌘-)"
             case .zoomReset: return "实际大小 (⌘0)"
+            case .smartZoom: return ActionsStrings.text(.smartZoom, language: language)
 
             case .mediaPlayPause: return "播放 / 暂停"
             case .mediaNext: return "下一曲"
@@ -359,6 +374,8 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .redo: return "Wiederholen (⌘⇧Z)"
             case .selectAll: return "Alles auswählen (⌘A)"
             case .save: return "Sichern (⌘S)"
+            case .lineStart: return ActionsStrings.text(.lineStartActionTitle, language: language)
+            case .lineEnd: return ActionsStrings.text(.lineEndActionTitle, language: language)
 
             case .missionControl: return "Mission Control (Alle Spaces)"
             case .appExpose: return "App-Fenster anzeigen (App Exposé)"
@@ -374,6 +391,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .zoomIn: return "Vergrößern (⌘+)"
             case .zoomOut: return "Verkleinern (⌘-)"
             case .zoomReset: return "Originalgröße (⌘0)"
+            case .smartZoom: return ActionsStrings.text(.smartZoom, language: language)
 
             case .mediaPlayPause: return "Wiedergabe / Pause"
             case .mediaNext: return "Nächster Titel"
@@ -422,6 +440,8 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .redo: return "Rétablir (⌘⇧Z)"
             case .selectAll: return "Tout sélectionner (⌘A)"
             case .save: return "Enregistrer (⌘S)"
+            case .lineStart: return ActionsStrings.text(.lineStartActionTitle, language: language)
+            case .lineEnd: return ActionsStrings.text(.lineEndActionTitle, language: language)
 
             case .missionControl: return "Mission Control (Tous les espaces)"
             case .appExpose: return "Afficher les fenêtres de l'app (App Exposé)"
@@ -437,6 +457,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .zoomIn: return "Zoom avant (⌘+)"
             case .zoomOut: return "Zoom arrière (⌘-)"
             case .zoomReset: return "Taille réelle (⌘0)"
+            case .smartZoom: return ActionsStrings.text(.smartZoom, language: language)
 
             case .mediaPlayPause: return "Lecture / Pause"
             case .mediaNext: return "Piste suivante"
@@ -485,6 +506,8 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .redo: return "Ripristina (⌘⇧Z)"
             case .selectAll: return "Seleziona tutto (⌘A)"
             case .save: return "Salva (⌘S)"
+            case .lineStart: return ActionsStrings.text(.lineStartActionTitle, language: language)
+            case .lineEnd: return ActionsStrings.text(.lineEndActionTitle, language: language)
 
             case .missionControl: return "Mission Control (Tutti gli spazi)"
             case .appExpose: return "Mostra finestre app (App Exposé)"
@@ -500,6 +523,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .zoomIn: return "Ingrandisci (⌘+)"
             case .zoomOut: return "Riduci (⌘-)"
             case .zoomReset: return "Dimensioni reali (⌘0)"
+            case .smartZoom: return ActionsStrings.text(.smartZoom, language: language)
 
             case .mediaPlayPause: return "Riproduci / Pausa"
             case .mediaNext: return "Traccia successiva"
@@ -548,6 +572,8 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .redo: return "Повторить (⌘⇧Z)"
             case .selectAll: return "Выбрать всё (⌘A)"
             case .save: return "Сохранить (⌘S)"
+            case .lineStart: return ActionsStrings.text(.lineStartActionTitle, language: language)
+            case .lineEnd: return ActionsStrings.text(.lineEndActionTitle, language: language)
 
             case .missionControl: return "Mission Control (Все пространства)"
             case .appExpose: return "Окна приложения (App Exposé)"
@@ -563,6 +589,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .zoomIn: return "Увеличить (⌘+)"
             case .zoomOut: return "Уменьшить (⌘-)"
             case .zoomReset: return "Исходный размер (⌘0)"
+            case .smartZoom: return ActionsStrings.text(.smartZoom, language: language)
 
             case .mediaPlayPause: return "Воспроизведение / Пауза"
             case .mediaNext: return "Следующий трек"
@@ -602,12 +629,12 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
         case .navigateBack, .navigateForward, .browserMiddleClick, .newTab, .closeTab, .reopenClosedTab,
              .reloadPage, .nextTab, .previousTab, .findInPage:
             return L10n.text(.catNavigation, language: language)
-        case .copy, .paste, .cut, .undo, .redo, .selectAll, .save:
+        case .copy, .paste, .cut, .undo, .redo, .selectAll, .save, .lineStart, .lineEnd:
             return L10n.text(.catEditing, language: language)
         case .missionControl, .appExpose, .showDesktop, .launchpad, .spaceLeft, .spaceRight,
              .switchApp, .minimizeWindow, .toggleFullscreen, .hideApp:
             return L10n.text(.catDesktopWindows, language: language)
-        case .zoomIn, .zoomOut, .zoomReset:
+        case .zoomIn, .zoomOut, .zoomReset, .smartZoom:
             return L10n.text(.catZoom, language: language)
         case .mediaPlayPause, .mediaNext, .mediaPrevious, .volumeUp, .volumeDown, .volumeMute,
              .brightnessUp, .brightnessDown, .keyboardBrightnessUp, .keyboardBrightnessDown:
@@ -641,6 +668,8 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
         case .redo: return "arrow.uturn.forward"
         case .selectAll: return "selection.pin.in.out"
         case .save: return "square.and.arrow.down"
+        case .lineStart: return "arrow.left.to.line"
+        case .lineEnd: return "arrow.right.to.line"
 
         case .missionControl: return "rectangle.3.group"
         case .appExpose: return "macwindow.on.rectangle"
@@ -656,6 +685,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
         case .zoomIn: return "plus.magnifyingglass"
         case .zoomOut: return "minus.magnifyingglass"
         case .zoomReset: return "1.magnifyingglass"
+        case .smartZoom: return "magnifyingglass.circle"
 
         case .mediaPlayPause: return "playpause.fill"
         case .mediaNext: return "forward.fill"
