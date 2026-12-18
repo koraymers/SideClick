@@ -41,6 +41,13 @@ struct PermissionsView: View {
                     }
                 )
 
+                // Just-in-Time Optional Permissions (US-0.2)
+                justInTimePermissionCard(kind: .downloads)
+                justInTimePermissionCard(kind: .automation)
+
+                // Fn (🌐) Key Conflict Detection (US-0.3)
+                fnConflictCard
+
                 HStack(spacing: 10) {
                     if appState.permissionStatus.minimumGranted {
                         Label(L10n.text(.permissionsMinimumWorkingBanner), systemImage: "checkmark.seal.fill")
@@ -102,6 +109,85 @@ struct PermissionsView: View {
         }
         .onAppear {
             appState.refreshPermissions()
+            appState.permissionCoordinator.isPermissionsViewOpen = true
+            appState.permissionCoordinator.refreshStatus()
+        }
+        .onDisappear {
+            appState.permissionCoordinator.isPermissionsViewOpen = false
+        }
+    }
+
+    private func justInTimePermissionCard(kind: JustInTimePermissionKind) -> some View {
+        let state = appState.permissionCoordinator.states[kind] ?? .notRequested
+        return GroupBox {
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: state == .granted ? "checkmark.circle.fill" : (state == .denied ? "exclamationmark.triangle.fill" : "clock.badge.questionmark"))
+                    .font(.title2)
+                    .foregroundStyle(state == .granted ? .green : (state == .denied ? .orange : .secondary))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(kind.localizedTitle())
+                        .font(.headline)
+                    Text(kind.localizedDescription())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Text(state.localizedBadge())
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background((state == .granted ? Color.green : (state == .denied ? Color.orange : Color.secondary)).opacity(0.15))
+                    .foregroundStyle(state == .granted ? .green : (state == .denied ? .orange : .secondary))
+                    .clipShape(Capsule())
+
+                if state != .granted {
+                    Button(PlatformStrings.text(.permissionOpenSystemSettings)) {
+                        switch kind {
+                        case .accessibility:
+                            _ = appState.permissionCoordinator.openAccessibilitySettings()
+                        case .downloads:
+                            _ = appState.permissionCoordinator.openDownloadsSettings()
+                        case .automation:
+                            _ = appState.permissionCoordinator.openAutomationSettings()
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+            .padding(6)
+        }
+    }
+
+    private var fnConflictCard: some View {
+        let status = appState.permissionCoordinator.fnConflictStatus
+        return GroupBox {
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: status.isConflict ? "exclamationmark.triangle.fill" : "globe")
+                    .font(.title2)
+                    .foregroundStyle(status.isConflict ? .orange : .green)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(status.localizedTitle())
+                        .font(.headline)
+                    Text(status.localizedMessage())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if status.isConflict {
+                    Button(PlatformStrings.text(.fnKeyConflictOpenKeyboardSettings)) {
+                        FnKeyConflictStatus.openKeyboardSettings()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            }
+            .padding(6)
         }
     }
 

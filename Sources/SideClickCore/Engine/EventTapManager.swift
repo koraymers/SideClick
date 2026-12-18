@@ -21,6 +21,16 @@ public enum TapHealthStatus: Equatable, Sendable {
     case recovered(count: Int, lastReason: TapDisableReason)
     case failedToCreate
     case stopped
+
+    /// Menü çubuğunda uyarı ikonu / "What happened?" açıklaması gösterilip gösterilmeyeceği.
+    public var requiresAttention: Bool {
+        switch self {
+        case .failedToCreate, .recovered:
+            return true
+        case .healthy, .stopped:
+            return false
+        }
+    }
 }
 
 /// Sistem genelindeki fare buton tıklamalarını ve harici fare kaydırma olaylarını yakalayan CGEventTap yöneticisi.

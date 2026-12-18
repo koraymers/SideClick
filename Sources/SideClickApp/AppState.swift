@@ -51,6 +51,7 @@ public final class AppState: ObservableObject {
     @Published public var config: AppConfig
     @Published public var permissionStatus: PermissionStatus
     @Published public var tapState: EventTapState = .stopped
+    @Published public var tapHealthStatus: TapHealthStatus = .stopped
     @Published public var selectedTab: SettingsTab = .mappings
     @Published public var isCapturingButton: Bool = false
     @Published public var capturedTrigger: MouseTrigger?
@@ -100,6 +101,7 @@ public final class AppState: ObservableObject {
     public let clipboardHistoryManager: ClipboardHistoryManager
     public let downloadsWatcher: DownloadsWatcher
     public let mouseHardwareDetector: MouseHardwareDetector
+    public let permissionCoordinator: PermissionCoordinator
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -141,6 +143,7 @@ public final class AppState: ObservableObject {
         self.clipboardHistoryManager = ClipboardHistoryManager(maxItems: loaded.appWheelDynamicModes.clipboardMaxItems)
         self.downloadsWatcher = DownloadsWatcher(maxItems: loaded.appWheelDynamicModes.downloadsMaxItems)
         self.mouseHardwareDetector = MouseHardwareDetector()
+        self.permissionCoordinator = PermissionCoordinator()
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
@@ -282,6 +285,12 @@ public final class AppState: ObservableObject {
         eventTapManager.onStateChanged = { [weak self] newState in
             Task { @MainActor in
                 self?.tapState = newState
+            }
+        }
+
+        eventTapManager.onHealthChanged = { [weak self] health in
+            Task { @MainActor in
+                self?.tapHealthStatus = health
             }
         }
 
@@ -684,6 +693,28 @@ public final class AppState: ObservableObject {
     /// açılıştaki otomatik kontrolde yalnızca yeni sürüm bulunduğunda popup çıkarır.
     public func checkForUpdates(userInitiated: Bool) {
         guard !isCheckingForUpdates else { return }
+
+        let policy = UpdateChecker.evaluateCheckPolicy(
+            userInitiated: userInitiated,
+            autoCheckEnabled: config.checkForUpdatesOnLaunch
+        )
+        switch policy {
+        case .skippedAutoCheckDisabled:
+            return
+        case .managedByHomebrew(let title, let message, _):
+            guard userInitiated else { return }
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = title
+            alert.informativeText = message
+            alert.addButton(withTitle: L10n.text(.close))
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            return
+        case .performNetworkCheck:
+            break
+        }
+
         isCheckingForUpdates = true
 
         Task { @MainActor [weak self] in

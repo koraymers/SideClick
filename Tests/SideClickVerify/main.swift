@@ -1314,6 +1314,65 @@ do {
         hwBadgesLocalized,
         "VisualMouseMapModel: adapts visible buttons dynamically to 3-button, 8-button & disconnected mice (8 languages)"
     )
+
+    // 13. Phase 0 — Permissions, Tap Resilience, 120Hz Scroll, Sleep Wipe & Onboarding Feel Presets
+    print("\n[13] Phase 0 — Platform Resilience, Tap Health, 120Hz Scroll & Onboarding")
+    check(
+        JustInTimePermissionKind.accessibility.isRequiredAtFirstLaunch &&
+        !JustInTimePermissionKind.downloads.isRequiredAtFirstLaunch &&
+        !JustInTimePermissionKind.automation.isRequiredAtFirstLaunch,
+        "PermissionCoordinator: only Accessibility is required at first launch (US-0.1, US-0.2)"
+    )
+    check(
+        FnKeyConflictStatus.resolveFnConflict(appleFnUsageType: 0) == .configured &&
+        FnKeyConflictStatus.resolveFnConflict(appleFnUsageType: 2).isConflict,
+        "FnKeyConflictStatus: detects AppleFnUsageType conflict accurately (US-0.3)"
+    )
+    let hbDecision = UpdateChecker.evaluateCheckPolicy(
+        userInitiated: false,
+        autoCheckEnabled: false
+    )
+    let hbInstalled = UpdateChecker.isInstalledViaHomebrew(
+        bundlePath: "/opt/homebrew/Caskroom/sideclick/1.1.3/SideClick.app"
+    )
+    check(
+        hbDecision == .skippedAutoCheckDisabled && hbInstalled,
+        "UpdateChecker: zero-network when auto-check disabled & detects Homebrew Cask installs (US-1.2)"
+    )
+    let tapMgr = EventTapManager(config: AppConfig())
+    let recoveredStatus = tapMgr.recordTapRecovery(reason: .timeout)
+    tapMgr.recordTapCreationFailure()
+    let failedStatus = tapMgr.healthStatus
+    check(
+        recoveredStatus == .recovered(count: 1, lastReason: .timeout) &&
+        failedStatus == .failedToCreate &&
+        failedStatus.requiresAttention,
+        "EventTapManager: tracks tapDisabledByTimeout recovery & failed creation safely (US-0.4)"
+    )
+    let scroll60 = ScrollEngine.smoothingTickInterval(forRefreshRateHz: 60)
+    let scroll120 = ScrollEngine.smoothingTickInterval(forRefreshRateHz: 120)
+    check(
+        scroll60 > scroll120 && abs(scroll120 - (1.0 / 120.0)) < 0.0001,
+        "ScrollEngine: ProMotion 120 Hz normalizes per-frame scroll tick interval cleanly (US-0.5)"
+    )
+    var feelCfg = AppConfig()
+    OnboardingFeelPreset.likeWindows.apply(to: &feelCfg.scroll, mappings: &feelCfg.mappings)
+    let winReverse = feelCfg.scroll.reverseScrollEnabled
+    OnboardingFeelPreset.likeMac.apply(to: &feelCfg.scroll, mappings: &feelCfg.mappings)
+    let macReverse = feelCfg.scroll.reverseScrollEnabled
+    check(
+        winReverse == true && macReverse == false,
+        "OnboardingFeelPreset: Like Windows vs Like Mac presets apply cleanly (US-1.3)"
+    )
+    let phase0LocalizedOk = AppLanguage.allCases.allSatisfy { lang in
+        PlatformStringKey.allCases.allSatisfy { !PlatformStrings.text($0, language: lang).isEmpty } &&
+        CoreResilienceStringKey.allCases.allSatisfy { !CoreResilienceStrings.text($0, language: lang).isEmpty } &&
+        OnboardingStringKey.allCases.allSatisfy { !OnboardingStrings.text($0, language: lang).isEmpty }
+    }
+    check(
+        phase0LocalizedOk,
+        "Phase 0 L10n: all Platform, CoreResilience & Onboarding strings localized in all 8 languages"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

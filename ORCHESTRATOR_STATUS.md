@@ -3,15 +3,15 @@
 Baseline: `v1.1.3` (+ automatic HID mouse button detection, 161/161 tests)
 
 ## Phase 0 — Architecture, Reliability, Permissions & Onboarding
-- [ ] `US-0.0` (`Agent-QA`): Clean baseline + `ARCHITECTURE.md`
-- [ ] `US-0.1` (`Agent-Platform`): Accessibility-only startup + central `PermissionManager`
-- [ ] `US-0.2` (`Agent-Platform`): Just-in-Time permissions (`~/Downloads`, Automation) + live badges
-- [ ] `US-0.3` (`Agent-Platform`): Fn (🌐) conflict detection (`AppleFnUsageType`) + Keyboard Settings deep link
-- [ ] `US-0.4` (`Agent-Core`): Tap self-healing (`tapDisabledByTimeout` / `tapDisabledByUserInput`) + menu bar alert
-- [ ] `US-0.5` (`Agent-Core`): Sleep/wake & ProMotion 120 Hz display-link recovery
-- [ ] `US-0.6` (`Agent-Platform`): `SMAppService` launch verification & moved-bundle re-registration
-- [ ] `US-1.2` (`Agent-Platform`): EdDSA / Sparkle-compatible update channel & Homebrew update awareness (zero network when off)
-- [ ] `US-1.3` (`Agent-UI`): Onboarding "How should it feel?" (Like Mac / Like Windows / Set up later) + embedded Mouse Test
+- [x] `US-0.0` (`Agent-QA`): Clean baseline + `ARCHITECTURE.md`
+- [x] `US-0.1` (`Agent-Platform`): Accessibility-only startup + central `PermissionManager`
+- [x] `US-0.2` (`Agent-Platform`): Just-in-Time permissions (`~/Downloads`, Automation) + live badges
+- [x] `US-0.3` (`Agent-Platform`): Fn (🌐) conflict detection (`AppleFnUsageType`) + Keyboard Settings deep link
+- [x] `US-0.4` (`Agent-Core`): Tap self-healing (`tapDisabledByTimeout` / `tapDisabledByUserInput`) + menu bar alert
+- [x] `US-0.5` (`Agent-Core`): Sleep/wake & ProMotion 120 Hz display-link recovery
+- [x] `US-0.6` (`Agent-Platform`): `SMAppService` launch verification & moved-bundle re-registration
+- [x] `US-1.2` (`Agent-Platform`): EdDSA / Sparkle-compatible update channel & Homebrew update awareness (zero network when off)
+- [x] `US-1.3` (`Agent-UI`): Onboarding "How should it feel?" (Like Mac / Like Windows / Set up later) + embedded Mouse Test
 
 ## Phase 1 — Unified Rule Engine, Quick Wins, Actions & Click Types
 - [ ] `US-2.1` (`Agent-Rules`): Unified `AppRuleEngine` + `schemaVersion` migration + corrupt config backup (`config.corrupt.<timestamp>.json`) + zero-I/O snapshot

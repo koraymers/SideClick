@@ -40,12 +40,13 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
 
         // @Published willSet aşamasında yayın yaptığı için `appState.config`'i tekrar okumak yerine
         // doğrudan yayıncının gönderdiği güncel değerleri kullanıyoruz.
-        Publishers.CombineLatest3(appState.$config, appState.$permissionStatus, appState.$tapState)
-            .sink { [weak self] config, permissionStatus, tapState in
+        Publishers.CombineLatest4(appState.$config, appState.$permissionStatus, appState.$tapState, appState.$tapHealthStatus)
+            .sink { [weak self] config, permissionStatus, tapState, tapHealthStatus in
                 self?.applyAppearance(
                     config: config,
                     permissionStatus: permissionStatus,
-                    tapState: tapState
+                    tapState: tapState,
+                    tapHealthStatus: tapHealthStatus
                 )
             }
             .store(in: &cancellables)
@@ -53,7 +54,8 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
         applyAppearance(
             config: appState.config,
             permissionStatus: appState.permissionStatus,
-            tapState: appState.tapState
+            tapState: appState.tapState,
+            tapHealthStatus: appState.tapHealthStatus
         )
     }
 
@@ -62,7 +64,8 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
         applyAppearance(
             config: appState.config,
             permissionStatus: appState.permissionStatus,
-            tapState: appState.tapState
+            tapState: appState.tapState,
+            tapHealthStatus: appState.tapHealthStatus
         )
     }
 
@@ -71,7 +74,8 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
     private func applyAppearance(
         config: AppConfig,
         permissionStatus: PermissionStatus,
-        tapState: EventTapState
+        tapState: EventTapState,
+        tapHealthStatus: TapHealthStatus
     ) {
         let shouldBeVisible = !config.hideMenuBarIcon
         guard shouldBeVisible else {
@@ -104,7 +108,7 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
 
         if let button = item.button {
             let symbolName: String
-            if !permissionStatus.minimumGranted {
+            if !permissionStatus.minimumGranted || tapHealthStatus.requiresAttention {
                 symbolName = "exclamationmark.triangle"
             } else if config.isPaused || tapState != .running {
                 symbolName = "computermouse"
@@ -155,6 +159,14 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
             )
             lastItem.isEnabled = false
             menu.addItem(lastItem)
+        }
+
+        if appState.tapHealthStatus.requiresAttention {
+            let alertItem = makeItem(
+                title: "⚠️ \(CoreResilienceStrings.text(.whatHappenedLabel))",
+                action: #selector(showTapHealthExplanationAction)
+            )
+            menu.addItem(alertItem)
         }
 
         menu.addItem(.separator())
@@ -240,6 +252,25 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func togglePausedAction() {
         appState?.togglePaused()
+    }
+
+    @objc private func showTapHealthExplanationAction() {
+        guard let appState else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = CoreResilienceStrings.statusTitle(for: appState.tapHealthStatus)
+        alert.informativeText = CoreResilienceStrings.whatHappenedDetail(for: appState.tapHealthStatus)
+        alert.addButton(withTitle: CoreResilienceStrings.text(.recoveryActionRetry))
+        alert.addButton(withTitle: CoreResilienceStrings.text(.recoveryActionOpenPermissions))
+        alert.addButton(withTitle: L10n.text(.close))
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            appState.refreshPermissions()
+        } else if response == .alertSecondButtonReturn {
+            appState.selectedTab = .permissions
+            appState.openSettingsWindow()
+        }
     }
 
     @objc private func quitAppAction() {
