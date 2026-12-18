@@ -30,6 +30,35 @@ public enum UpdateCheckResult: Equatable, Sendable {
     case failed(String)
 }
 
+/// SideClick'in nasıl kurulduğunu belirtir (doğrudan indirme veya Homebrew Cask).
+public enum UpdateDistributionChannel: String, Equatable, Sendable {
+    case direct
+    case homebrew
+
+    public func localizedLabel(language: AppLanguage = .current) -> String {
+        switch self {
+        case .direct:
+            return PlatformStrings.text(.updateChannelDirectLabel, language: language)
+        case .homebrew:
+            return PlatformStrings.text(.updateChannelHomebrewLabel, language: language)
+        }
+    }
+}
+
+/// Ağ isteği yapılmadan önce verilen güncelleme denetimi kararı.
+public enum UpdateCheckDecision: Equatable, Sendable {
+    case performNetworkCheck
+    case skippedAutoCheckDisabled
+    case managedByHomebrew(title: String, message: String, command: String)
+}
+
+/// Politika denetimi dahil tam güncelleme değerlendirme sonucu.
+public enum UpdateEvaluationOutcome: Equatable, Sendable {
+    case result(UpdateCheckResult)
+    case skippedAutoCheckDisabled
+    case homebrewManaged(title: String, message: String, command: String)
+}
+
 /// Gizlilik dostu, yalnızca açık istek (buton veya açılış ayarı) üzerine GitHub Releases'tan
 /// son sürümü sorgulayan güncelleme denetleyicisi. Telemetri veya izleme içermez.
 public enum UpdateChecker {
@@ -38,6 +67,160 @@ public enum UpdateChecker {
     public static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/koraymers/SideClick/releases/latest")!
     public static let fallbackReleasesPageURL = URL(string: "https://github.com/koraymers/SideClick/releases/latest")!
     public static let maxResponseBytes = 512 * 1024
+
+    public static let homebrewAppleSiliconCaskroomPath = "/opt/homebrew/Caskroom/sideclick"
+    public static let homebrewIntelCaskroomPath = "/usr/local/Caskroom/sideclick"
+    public static let defaultHomebrewCaskroomRoots: [String] = [
+        homebrewAppleSiliconCaskroomPath,
+        homebrewIntelCaskroomPath
+    ]
+    public static let homebrewUpgradeCommand = "brew upgrade --cask sideclick"
+
+    /// Uygulamanın Homebrew Cask üzerinden kurulup kurulmadığını denetler.
+    /// Hem Apple Silicon (`/opt/homebrew/Caskroom/sideclick`) hem Intel (`/usr/local/Caskroom/sideclick`)
+    /// yollarını, sembolik bağ (symlink) kökenini ve `/Applications/SideClick.app` + Caskroom varlığını kontrol eder.
+    public static func isInstalledViaHomebrew(
+        bundlePath: String = Bundle.main.bundlePath,
+        caskroomRoots: [String] = defaultHomebrewCaskroomRoots,
+        fileManager: FileManager = .default
+    ) -> Bool {
+        let trimmed = bundlePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        let standardizedBundle = URL(fileURLWithPath: trimmed).standardizedFileURL.path
+        let resolvedBundle = URL(fileURLWithPath: standardizedBundle).resolvingSymlinksInPath().path
+
+        var candidatePaths: [String] = [standardizedBundle, resolvedBundle]
+        if let symlinkDestination = try? fileManager.destinationOfSymbolicLink(atPath: standardizedBundle) {
+            let expandedTarget: String
+            if symlinkDestination.hasPrefix("/") {
+                expandedTarget = URL(fileURLWithPath: symlinkDestination).standardizedFileURL.path
+            } else {
+                expandedTarget = URL(fileURLWithPath: standardizedBundle)
+                    .deletingLastPathComponent()
+                    .appendingPathComponent(symlinkDestination)
+                    .standardizedFileURL.path
+            }
+            candidatePaths.append(expandedTarget)
+        }
+
+        let normalizedRoots = caskroomRoots.flatMap { root -> [String] in
+            let std = URL(fileURLWithPath: root).standardizedFileURL.path
+            let resolved = URL(fileURLWithPath: std).resolvingSymlinksInPath().path
+            return std == resolved ? [std] : [std, resolved]
+        }
+
+        for candidate in candidatePaths {
+            for root in normalizedRoots where path(candidate, isInsideRoot: root) {
+                return true
+            }
+        }
+
+        // Modern Homebrew Cask installs move SideClick.app into /Applications (or ~/Applications)
+        // while keeping Caskroom metadata under /opt/homebrew/Caskroom/sideclick or /usr/local/Caskroom/sideclick.
+        if isStandardApplicationsBundlePath(standardizedBundle, fileManager: fileManager) {
+            for root in caskroomRoots {
+                var isDir: ObjCBool = false
+                if fileManager.fileExists(atPath: root, isDirectory: &isDir), isDir.boolValue {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    /// Uygulamanın dağıtım kanalını (`.homebrew` veya `.direct`) döndürür.
+    public static func distributionChannel(
+        bundlePath: String = Bundle.main.bundlePath,
+        caskroomRoots: [String] = defaultHomebrewCaskroomRoots,
+        fileManager: FileManager = .default
+    ) -> UpdateDistributionChannel {
+        isInstalledViaHomebrew(
+            bundlePath: bundlePath,
+            caskroomRoots: caskroomRoots,
+            fileManager: fileManager
+        ) ? .homebrew : .direct
+    }
+
+    /// Homebrew kullanıcıları için yerelleştirilmiş güncelleme bildirimini döndürür.
+    public static func homebrewUpdateNotice(
+        language: AppLanguage = .current
+    ) -> (title: String, message: String, command: String) {
+        (
+            title: PlatformStrings.text(.updateViaHomebrewTitle, language: language),
+            message: PlatformStrings.text(.updateViaHomebrewMessage, language: language),
+            command: homebrewUpgradeCommand
+        )
+    }
+
+    /// Ağ çağrısı yapmadan önce güncelleme politikasını değerlendirir.
+    /// Otomatik denetim kapalıyken (ve kullanıcı tetiklemediyse) sıfır ağ isteği garanti eder.
+    public static func evaluateCheckPolicy(
+        userInitiated: Bool,
+        autoCheckEnabled: Bool,
+        channel: UpdateDistributionChannel = distributionChannel(),
+        language: AppLanguage = .current
+    ) -> UpdateCheckDecision {
+        if !userInitiated && !autoCheckEnabled {
+            return .skippedAutoCheckDisabled
+        }
+        if channel == .homebrew {
+            let notice = homebrewUpdateNotice(language: language)
+            return .managedByHomebrew(title: notice.title, message: notice.message, command: notice.command)
+        }
+        return .performNetworkCheck
+    }
+
+    /// Dağıtım kanalı ve otomatik denetim ayarını dikkate alarak güncelleme kontrolü yapar.
+    /// Otomatik denetim kapalıysa veya Homebrew kurulumu algılanırsa hiçbir ağ isteği gönderilmez.
+    public static func checkForUpdates(
+        currentVersion: String,
+        userInitiated: Bool,
+        autoCheckEnabled: Bool,
+        bundlePath: String = Bundle.main.bundlePath,
+        caskroomRoots: [String] = defaultHomebrewCaskroomRoots,
+        session: URLSession = .shared,
+        language: AppLanguage = .current
+    ) async -> UpdateEvaluationOutcome {
+        let channel = distributionChannel(
+            bundlePath: bundlePath,
+            caskroomRoots: caskroomRoots
+        )
+        switch evaluateCheckPolicy(
+            userInitiated: userInitiated,
+            autoCheckEnabled: autoCheckEnabled,
+            channel: channel,
+            language: language
+        ) {
+        case .skippedAutoCheckDisabled:
+            return .skippedAutoCheckDisabled
+        case .managedByHomebrew(let title, let message, let command):
+            return .homebrewManaged(title: title, message: message, command: command)
+        case .performNetworkCheck:
+            let res = await checkLatestRelease(currentVersion: currentVersion, session: session)
+            return .result(res)
+        }
+    }
+
+    private static func path(_ candidate: String, isInsideRoot root: String) -> Bool {
+        let trimmedRoot = root.hasSuffix("/") && root.count > 1 ? String(root.dropLast()) : root
+        let lowerCandidate = candidate.lowercased()
+        let lowerRoot = trimmedRoot.lowercased()
+        return lowerCandidate == lowerRoot || lowerCandidate.hasPrefix(lowerRoot + "/")
+    }
+
+    private static func isStandardApplicationsBundlePath(_ standardizedPath: String, fileManager: FileManager) -> Bool {
+        let lower = standardizedPath.lowercased()
+        if lower == "/applications/sideclick.app" {
+            return true
+        }
+        let userApps = fileManager.homeDirectoryForCurrentUser
+            .appendingPathComponent("Applications/SideClick.app")
+            .standardizedFileURL.path
+            .lowercased()
+        return lower == userApps
+    }
 
     private struct RawGitHubRelease: Decodable {
         let tag_name: String
