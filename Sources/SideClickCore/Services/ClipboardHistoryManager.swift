@@ -62,6 +62,8 @@ public final class ClipboardHistoryManager: @unchecked Sendable {
     public static let maxPreviewCharacters: Int = 500
     /// Tek bir pano öğesi için RAM üst sınırı (64 KiB karakter).
     public static let maxStoredCharacters: Int = 65_536
+    /// macOS ekran kilitlendiğinde yayınlanan dağıtık bildirim adı.
+    public static let screenLockedNotificationName = Notification.Name("com.apple.screenIsLocked")
 
     private let lock = NSLock()
     private var entriesStorage: [ClipboardHistoryEntry] = []
@@ -69,6 +71,8 @@ public final class ClipboardHistoryManager: @unchecked Sendable {
     private var lastObservedChangeCount: Int = -1
     private var suppressedChangeCount: Int?
     private var pollTimer: DispatchSourceTimer?
+    private var screenSleepObserver: NSObjectProtocol?
+    private var screenLockObserver: NSObjectProtocol?
 
     public var onEntriesChanged: (@Sendable ([ClipboardHistoryEntry]) -> Void)?
 
@@ -117,7 +121,14 @@ public final class ClipboardHistoryManager: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// 0.5 saniyelik hafif `changeCount` yoklamasını başlatır.
+    public var isMonitoring: Bool {
+        lock.lock()
+        let active = (pollTimer != nil)
+        lock.unlock()
+        return active
+    }
+
+    /// 0.5 saniyelik hafif `changeCount` yoklamasını başlatır ve ekran uykusu / kilitlenme bildirimlerini izler.
     /// Açıldığında veya devam ettirildiğinde mevcut `changeCount`'u taban alır; önceden panoda bulunan verileri okumaz.
     public func startMonitoring(pollIntervalSeconds: TimeInterval = 0.5) {
         lock.lock()
@@ -141,18 +152,63 @@ public final class ClipboardHistoryManager: @unchecked Sendable {
             let snapshot = Self.readSystemPasteboardSnapshot()
             _ = self.ingestSnapshot(snapshot)
         }
+
+        let sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.handleSessionSleepOrLock()
+        }
+        let lockObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Self.screenLockedNotificationName,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.handleSessionSleepOrLock()
+        }
+
+        var installed = false
         lock.lock()
-        pollTimer = timer
+        if pollTimer == nil {
+            pollTimer = timer
+            screenSleepObserver = sleepObserver
+            screenLockObserver = lockObserver
+            installed = true
+        }
         lock.unlock()
-        timer.resume()
+
+        if installed {
+            timer.resume()
+        } else {
+            timer.cancel()
+            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+            DistributedNotificationCenter.default().removeObserver(lockObserver)
+        }
     }
 
     public func stopMonitoring() {
         lock.lock()
         let timer = pollTimer
         pollTimer = nil
+        let sleepObserver = screenSleepObserver
+        screenSleepObserver = nil
+        let lockObserver = screenLockObserver
+        screenLockObserver = nil
         lock.unlock()
+
         timer?.cancel()
+        if let sleepObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+        }
+        if let lockObserver {
+            DistributedNotificationCenter.default().removeObserver(lockObserver)
+        }
+    }
+
+    /// Ekran uykuya geçtiğinde veya oturum kilitlendiğinde RAM'deki pano geçmişini gizlilik için anında temizler.
+    public func handleSessionSleepOrLock() {
+        clear()
     }
 
     /// Tüm pano geçmişini RAM'den anında temizler.

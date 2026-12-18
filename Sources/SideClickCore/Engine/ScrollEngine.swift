@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -46,6 +47,10 @@ public enum ScrollTransformDecision: Equatable, Sendable {
 /// Mos'tan ilham alan, Trackpad'e dokunmadan harici fare tekerleğine
 /// ters kaydırma, yatay dönüşüm (Toggle), hızlı kaydırma (Dash) ve yumuşak eylemsizlik (Smooth Scroll) ekleyen motor.
 public final class ScrollEngine: @unchecked Sendable {
+    public static let minDisplayRefreshRateHz: Int = 60
+    public static let maxDisplayRefreshRateHz: Int = 120
+    public static let defaultDisplayRefreshRateHz: Int = 120
+
     private let lock = NSLock()
     private let timerQueue = DispatchQueue(label: "com.sideclick.scrollengine", qos: .userInteractive)
     private var timer: DispatchSourceTimer?
@@ -58,14 +63,81 @@ public final class ScrollEngine: @unchecked Sendable {
     private var rapidScrollStreak: Double = 1.0
     private var lastDashActive: Bool = false
     private var lastHorizontalToggled: Bool = false
+    private var refreshRateHzStorage: Int
 
     // Monitör grafiği için geri çağırma
     public var onMonitorSample: (@Sendable (ScrollMonitorSample) -> Void)?
 
-    public init() {}
+    public init(displayRefreshRateHz: Int = ScrollEngine.defaultDisplayRefreshRateHz) {
+        self.refreshRateHzStorage = Self.clampRefreshRateHz(displayRefreshRateHz)
+    }
 
     deinit {
         stop()
+    }
+
+    public static func clampRefreshRateHz(_ hz: Int) -> Int {
+        min(max(hz, minDisplayRefreshRateHz), maxDisplayRefreshRateHz)
+    }
+
+    public static func smoothingTickInterval(forRefreshRateHz hz: Int) -> TimeInterval {
+        1.0 / Double(clampRefreshRateHz(hz))
+    }
+
+    public static func smoothingTickIntervalMicroseconds(forRefreshRateHz hz: Int) -> Int {
+        Int((smoothingTickInterval(forRefreshRateHz: hz) * 1_000_000.0).rounded())
+    }
+
+    /// Etkin ekranın yenileme hızını (60–120 Hz ProMotion uyumlu) okur.
+    public static func detectPrimaryDisplayRefreshRateHz() -> Int {
+        if Thread.isMainThread {
+            let screenRate = MainActor.assumeIsolated {
+                NSScreen.main?.maximumFramesPerSecond
+                    ?? NSScreen.screens.map(\.maximumFramesPerSecond).max()
+            }
+            if let screenRate, screenRate > 0 {
+                return clampRefreshRateHz(screenRate)
+            }
+        }
+        if let mode = CGDisplayCopyDisplayMode(CGMainDisplayID()) {
+            let cgRate = mode.refreshRate
+            if cgRate.isFinite && cgRate > 0 {
+                return clampRefreshRateHz(Int(cgRate.rounded()))
+            }
+        }
+        return defaultDisplayRefreshRateHz
+    }
+
+    /// Mevcut ekran yenileme hızı (Hz, 60...120 aralığında).
+    public var displayRefreshRateHz: Int {
+        lock.lock()
+        let hz = refreshRateHzStorage
+        lock.unlock()
+        return hz
+    }
+
+    /// Yumuşak kaydırma interpolasyon adım aralığı (saniye cinsinden: `1.0 / Double(displayRefreshRateHz)`).
+    public var smoothingTickInterval: TimeInterval {
+        Self.smoothingTickInterval(forRefreshRateHz: displayRefreshRateHz)
+    }
+
+    /// Ekran yenileme hızını dinamik olarak günceller (60–120 Hz aralığına sabitler).
+    /// Aktif bir kaydırma zamanlayıcısı çalışıyorsa yeni aralığa kesintisiz geçiş yapar.
+    public func updateDisplayRefreshRate(hz: Int) {
+        let clamped = Self.clampRefreshRateHz(hz)
+        lock.lock()
+        guard clamped != refreshRateHzStorage else {
+            lock.unlock()
+            return
+        }
+        refreshRateHzStorage = clamped
+        let activeTimer = timer
+        lock.unlock()
+
+        if let activeTimer {
+            let intervalUs = Self.smoothingTickIntervalMicroseconds(forRefreshRateHz: clamped)
+            activeTimer.schedule(deadline: .now(), repeating: .microseconds(intervalUs), leeway: .microseconds(500))
+        }
     }
 
     /// Tüm bekleyen kaydırma eylemsizliğini sıfırlar ve zamanlayıcıyı durdurur.
@@ -173,10 +245,12 @@ public final class ScrollEngine: @unchecked Sendable {
         return Int32(clamped)
     }
 
-    /// 120 Hz üstel sönümleme adımını hesaplar (emit edilecek piksel ve yeni kalan mesafe).
+    /// Ekran yenileme hızına (60–120 Hz) duyarlı üstel sönümleme adımını hesaplar (emit edilecek piksel ve yeni kalan mesafe).
+    /// Toplam kaydırma mesafesi korunur ve 60 Hz / 120 Hz ekranlarda gerçek zamanlı sönümleme süresi tutarlı kalır.
     public static func computeSmoothingStep(
         remaining: Double,
-        duration: Double
+        duration: Double,
+        refreshRateHz: Int = defaultDisplayRefreshRateHz
     ) -> (emit: Double, nextRemaining: Double) {
         guard remaining.isFinite else {
             return (0.0, 0.0)
@@ -188,7 +262,15 @@ public final class ScrollEngine: @unchecked Sendable {
             return (remaining, 0.0)
         }
         let clampedDuration = Self.clampFinite(duration, to: 0.5...5.0, default: 2.2)
-        let smoothingFactor = max(0.04, min(0.38, 0.24 / clampedDuration))
+        let baseFactor120 = max(0.04, min(0.38, 0.24 / clampedDuration))
+        let clampedHz = Self.clampRefreshRateHz(refreshRateHz)
+        let smoothingFactor: Double
+        if clampedHz == defaultDisplayRefreshRateHz {
+            smoothingFactor = baseFactor120
+        } else {
+            let frameScale = Double(defaultDisplayRefreshRateHz) / Double(clampedHz)
+            smoothingFactor = 1.0 - pow(1.0 - baseFactor120, frameScale)
+        }
         let step = remaining * smoothingFactor
         return (step, remaining - step)
     }
@@ -287,9 +369,10 @@ public final class ScrollEngine: @unchecked Sendable {
             return
         }
 
+        let intervalUs = Self.smoothingTickIntervalMicroseconds(forRefreshRateHz: refreshRateHzStorage)
         let source = DispatchSource.makeTimerSource(flags: .strict, queue: timerQueue)
-        // 120 Hz (~8.33ms) yüksek akıcılıklı interpolasyon döngüsü
-        source.schedule(deadline: .now(), repeating: .microseconds(8333), leeway: .microseconds(500))
+        // 60–120 Hz dinamik ekran yenileme hızına uyarlı interpolasyon döngüsü
+        source.schedule(deadline: .now(), repeating: .microseconds(intervalUs), leeway: .microseconds(500))
         source.setEventHandler { [weak self] in
             self?.stepSmoothingFrame()
         }
@@ -306,9 +389,10 @@ public final class ScrollEngine: @unchecked Sendable {
         let duration = activeDuration
         let dash = lastDashActive
         let horiz = lastHorizontalToggled
+        let hz = refreshRateHzStorage
 
-        let nextY = ScrollEngine.computeSmoothingStep(remaining: remY, duration: duration)
-        let nextX = ScrollEngine.computeSmoothingStep(remaining: remX, duration: duration)
+        let nextY = ScrollEngine.computeSmoothingStep(remaining: remY, duration: duration, refreshRateHz: hz)
+        let nextX = ScrollEngine.computeSmoothingStep(remaining: remX, duration: duration, refreshRateHz: hz)
 
         pendingDeltaY = nextY.nextRemaining
         pendingDeltaX = nextX.nextRemaining
