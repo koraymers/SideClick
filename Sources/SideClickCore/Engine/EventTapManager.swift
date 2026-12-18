@@ -9,6 +9,20 @@ public enum EventTapState: Equatable, Sendable {
     case failedToCreateTap
 }
 
+/// macOS tarafından olay dinleyicisinin geçici olarak devre dışı bırakılma nedeni.
+public enum TapDisableReason: String, Equatable, Sendable {
+    case timeout
+    case userInput
+}
+
+/// Olay dinleyicisinin sağlık ve otomatik kurtarma durumu.
+public enum TapHealthStatus: Equatable, Sendable {
+    case healthy
+    case recovered(count: Int, lastReason: TapDisableReason)
+    case failedToCreate
+    case stopped
+}
+
 /// Sistem genelindeki fare buton tıklamalarını ve harici fare kaydırma olaylarını yakalayan CGEventTap yöneticisi.
 public final class EventTapManager: @unchecked Sendable {
     private let lock = NSLock()
@@ -18,10 +32,13 @@ public final class EventTapManager: @unchecked Sendable {
     private var isMonitorLoggingEnabled: Bool = false
     private var fnStateMachine = FnTriggerStateMachine()
     private var wheelHoldMouseButton: Int?
+    private var tapRecoveryCount: Int = 0
+    private var healthStatusStorage: TapHealthStatus = .stopped
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var wakeObserver: NSObjectProtocol?
+    private var screenParametersObserver: NSObjectProtocol?
 
     public let activeAppObserver: ActiveAppObserver
     public let scrollEngine: ScrollEngine
@@ -34,6 +51,7 @@ public final class EventTapManager: @unchecked Sendable {
     public var onFnTriggerAction: (@Sendable (FnTriggerAction) -> Void)?
     public var onMonitorEntry: (@Sendable (MouseMonitorEntry) -> Void)?
     public var onStateChanged: (@Sendable (EventTapState) -> Void)?
+    public var onHealthChanged: (@Sendable (TapHealthStatus) -> Void)?
 
     public private(set) var state: EventTapState = .stopped {
         didSet {
@@ -44,6 +62,13 @@ public final class EventTapManager: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    public var healthStatus: TapHealthStatus {
+        lock.lock()
+        let current = healthStatusStorage
+        lock.unlock()
+        return current
     }
 
     public init(
@@ -107,7 +132,7 @@ public final class EventTapManager: @unchecked Sendable {
         }
         windowFocusManager.syncHoverMonitor(config: newConfig, isEngineRunning: state == .running)
         // Yalnızca duraklatmadan çıkıldığında veya kısayollar değiştiğinde tap'i yeniden etkinleştir (her slider hareketinde IPC yapma).
-        if let tap = eventTap, !newConfig.isPaused, (wasPaused || mappingsChanged) {
+        if let tap = currentEventTap(), !newConfig.isPaused, (wasPaused || mappingsChanged) {
             CGEvent.tapEnable(tap: tap, enable: true)
         }
     }
@@ -126,11 +151,13 @@ public final class EventTapManager: @unchecked Sendable {
 
     @discardableResult
     public func start() -> Bool {
-        if eventTap != nil {
-            if let tap = eventTap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            }
+        if let existingTap = currentEventTap() {
+            CGEvent.tapEnable(tap: existingTap, enable: true)
+            refreshDisplayRefreshRate()
+            observeSystemWake()
+            observeDisplayParameters()
             state = .running
+            resetRecoveryAndUpdateHealth(.healthy)
             return true
         }
 
@@ -150,7 +177,7 @@ public final class EventTapManager: @unchecked Sendable {
             callback: EventTapManager.tapCallback,
             userInfo: userInfo
         ) else {
-            state = .failedToCreateTap
+            recordTapCreationFailure()
             return false
         }
 
@@ -158,46 +185,150 @@ public final class EventTapManager: @unchecked Sendable {
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
 
+        lock.lock()
         self.eventTap = tap
         self.runLoopSource = source
-        self.state = .running
-        self.lock.lock()
         let activeCfg = self.config
-        self.lock.unlock()
+        lock.unlock()
+
+        refreshDisplayRefreshRate()
+        self.state = .running
+        resetRecoveryAndUpdateHealth(.healthy)
         self.windowFocusManager.syncHoverMonitor(config: activeCfg, isEngineRunning: true)
 
         observeSystemWake()
+        observeDisplayParameters()
         return true
     }
 
     public func stop() {
+        teardownTapResources(removeObservers: true)
+        state = .stopped
+        resetRecoveryAndUpdateHealth(.stopped)
+    }
+
+    /// Deterministik ve test edilebilir tap kurtarma akışı.
+    /// `CGEventTap` geri çağrısından (`.tapDisabledByTimeout` / `.tapDisabledByUserInput`) veya birim testlerinden çağrılır;
+    /// sıfır I/O içerir, aktif tap varsa yeniden etkinleştirir ve `healthStatus` durumunu günceller.
+    @discardableResult
+    public func recordTapRecovery(reason: TapDisableReason) -> TapHealthStatus {
+        if let tap = currentEventTap() {
+            CGEvent.tapEnable(tap: tap, enable: true)
+        }
+
+        lock.lock()
+        tapRecoveryCount += 1
+        let updatedStatus = TapHealthStatus.recovered(count: tapRecoveryCount, lastReason: reason)
+        let changed = (healthStatusStorage != updatedStatus)
+        healthStatusStorage = updatedStatus
+        lock.unlock()
+
+        if changed, let callback = onHealthChanged {
+            DispatchQueue.main.async {
+                callback(updatedStatus)
+            }
+        }
+        return updatedStatus
+    }
+
+    /// Birim testleri için macOS tarafından tap devre dışı bırakılma olayını simüle eder.
+    @discardableResult
+    public func simulateTapDisabled(reason: TapDisableReason) -> TapHealthStatus {
+        recordTapRecovery(reason: reason)
+    }
+
+    /// `CGEvent.tapCreate` başarısız olduğunda çökme döngüsüne girmeden temiz hata durumuna geçer.
+    public func recordTapCreationFailure() {
+        state = .failedToCreateTap
+        resetRecoveryAndUpdateHealth(.failedToCreate)
+    }
+
+    /// Etkin ekranın yenileme hızını (60–120 Hz ProMotion) okuyarak `scrollEngine` zamanlamasını günceller.
+    public func refreshDisplayRefreshRate(overrideHz: Int? = nil) {
+        if let overrideHz {
+            scrollEngine.updateDisplayRefreshRate(hz: overrideHz)
+            return
+        }
+        if Thread.isMainThread {
+            let detected = ScrollEngine.detectPrimaryDisplayRefreshRateHz()
+            scrollEngine.updateDisplayRefreshRate(hz: detected)
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let detected = ScrollEngine.detectPrimaryDisplayRefreshRateHz()
+                self.scrollEngine.updateDisplayRefreshRate(hz: detected)
+            }
+        }
+    }
+
+    /// Mac uykudan uyandığında `scrollEngine` durumunu sıfırlar, ekran yenileme hızını tazeler
+    /// ve dinleyici çalışıyorduysa tap'i temiz biçimde yeniden kurar.
+    public func handleSystemWake() {
+        scrollEngine.stop()
+        refreshDisplayRefreshRate()
+
+        let wasRunning = (currentEventTap() != nil) || (state == .running)
+        guard wasRunning else { return }
+
+        teardownTapResources(removeObservers: false)
+        _ = start()
+    }
+
+    private func currentEventTap() -> CFMachPort? {
+        lock.lock()
+        let tap = eventTap
+        lock.unlock()
+        return tap
+    }
+
+    private func resetRecoveryAndUpdateHealth(_ newStatus: TapHealthStatus) {
+        lock.lock()
+        tapRecoveryCount = 0
+        let changed = (healthStatusStorage != newStatus)
+        healthStatusStorage = newStatus
+        lock.unlock()
+
+        if changed, let callback = onHealthChanged {
+            DispatchQueue.main.async {
+                callback(newStatus)
+            }
+        }
+    }
+
+    private func teardownTapResources(removeObservers: Bool) {
         scrollEngine.stop()
         windowFocusManager.stopHoverMonitor()
         windowFocusManager.cancelPendingHover()
 
-        if let observer = wakeObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(observer)
-            wakeObserver = nil
-        }
-
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-            eventTap = nil
-        }
-
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            runLoopSource = nil
+        if removeObservers {
+            if let observer = wakeObserver {
+                NSWorkspace.shared.notificationCenter.removeObserver(observer)
+                wakeObserver = nil
+            }
+            if let observer = screenParametersObserver {
+                NotificationCenter.default.removeObserver(observer)
+                screenParametersObserver = nil
+            }
         }
 
         lock.lock()
+        let existingTap = eventTap
+        eventTap = nil
+        let existingSource = runLoopSource
+        runLoopSource = nil
         consumedButtons.removeAll()
         fnStateMachine.reset()
         wheelHoldMouseButton = nil
         lock.unlock()
 
-        state = .stopped
+        if let tap = existingTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
+
+        if let source = existingSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        }
     }
 
     private func observeSystemWake() {
@@ -207,9 +338,18 @@ public final class EventTapManager: @unchecked Sendable {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self, let tap = self.eventTap else { return }
-            self.scrollEngine.stop()
-            CGEvent.tapEnable(tap: tap, enable: true)
+            self?.handleSystemWake()
+        }
+    }
+
+    private func observeDisplayParameters() {
+        guard screenParametersObserver == nil else { return }
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshDisplayRefreshRate()
         }
     }
 
@@ -222,11 +362,10 @@ public final class EventTapManager: @unchecked Sendable {
     }
 
     private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        // macOS güvenlik nedeniyle tap'i devre dışı bırakırsa anında yeniden etkinleştir.
+        // macOS güvenlik veya yoğunluk nedeniyle tap'i devre dışı bırakırsa anında yeniden etkinleştir (sıfır I/O).
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap = eventTap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            }
+            let reason: TapDisableReason = (type == .tapDisabledByTimeout) ? .timeout : .userInput
+            _ = recordTapRecovery(reason: reason)
             return Unmanaged.passUnretained(event)
         }
 
