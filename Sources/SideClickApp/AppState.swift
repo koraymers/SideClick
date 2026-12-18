@@ -8,8 +8,10 @@ import UniformTypeIdentifiers
 
 public enum SettingsTab: String, CaseIterable, Identifiable {
     case mappings
+    case gestures
     case appWheel
     case scroll
+    case pointer
     case hoverToFocus
     case exceptions
     case monitor
@@ -21,8 +23,10 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     public var title: String {
         switch self {
         case .mappings: return L10n.text(.tabMappings)
+        case .gestures: return GesturesStrings.text(.tabTitle)
         case .appWheel: return L10n.text(.tabAppWheel)
         case .scroll: return L10n.text(.tabScroll)
+        case .pointer: return PointerStrings.text(.tabPointer)
         case .hoverToFocus: return L10n.text(.tabHoverToFocus)
         case .exceptions: return L10n.text(.tabExceptions)
         case .monitor: return L10n.text(.tabMonitor)
@@ -34,8 +38,10 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     public var iconName: String {
         switch self {
         case .mappings: return "computermouse"
+        case .gestures: return "hand.draw"
         case .appWheel: return "dial.medium.fill"
         case .scroll: return "waveform.path"
+        case .pointer: return "cursorarrow.motionlines"
         case .hoverToFocus: return "macwindow.on.rectangle"
         case .exceptions: return "app.badge.checkmark"
         case .monitor: return "waveform.path.ecg"
@@ -103,6 +109,8 @@ public final class AppState: ObservableObject {
     public let downloadsWatcher: DownloadsWatcher
     public let mouseHardwareDetector: MouseHardwareDetector
     public let permissionCoordinator: PermissionCoordinator
+    public let pointerControlManager: PointerControlManager
+    public let gestureCompassHUDController: GestureCompassHUDController
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -145,6 +153,8 @@ public final class AppState: ObservableObject {
         self.downloadsWatcher = DownloadsWatcher(maxItems: loaded.appWheelDynamicModes.downloadsMaxItems)
         self.mouseHardwareDetector = MouseHardwareDetector()
         self.permissionCoordinator = PermissionCoordinator()
+        self.pointerControlManager = PointerControlManager()
+        self.gestureCompassHUDController = GestureCompassHUDController()
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
@@ -233,6 +243,8 @@ public final class AppState: ObservableObject {
         clipboardHistoryManager.stopMonitoring()
         downloadsWatcher.stopWatching()
         radialLauncherController.cancelAndClose()
+        gestureCompassHUDController.dismiss(animated: false)
+        pointerControlManager.restoreSystemDefaults()
         hudController.dismiss(animated: false)
         eventTapManager.stop()
 
@@ -1389,6 +1401,64 @@ public final class AppState: ObservableObject {
         if config.isPaused || !config.radialLauncher.isEnabled {
             radialLauncherController.cancelAndClose()
         }
+        if config.isPaused || !config.pointer.isEnabled {
+            pointerControlManager.restoreSystemDefaults()
+        } else {
+            _ = pointerControlManager.apply(config: config.pointer)
+        }
+    }
+
+    public func updateGestures(_ mutate: (inout GestureConfig) -> Void) {
+        mutate(&config.gestures)
+        persistAndSync()
+    }
+
+    public func resetGesturesToDefaults() {
+        config.gestures = GestureConfig()
+        persistAndSync()
+    }
+
+    public func previewGestureCompass() {
+        let center = NSEvent.mouseLocation
+        let sampleSlots: [CompassDirectionSlot] = [
+            CompassDirectionSlot(id: "up", angleDegrees: 270, label: GesturesStrings.text(.directionUp), symbolName: "arrow.up", isActive: true),
+            CompassDirectionSlot(id: "right", angleDegrees: 0, label: GesturesStrings.text(.directionRight), symbolName: "arrow.right", isActive: false),
+            CompassDirectionSlot(id: "down", angleDegrees: 90, label: GesturesStrings.text(.directionDown), symbolName: "arrow.down", isActive: false),
+            CompassDirectionSlot(id: "left", angleDegrees: 180, label: GesturesStrings.text(.directionLeft), symbolName: "arrow.left", isActive: false)
+        ]
+        let previewState = CompassHUDState(
+            isVisible: true,
+            anchorPoint: center,
+            currentPoint: CGPoint(x: center.x, y: center.y + 42),
+            activeSlotId: "up",
+            activeActionTitle: SystemAction.missionControl.title,
+            slots: sampleSlots,
+            showMotionTrail: config.gestures.showMotionTrail,
+            trailPoints: [center, CGPoint(x: center.x, y: center.y + 42)]
+        )
+        gestureCompassHUDController.show(state: previewState, theme: config.theme)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            self?.gestureCompassHUDController.dismiss(animated: true)
+        }
+    }
+
+    public func updatePointer(_ mutate: (inout PointerConfig) -> Void) {
+        mutate(&config.pointer)
+        config.pointer = config.pointer.sanitized()
+        persistAndSync()
+    }
+
+    public func applyPointerPreset(_ preset: PointerPreset) {
+        updatePointer { cfg in
+            preset.apply(to: &cfg)
+        }
+    }
+
+    public func resetPointerToDefaults() {
+        config.pointer = PointerConfig()
+        pointerControlManager.restoreSystemDefaults()
+        persistAndSync()
     }
 
     private func scheduleDebouncedSave() {

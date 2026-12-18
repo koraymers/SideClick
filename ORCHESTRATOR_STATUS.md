@@ -27,13 +27,13 @@ Baseline: `v1.1.3` (+ automatic HID mouse button detection, 161/161 tests)
 - [x] `US-3.6` (`Agent-Actions`): 3 click-type slots per button (Click, Double-click, Hold) with zero single-click delay when Double-click empty
 
 ## Phase 2 — Unified Gesture Engine, Auto-Scroll & Pointer Precision
-- [ ] `US-4.1` (`Agent-Core`): Unified `GestureRecognizerEngine` (4/8-way + wheel combos, 25pt deadzone, click replay, Y-axis tests, E2 integration)
-- [ ] `US-4.2` (`Agent-UI`): Non-activating Compass HUD + optional motion trail overlay (`NSPanel`, Reduce Motion safe)
-- [ ] `US-4.3` (`Agent-Core`): Windows-style middle-click Auto-Scroll + gesture conflict split (tap = Auto-Scroll, hold-drag = Gesture)
-- [ ] `US-4.4` (`Agent-Core`): Optional smooth Spaces transition with safe discrete fallback
-- [ ] `US-4.5` (`Agent-Core`): Button + drag 360° inertial scrolling via 120 Hz physics engine
-- [ ] `US-5.1` (`Agent-Pointer`): Dedicated Pointer tab (Mac Default / Like Windows / Precision presets, speed/accel, restore on quit/pause)
-- [ ] `US-5.2` (`Agent-Pointer`): Precision / Sniper Mode (Hold) slowing pointer by 30–70% (default 40%)
+- [x] `US-4.1` (`Agent-Core`): Unified `GestureRecognizerEngine` (4/8-way + wheel combos, 25pt deadzone, click replay, Y-axis tests, E2 integration)
+- [x] `US-4.2` (`Agent-UI`): Non-activating Compass HUD + optional motion trail overlay (`NSPanel`, Reduce Motion safe)
+- [x] `US-4.3` (`Agent-Core`): Windows-style middle-click Auto-Scroll + gesture conflict split (tap = Auto-Scroll, hold-drag = Gesture)
+- [x] `US-4.4` (`Agent-Core`): Optional smooth Spaces transition with safe discrete fallback
+- [x] `US-4.5` (`Agent-Core`): Button + drag 360° inertial scrolling via 120 Hz physics engine
+- [x] `US-5.1` (`Agent-Pointer`): Dedicated Pointer tab (Mac Default / Like Windows / Precision presets, speed/accel, restore on quit/pause)
+- [x] `US-5.2` (`Agent-Pointer`): Precision / Sniper Mode (Hold) slowing pointer by 30–70% (default 40%)
 
 ## Phase 3 — Differentiators: Macros & App Wheel 2.0
 - [ ] `US-6.1` (`Agent-Actions`): `MacroExecutionEngine` (Shortcut, Wait, Open/Focus App, Type Text, Built-in Action, macOS Shortcut, 3+ starter templates)

@@ -218,7 +218,7 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
 
 /// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 7
+    public static let currentSchemaVersion = 8
     /// Varsayılan global duraklatma kısayolu: ⌃⌥⌘P
     public static let defaultPauseHotkey = KeyCombo(
         keyCode: UInt16(kVK_ANSI_P),
@@ -242,6 +242,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var appButtonProfiles: [AppButtonProfile]
     public var buttonClickSlots: [Int: ButtonClickSlots]
     public var menuBarRightClickAction: MenuBarRightClickAction
+    public var gestures: GestureConfig
+    public var pointer: PointerConfig
 
     public init(
         schemaVersion: Int = AppConfig.currentSchemaVersion,
@@ -260,7 +262,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         appWheelDynamicModes: AppWheelDynamicModesConfig = AppWheelDynamicModesConfig(),
         appButtonProfiles: [AppButtonProfile] = [],
         buttonClickSlots: [Int: ButtonClickSlots] = [:],
-        menuBarRightClickAction: MenuBarRightClickAction = .off
+        menuBarRightClickAction: MenuBarRightClickAction = .off,
+        gestures: GestureConfig = GestureConfig(),
+        pointer: PointerConfig = PointerConfig()
     ) {
         self.schemaVersion = schemaVersion
         self.isPaused = isPaused
@@ -279,6 +283,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.appButtonProfiles = appButtonProfiles
         self.buttonClickSlots = buttonClickSlots
         self.menuBarRightClickAction = menuBarRightClickAction
+        self.gestures = gestures
+        self.pointer = pointer
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -299,6 +305,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case appButtonProfiles
         case buttonClickSlots
         case menuBarRightClickAction
+        case gestures
+        case pointer
     }
 
     public init(from decoder: Decoder) throws {
@@ -334,6 +342,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
             self.buttonClickSlots = try container.decodeIfPresent([Int: ButtonClickSlots].self, forKey: .buttonClickSlots) ?? [:]
         }
         self.menuBarRightClickAction = try container.decodeIfPresent(MenuBarRightClickAction.self, forKey: .menuBarRightClickAction) ?? .off
+        self.gestures = try container.decodeIfPresent(GestureConfig.self, forKey: .gestures) ?? GestureConfig()
+        self.pointer = (try container.decodeIfPresent(PointerConfig.self, forKey: .pointer) ?? PointerConfig()).sanitized()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -357,6 +367,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         let encodedSlots = Dictionary(uniqueKeysWithValues: buttonClickSlots.map { (String($0.key), $0.value) })
         try container.encode(encodedSlots, forKey: .buttonClickSlots)
         try container.encode(menuBarRightClickAction, forKey: .menuBarRightClickAction)
+        try container.encode(gestures, forKey: .gestures)
+        try container.encode(pointer, forKey: .pointer)
     }
 
     public static var defaultMappings: [ButtonMapping] {

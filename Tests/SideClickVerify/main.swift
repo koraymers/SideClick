@@ -1445,6 +1445,59 @@ do {
         phase1LocalizedOk,
         "Phase 1 L10n: all AppRules, Actions & QuickWins strings localized in all 8 languages"
     )
+
+    // 15. Phase 2 — Gestures, Auto-Scroll, Drag-Scroll, Compass HUD & Pointer Precision
+    print("\n[15] Phase 2 — Gestures, Auto-Scroll, Compass HUD & Pointer Precision")
+    let defaultGestures = GestureConfig()
+    let defaultPointer = PointerConfig()
+    check(
+        !defaultGestures.isEnabled && !defaultGestures.autoScrollEnabled && !defaultGestures.dragScrollEnabled &&
+        !defaultGestures.smoothSpacesTransitionEnabled && !defaultPointer.isEnabled && !defaultPointer.sniperModeEnabled &&
+        defaultPointer.sniperReductionPercent == 40 && defaultPointer.externalMouseOnly,
+        "Phase 2 Defaults-OFF: Gestures, Auto-Scroll, Drag-Scroll, Smooth Spaces, Pointer & Sniper default OFF (US-4.1–5.2)"
+    )
+    // macOS CoreGraphics Y-down polarity check
+    check(
+        GestureRecognizerEngine.classifyDirection(dx: 0, dy: -40, mode: .fourWay) == .up &&
+        GestureRecognizerEngine.classifyDirection(dx: 0, dy: 40, mode: .fourWay) == .down &&
+        GestureRecognizerEngine.classifyDirection(dx: 40, dy: 0, mode: .fourWay) == .right &&
+        GestureRecognizerEngine.classifyDirection(dx: -40, dy: 0, mode: .fourWay) == .left,
+        "GestureRecognizerEngine: macOS Y-down polarity classifies Up/Down/Left/Right accurately (US-4.1)"
+    )
+    var gEngine = GestureRecognizerEngine()
+    let spacesBinding = GestureBinding.spacesPreset
+    _ = gEngine.handleMouseDown(buttonNumber: spacesBinding.buttonNumber, at: CGPoint(x: 500, y: 500), binding: spacesBinding)
+    let replayOutcome = gEngine.handleMouseUp(at: CGPoint(x: 510, y: 505), binding: spacesBinding)
+    check(
+        replayOutcome == .replayOriginalClick(buttonNumber: spacesBinding.buttonNumber),
+        "GestureRecognizerEngine: releasing within 25pt deadzone replays original click cleanly (US-4.1)"
+    )
+    let autoVelZero = AutoScrollEngine.scrollVelocity(anchor: CGPoint(x: 100, y: 100), cursor: CGPoint(x: 105, y: 105), deadzonePt: 15, sensitivity: 1.0)
+    let autoVelActive = AutoScrollEngine.scrollVelocity(anchor: CGPoint(x: 100, y: 100), cursor: CGPoint(x: 100, y: 180), deadzonePt: 15, sensitivity: 1.0)
+    check(
+        autoVelZero == .zero && autoVelActive.velocityY > 0,
+        "AutoScrollEngine: zero velocity inside deadzone and ramps smoothly outside (US-4.3)"
+    )
+    let sniperExt = PointerControlManager.applySniperScale(deltaX: 100, deltaY: -50, reductionPercent: 40, isSniperHeld: true, isExternalMouse: true)
+    let sniperTrackpad = PointerControlManager.applySniperScale(deltaX: 100, deltaY: -50, reductionPercent: 40, isSniperHeld: true, isExternalMouse: false)
+    check(
+        abs(sniperExt.dx - 60.0) < 0.001 && abs(sniperExt.dy + 30.0) < 0.001 &&
+        abs(sniperTrackpad.dx - 100.0) < 0.001 && abs(sniperTrackpad.dy + 50.0) < 0.001,
+        "PointerControlManager: Sniper Mode slows external mouse by 40% (0.6x) while leaving Trackpad untouched (US-5.2)"
+    )
+    var trail: [CGPoint] = []
+    for i in 0..<40 {
+        trail = CompassHUDState.appendedTrail(trail, point: CGPoint(x: Double(i), y: Double(i)), maxPoints: 24)
+    }
+    let phase2LocalizedOk = AppLanguage.allCases.allSatisfy { lang in
+        GesturesStringKey.allCases.allSatisfy { !GesturesStrings.text($0, language: lang).isEmpty } &&
+        PointerStringKey.allCases.allSatisfy { !PointerStrings.text($0, language: lang).isEmpty } &&
+        CompassHUDStringKey.allCases.allSatisfy { !CompassHUDStrings.text($0, language: lang).isEmpty }
+    }
+    check(
+        trail.count == 24 && phase2LocalizedOk,
+        "CompassHUD & Phase 2 L10n: bounded 24-pt trail & all Gestures/Pointer/Compass strings localized in 8 languages (US-4.2)"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

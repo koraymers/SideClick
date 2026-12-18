@@ -18,3 +18,8 @@ Physical-device, sleep/wake, ProMotion 120 Hz, and multi-monitor verification ch
 7. [ ] Scroll Settings wraps advanced physics sliders inside `DisclosureGroup("Advanced")` with live `.monospacedDigit()` readouts and "Reset to Defaults".
 8. [ ] Menu Bar Right-Click Action defaults to Off; when set to Pause/Reverse/Mouse Test, right-clicking the menu bar icon performs the action while left-clicking opens the menu.
 9. [ ] Media/Audio, Line Start (`⌘←`), Line End (`⌘→`), and Smart Zoom trigger accurately on physical hardware.
+
+## Phase 2 — Gestures, Auto-Scroll, Compass HUD & Pointer Precision
+10. [ ] Gestures tab: enable Gestures (OFF by default), apply Spaces/Browser preset, click "Preview Compass" and verify non-activating frosted-glass Compass HUD renders cleanly in Light/Dark/Reduce Motion.
+11. [ ] Middle-click Auto-Scroll & Drag-to-Scroll: verify tap vs hold-drag conflict split and smooth 60/120 Hz inertial scrolling.
+12. [ ] Pointer tab: test Mac Default / Like Windows / Precision presets and Precision Mode (Hold) 40% slowdown on external mouse; verify Trackpad is untouched and system settings restore on Pause or Quit.
