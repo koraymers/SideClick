@@ -53,6 +53,7 @@ public final class EventTapManager: @unchecked Sendable {
     public let activeAppObserver: ActiveAppObserver
     public let scrollEngine: ScrollEngine
     public let windowFocusManager: WindowFocusManager
+    public let appRuleEngine: AppRuleEngine
 
     public var onButtonCaptured: (@Sendable (MouseTrigger) -> Void)?
     public var onMouseButtonActivity: (@Sendable (Int, Bool) -> Void)?
@@ -91,6 +92,12 @@ public final class EventTapManager: @unchecked Sendable {
         self.activeAppObserver = activeAppObserver
         self.scrollEngine = scrollEngine
         self.windowFocusManager = windowFocusManager
+        self.appRuleEngine = AppRuleEngine(
+            config: config,
+            globalMappings: config.mappings,
+            appProfiles: config.appButtonProfiles,
+            frontmostBundleId: activeAppObserver.frontmostApp.bundleIdentifier
+        )
 
         self.windowFocusManager.onAutoRaiseTriggered = { [weak self] autoEvent in
             guard let self else { return }
@@ -130,6 +137,12 @@ public final class EventTapManager: @unchecked Sendable {
             self.consumedButtons.removeAll()
         }
         lock.unlock()
+
+        appRuleEngine.updateRules(
+            globalMappings: newConfig.mappings,
+            appProfiles: newConfig.appButtonProfiles,
+            config: newConfig
+        )
 
         if (shouldCancelFn || shouldCancelMouseWheel), let fnCallback = onFnTriggerAction {
             DispatchQueue.main.async {
@@ -559,11 +572,16 @@ public final class EventTapManager: @unchecked Sendable {
             }
 
             if policy.buttonRemappingEnabled,
-               let mapping = RuleMatcher.match(buttonNumber: buttonNumber, modifiers: modifiers, in: currentConfig)
+               let mapping = resolveEffectiveButtonMapping(
+                   buttonNumber: buttonNumber,
+                   modifiers: modifiers,
+                   frontmostBundleId: frontApp.bundleIdentifier,
+                   config: currentConfig
+               )
             {
                 lock.lock()
                 consumedButtons.insert(buttonNumber)
-                let isWheelHoldMapping = (mapping.action == .systemAction(.openAppWheel)
+                let isWheelHoldMapping = (mapping.action == ShortcutAction.systemAction(.openAppWheel)
                     && currentConfig.radialLauncher.activationMode == .holdAndRelease)
                 if isWheelHoldMapping {
                     wheelHoldMouseButton = buttonNumber
@@ -621,6 +639,33 @@ public final class EventTapManager: @unchecked Sendable {
         }
 
         return Unmanaged.passUnretained(event)
+    }
+
+    private func resolveEffectiveButtonMapping(
+        buttonNumber: Int,
+        modifiers: ModifierFlags,
+        frontmostBundleId: String?,
+        config: AppConfig
+    ) -> ButtonMapping? {
+        if modifiers.isEmpty && !config.appButtonProfiles.isEmpty {
+            let snapshot = AppRuleEngine.resolveSnapshot(
+                bundleIdentifier: frontmostBundleId,
+                globalMappings: config.mappings,
+                appProfiles: config.appButtonProfiles,
+                config: config
+            )
+            if snapshot.disabledButtons.contains(buttonNumber) {
+                return nil
+            }
+            if let overriddenAction = snapshot.resolvedButtonActions[buttonNumber] {
+                return ButtonMapping(
+                    trigger: MouseTrigger(buttonNumber: buttonNumber, modifiers: []),
+                    action: overriddenAction,
+                    isEnabled: true
+                )
+            }
+        }
+        return RuleMatcher.match(buttonNumber: buttonNumber, modifiers: modifiers, in: config)
     }
 
     private func emitMonitorEntry(

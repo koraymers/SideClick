@@ -80,6 +80,7 @@ public final class AppState: ObservableObject {
     @Published public var detectedMice: [DetectedMouseHardware] = []
     @Published public var detectedPrimaryMouse: DetectedMouseHardware?
     @Published public var sessionDiscoveredButtons: Set<Int> = []
+    @Published public var selectedProfileBundleId: String? = nil
 
     /// Bağlı tüm harici farelerin desteklediği birleşik 0-tabanlı buton kümesi (`nil` = şu an harici fare bağlı değil).
     public var combinedDetectedButtons: Set<Int>? {
@@ -682,6 +683,85 @@ public final class AppState: ObservableObject {
         guard config.checkForUpdatesOnLaunch != enabled else { return }
         config.checkForUpdatesOnLaunch = enabled
         persistAndSync()
+    }
+
+    public func setMenuBarRightClickAction(_ action: MenuBarRightClickAction) {
+        guard config.menuBarRightClickAction != action else { return }
+        config.menuBarRightClickAction = action
+        persistAndSync()
+    }
+
+    public func openCustomizeForFrontmostApp() {
+        let bundleId = (frontmostApp.bundleIdentifier ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bundleId.isEmpty, bundleId != Bundle.main.bundleIdentifier else {
+            selectedProfileBundleId = nil
+            selectedTab = .mappings
+            openSettingsWindow()
+            return
+        }
+        if !config.appButtonProfiles.contains(where: { $0.bundleIdentifier.caseInsensitiveCompare(bundleId) == .orderedSame }) {
+            let profile = AppButtonProfile(bundleIdentifier: bundleId, displayName: frontmostApp.appName)
+            config.appButtonProfiles.append(profile)
+            persistAndSync()
+        }
+        selectedProfileBundleId = bundleId
+        selectedTab = .mappings
+        openSettingsWindow()
+    }
+
+    public func upsertAppButtonProfile(bundleIdentifier: String, displayName: String) {
+        let clean = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        if !config.appButtonProfiles.contains(where: { $0.bundleIdentifier.caseInsensitiveCompare(clean) == .orderedSame }) {
+            config.appButtonProfiles.append(AppButtonProfile(bundleIdentifier: clean, displayName: displayName))
+            persistAndSync()
+        }
+        selectedProfileBundleId = clean
+    }
+
+    public func removeAppButtonProfile(bundleIdentifier: String) {
+        config.appButtonProfiles.removeAll { $0.bundleIdentifier.caseInsensitiveCompare(bundleIdentifier) == .orderedSame }
+        if selectedProfileBundleId?.caseInsensitiveCompare(bundleIdentifier) == .orderedSame {
+            selectedProfileBundleId = nil
+        }
+        persistAndSync()
+    }
+
+    public func setAppButtonOverride(bundleIdentifier: String, buttonNumber: Int, override: AppButtonOverride) {
+        guard let idx = config.appButtonProfiles.firstIndex(where: { $0.bundleIdentifier.caseInsensitiveCompare(bundleIdentifier) == .orderedSame }) else {
+            return
+        }
+        if override == .inheritGlobal {
+            config.appButtonProfiles[idx].buttonOverrides.removeValue(forKey: buttonNumber)
+        } else {
+            config.appButtonProfiles[idx].buttonOverrides[buttonNumber] = override
+        }
+        persistAndSync()
+    }
+
+    public func resetAppProfileToGlobal(bundleIdentifier: String) {
+        guard let idx = config.appButtonProfiles.firstIndex(where: { $0.bundleIdentifier.caseInsensitiveCompare(bundleIdentifier) == .orderedSame }) else {
+            return
+        }
+        config.appButtonProfiles[idx].buttonOverrides.removeAll()
+        config.appButtonProfiles[idx].templateId = nil
+        persistAndSync()
+    }
+
+    public func applyStarterTemplate(_ template: AppStarterTemplate, targetBundleId: String? = nil, targetDisplayName: String? = nil) {
+        let bundleId = targetBundleId ?? template.bundleIdentifiers.first ?? ""
+        guard !bundleId.isEmpty else { return }
+        let name = targetDisplayName ?? template.name
+        let generated = AppStarterTemplateCatalog.applyTemplate(template, to: bundleId, displayName: name)
+        if let idx = config.appButtonProfiles.firstIndex(where: { $0.bundleIdentifier.caseInsensitiveCompare(bundleId) == .orderedSame }) {
+            config.appButtonProfiles[idx].buttonOverrides = generated.buttonOverrides
+            config.appButtonProfiles[idx].templateId = generated.templateId
+        } else {
+            config.appButtonProfiles.append(generated)
+        }
+        selectedProfileBundleId = bundleId
+        persistAndSync()
+        statusMessage = AppRulesStrings.text(.templateAppliedNotice)
     }
 
     public static var currentAppVersion: String {

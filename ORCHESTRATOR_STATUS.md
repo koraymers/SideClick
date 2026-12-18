@@ -14,17 +14,17 @@ Baseline: `v1.1.3` (+ automatic HID mouse button detection, 161/161 tests)
 - [x] `US-1.3` (`Agent-UI`): Onboarding "How should it feel?" (Like Mac / Like Windows / Set up later) + embedded Mouse Test
 
 ## Phase 1 — Unified Rule Engine, Quick Wins, Actions & Click Types
-- [ ] `US-2.1` (`Agent-Rules`): Unified `AppRuleEngine` + `schemaVersion` migration + corrupt config backup (`config.corrupt.<timestamp>.json`) + zero-I/O snapshot
-- [ ] `US-2.2` (`Agent-Rules`): Per-app button profiles with Global inheritance + explicit None override
-- [ ] `US-2.3` (`Agent-UI`): App Pills UI (`[Global] [App] [+ Add App]`) + dimmed inherited / accent overridden + Reset to Global (`↺`)
-- [ ] `US-2.4` (`Agent-UI`): Menu bar "Customize for [Frontmost App]…" quick action
-- [ ] `US-2.5` (`Agent-Rules`): External JSON starter templates (`Resources/Templates/`) for Chrome, Safari, Arc, Figma, VS Code, Xcode, Finder, Final Cut / Premiere
-- [ ] `US-3.1` (`Agent-UI`): Live `.monospacedDigit()` readouts on sliders under `DisclosureGroup("Advanced")`
-- [ ] `US-3.2` (`Agent-UI`): Optional menu bar icon right-click action (Global Pause / Reverse Scroll / Mouse Test, default OFF)
-- [ ] `US-3.3` (`Agent-Actions`): Media & audio actions (Play/Pause, Next/Prev Track, Volume Up/Down, Mute)
-- [ ] `US-3.4` (`Agent-Actions`): Line Start (`⌘←`) & Line End (`⌘→`) actions + conflict tests
-- [ ] `US-3.5` (`Agent-Actions`): Native macOS Smart Zoom action
-- [ ] `US-3.6` (`Agent-Actions`): 3 click-type slots per button (Click, Double-click, Hold) with zero single-click delay when Double-click empty
+- [x] `US-2.1` (`Agent-Rules`): Unified `AppRuleEngine` + `schemaVersion` migration + corrupt config backup (`config.corrupt.<timestamp>.json`) + zero-I/O snapshot
+- [x] `US-2.2` (`Agent-Rules`): Per-app button profiles with Global inheritance + explicit None override
+- [x] `US-2.3` (`Agent-UI`): App Pills UI (`[Global] [App] [+ Add App]`) + dimmed inherited / accent overridden + Reset to Global (`↺`)
+- [x] `US-2.4` (`Agent-UI`): Menu bar "Customize for [Frontmost App]…" quick action
+- [x] `US-2.5` (`Agent-Rules`): External JSON starter templates (`Resources/Templates/`) for Chrome, Safari, Arc, Figma, VS Code, Xcode, Finder, Final Cut / Premiere
+- [x] `US-3.1` (`Agent-UI`): Live `.monospacedDigit()` readouts on sliders under `DisclosureGroup("Advanced")`
+- [x] `US-3.2` (`Agent-UI`): Optional menu bar icon right-click action (Global Pause / Reverse Scroll / Mouse Test, default OFF)
+- [x] `US-3.3` (`Agent-Actions`): Media & audio actions (Play/Pause, Next/Prev Track, Volume Up/Down, Mute)
+- [x] `US-3.4` (`Agent-Actions`): Line Start (`⌘←`) & Line End (`⌘→`) actions + conflict tests
+- [x] `US-3.5` (`Agent-Actions`): Native macOS Smart Zoom action
+- [x] `US-3.6` (`Agent-Actions`): 3 click-type slots per button (Click, Double-click, Hold) with zero single-click delay when Double-click empty
 
 ## Phase 2 — Unified Gesture Engine, Auto-Scroll & Pointer Precision
 - [ ] `US-4.1` (`Agent-Core`): Unified `GestureRecognizerEngine` (4/8-way + wheel combos, 25pt deadzone, click replay, Y-axis tests, E2 integration)

@@ -136,6 +136,25 @@ struct GeneralSettingsView: View {
                     }
                     .padding(.vertical, 2)
 
+                    // US-3.2: Optional Menu Bar Icon Right-Click Action (default OFF)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Picker(
+                            QuickWinsStrings.text(.menuBarRightClickTitle),
+                            selection: Binding(
+                                get: { appState.config.menuBarRightClickAction },
+                                set: { appState.setMenuBarRightClickAction($0) }
+                            )
+                        ) {
+                            ForEach(MenuBarRightClickAction.allCases) { option in
+                                Text(option.displayTitle()).tag(option)
+                            }
+                        }
+                        Text(QuickWinsStrings.text(.menuBarRightClickSubtitle))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Toggle(L10n.text(.hudEnabledToggle), isOn: Binding(

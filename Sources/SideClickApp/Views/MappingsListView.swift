@@ -36,6 +36,9 @@ struct MappingsListView: View {
 
             ScrollView {
                 VStack(spacing: SideClickTokens.Space.lg) {
+                    // 0. US-2.3 & US-2.5: Uygulama Bazlı Profil Çubuğu (App Pills) + Başlangıç Şablonları
+                    appProfilePillsBar
+
                     // 1. İnteraktif Fare Şeması (Visual Mouse Map — bağlı fare tuşlarına göre dinamik)
                     VisualMouseMapView(
                         model: mouseMapModel,
@@ -62,8 +65,10 @@ struct MappingsListView: View {
                         }
                     )
 
-                    // 2. Kısayol Kuralları Listesi (veya boş durum)
-                    if appState.config.mappings.isEmpty {
+                    // 2. Kısayol Kuralları Listesi (veya aktif uygulama profili geçersiz kılmaları)
+                    if let activeProfile = selectedAppProfile {
+                        appProfileOverridesSection(activeProfile)
+                    } else if appState.config.mappings.isEmpty {
                         emptyStateCard
                     } else {
                         LazyVStack(spacing: SideClickTokens.Space.sm) {
@@ -112,6 +117,188 @@ struct MappingsListView: View {
                 presetTitle: preset.title,
                 existingCount: appState.config.mappings.count
             ))
+        }
+    }
+
+    private var selectedAppProfile: AppButtonProfile? {
+        guard let id = appState.selectedProfileBundleId else { return nil }
+        return appState.config.appButtonProfiles.first(where: {
+            $0.bundleIdentifier.caseInsensitiveCompare(id) == .orderedSame
+        })
+    }
+
+    private var appProfilePillsBar: some View {
+        SCSectionCard(tokens: tokens) {
+            EmptyView()
+        } content: {
+            HStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Button {
+                            appState.selectedProfileBundleId = nil
+                        } label: {
+                            Label(AppRulesStrings.text(.globalProfileTitle), systemImage: "globe")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(appState.selectedProfileBundleId == nil ? accentColor.opacity(0.22) : Color.secondary.opacity(0.12))
+                                .foregroundStyle(appState.selectedProfileBundleId == nil ? accentColor : .primary)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(appState.config.appButtonProfiles) { profile in
+                            let isSelected = appState.selectedProfileBundleId?.caseInsensitiveCompare(profile.bundleIdentifier) == .orderedSame
+                            Button {
+                                appState.selectedProfileBundleId = profile.bundleIdentifier
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(profile.displayName)
+                                        .font(.caption.weight(.semibold))
+                                    if !profile.buttonOverrides.isEmpty {
+                                        Text("\(profile.buttonOverrides.count)")
+                                            .font(.caption2.monospacedDigit())
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(accentColor.opacity(0.22))
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(isSelected ? accentColor.opacity(0.22) : Color.secondary.opacity(0.12))
+                                .foregroundStyle(isSelected ? accentColor : .primary)
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                Menu {
+                    ForEach(AppStarterTemplateCatalog.allTemplates) { template in
+                        Button {
+                            appState.applyStarterTemplate(template)
+                        } label: {
+                            Text(template.name)
+                        }
+                    }
+                    Divider()
+                    let running = NSWorkspace.shared.runningApplications
+                        .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
+                        .compactMap { app -> (String, String)? in
+                            guard let bid = app.bundleIdentifier, let name = app.localizedName else { return nil }
+                            return (bid, name)
+                        }
+                    ForEach(running.prefix(10), id: \.0) { bid, name in
+                        Button(name) {
+                            appState.upsertAppButtonProfile(bundleIdentifier: bid, displayName: name)
+                        }
+                    }
+                } label: {
+                    Label(AppRulesStrings.text(.starterTemplatesTitle), systemImage: "plus.circle")
+                        .font(.caption.weight(.medium))
+                }
+                .controlSize(.small)
+            }
+        }
+    }
+
+    private func appProfileOverridesSection(_ profile: AppButtonProfile) -> some View {
+        SCSectionCard(tokens: tokens) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.displayName)
+                        .font(.headline)
+                    Text(AppRulesStrings.text(.perAppProfilesTitle))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    appState.resetAppProfileToGlobal(bundleIdentifier: profile.bundleIdentifier)
+                } label: {
+                    Label(AppRulesStrings.text(.resetToGlobal), systemImage: "arrow.counterclockwise")
+                }
+                .controlSize(.small)
+                Button(role: .destructive) {
+                    appState.removeAppButtonProfile(bundleIdentifier: profile.bundleIdentifier)
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .controlSize(.small)
+            }
+        } content: {
+            let candidateButtons = [2, 3, 4, 5, 6]
+            VStack(spacing: 8) {
+                ForEach(candidateButtons, id: \.self) { buttonNum in
+                    let override = profile.buttonOverrides[buttonNum] ?? .inheritGlobal
+                    let globalMapping = appState.config.mappings.first(where: { $0.isEnabled && $0.trigger.buttonNumber == buttonNum && $0.trigger.modifiers.isEmpty })
+                    HStack(spacing: 10) {
+                        Text(MouseButtonLabel.shortBadge(for: buttonNum))
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(override == .inheritGlobal ? Color.secondary.opacity(0.15) : accentColor.opacity(0.22))
+                            .foregroundStyle(override == .inheritGlobal ? Color.secondary : accentColor)
+                            .clipShape(Capsule())
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(MouseButtonLabel.title(for: buttonNum))
+                                .font(.callout.weight(.medium))
+                            switch override {
+                            case .inheritGlobal:
+                                Text("\(AppRulesStrings.text(.inheritedFromGlobal)): \(globalMapping?.action.displayTitle ?? "—")")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            case .disabled:
+                                Text(AppRulesStrings.text(.disabledInThisApp))
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            case .custom(let action):
+                                Text("\(AppRulesStrings.text(.customInThisApp)): \(action.displayTitle)")
+                                    .font(.caption)
+                                    .foregroundStyle(accentColor)
+                            }
+                        }
+
+                        Spacer()
+
+                        if override != .inheritGlobal {
+                            Button {
+                                appState.setAppButtonOverride(bundleIdentifier: profile.bundleIdentifier, buttonNumber: buttonNum, override: .inheritGlobal)
+                            } label: {
+                                Image(systemName: "arrow.counterclockwise")
+                            }
+                            .buttonStyle(.borderless)
+                            .help(AppRulesStrings.text(.resetToGlobal))
+                        }
+
+                        Menu {
+                            Button(AppRulesStrings.text(.inheritedFromGlobal)) {
+                                appState.setAppButtonOverride(bundleIdentifier: profile.bundleIdentifier, buttonNumber: buttonNum, override: .inheritGlobal)
+                            }
+                            Button(AppRulesStrings.text(.disabledInThisApp)) {
+                                appState.setAppButtonOverride(bundleIdentifier: profile.bundleIdentifier, buttonNumber: buttonNum, override: .disabled)
+                            }
+                            Divider()
+                            ForEach([SystemAction.navigateBack, .navigateForward, .missionControl, .smartZoom, .lineStart, .lineEnd, .copy, .paste, .mediaPlayPause, .volumeUp, .volumeDown], id: \.self) { sysAct in
+                                Button(sysAct.title) {
+                                    appState.setAppButtonOverride(bundleIdentifier: profile.bundleIdentifier, buttonNumber: buttonNum, override: .custom(.systemAction(sysAct)))
+                                }
+                            }
+                        } label: {
+                            Text(AppRulesStrings.text(.applyTemplate))
+                                .font(.caption)
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(.vertical, 4)
+                    .opacity(override == .inheritGlobal ? 0.72 : 1.0)
+                }
+            }
         }
     }
 

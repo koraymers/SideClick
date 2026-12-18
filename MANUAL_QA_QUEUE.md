@@ -11,3 +11,10 @@ Physical-device, sleep/wake, ProMotion 120 Hz, and multi-monitor verification ch
 2. [ ] Permissions tab shows live badges for Accessibility, Downloads Folder, and Automation plus Fn (🌐) conflict check with "Open Keyboard Settings".
 3. [ ] Put Mac to sleep and wake (or switch external display 60 Hz ↔ 120 Hz): smooth scrolling and side buttons continue working without relaunch; Clipboard History is wiped on screen lock/sleep.
 4. [ ] Onboarding displays 3 feel cards ("Like Mac", "Like Windows", "Set up later") and an embedded live Mouse Test area.
+
+## Phase 1 — Per-App Profiles, Templates, Actions & Quick Wins
+5. [ ] Shortcuts tab displays App Pills (`[Global] [App] [+ Starter Templates]`), dimmed inherited vs accent overridden buttons, and `↺ Reset to Global`.
+6. [ ] Menu bar dropdown shows "Customize for [Frontmost App]…" and switches directly to that app pill.
+7. [ ] Scroll Settings wraps advanced physics sliders inside `DisclosureGroup("Advanced")` with live `.monospacedDigit()` readouts and "Reset to Defaults".
+8. [ ] Menu Bar Right-Click Action defaults to Off; when set to Pause/Reverse/Mouse Test, right-clicking the menu bar icon performs the action while left-clicking opens the menu.
+9. [ ] Media/Audio, Line Start (`⌘←`), Line End (`⌘→`), and Smart Zoom trigger accurately on physical hardware.

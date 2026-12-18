@@ -100,7 +100,12 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
             let created = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             created.autosaveName = Self.statusItemAutosaveName
             created.behavior = []
-            created.menu = menu
+            created.menu = nil
+            if let button = created.button {
+                button.target = self
+                button.action = #selector(statusItemButtonClicked(_:))
+                button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            }
             created.isVisible = true
             statusItem = created
             item = created
@@ -222,6 +227,12 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
 
         menu.addItem(makeItem(title: L10n.text(.menuOpenPreferences), action: #selector(openMappingsAction), keyEquivalent: ","))
 
+        let frontApp = appState.frontmostApp
+        if let frontBid = frontApp.bundleIdentifier, !frontBid.isEmpty, frontBid != Bundle.main.bundleIdentifier {
+            let customizeTitle = AppRulesStrings.customizeForApp(frontApp.appName)
+            menu.addItem(makeItem(title: customizeTitle, action: #selector(customizeFrontmostAppAction)))
+        }
+
         menu.addItem(.separator())
         menu.addItem(makeItem(title: L10n.text(.quitApp), action: #selector(quitAppAction), keyEquivalent: "q"))
     }
@@ -230,6 +241,36 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: keyEquivalent)
         item.target = self
         return item
+    }
+
+    @objc private func statusItemButtonClicked(_ sender: NSStatusBarButton) {
+        guard let appState else { return }
+        let isRightClick = NSApp.currentEvent?.type == .rightMouseUp
+            || (NSApp.currentEvent?.modifierFlags.contains(.control) == true)
+
+        if isRightClick, appState.config.menuBarRightClickAction != .off {
+            switch appState.config.menuBarRightClickAction {
+            case .off:
+                break
+            case .toggleGlobalPause:
+                appState.togglePaused()
+            case .toggleReverseScroll:
+                appState.toggleReverseScroll()
+            case .openMouseTest:
+                appState.selectedTab = .monitor
+                appState.openSettingsWindow()
+            }
+            return
+        }
+
+        guard let statusItem else { return }
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func customizeFrontmostAppAction() {
+        appState?.openCustomizeForFrontmostApp()
     }
 
     @objc private func openPermissionsAction() {

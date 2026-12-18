@@ -218,7 +218,7 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
 
 /// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 6
+    public static let currentSchemaVersion = 7
     /// Varsayılan global duraklatma kısayolu: ⌃⌥⌘P
     public static let defaultPauseHotkey = KeyCombo(
         keyCode: UInt16(kVK_ANSI_P),
@@ -239,6 +239,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var radialLauncher: RadialLauncherConfig
     public var hoverToFocus: HoverToFocusConfig
     public var appWheelDynamicModes: AppWheelDynamicModesConfig
+    public var appButtonProfiles: [AppButtonProfile]
+    public var buttonClickSlots: [Int: ButtonClickSlots]
+    public var menuBarRightClickAction: MenuBarRightClickAction
 
     public init(
         schemaVersion: Int = AppConfig.currentSchemaVersion,
@@ -254,7 +257,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         checkForUpdatesOnLaunch: Bool = true,
         radialLauncher: RadialLauncherConfig = RadialLauncherConfig(),
         hoverToFocus: HoverToFocusConfig = HoverToFocusConfig(),
-        appWheelDynamicModes: AppWheelDynamicModesConfig = AppWheelDynamicModesConfig()
+        appWheelDynamicModes: AppWheelDynamicModesConfig = AppWheelDynamicModesConfig(),
+        appButtonProfiles: [AppButtonProfile] = [],
+        buttonClickSlots: [Int: ButtonClickSlots] = [:],
+        menuBarRightClickAction: MenuBarRightClickAction = .off
     ) {
         self.schemaVersion = schemaVersion
         self.isPaused = isPaused
@@ -270,6 +276,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.radialLauncher = radialLauncher
         self.hoverToFocus = hoverToFocus
         self.appWheelDynamicModes = appWheelDynamicModes
+        self.appButtonProfiles = appButtonProfiles
+        self.buttonClickSlots = buttonClickSlots
+        self.menuBarRightClickAction = menuBarRightClickAction
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -287,6 +296,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case radialLauncher
         case hoverToFocus
         case appWheelDynamicModes
+        case appButtonProfiles
+        case buttonClickSlots
+        case menuBarRightClickAction
     }
 
     public init(from decoder: Decoder) throws {
@@ -309,6 +321,19 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.radialLauncher = try container.decodeIfPresent(RadialLauncherConfig.self, forKey: .radialLauncher) ?? RadialLauncherConfig()
         self.hoverToFocus = try container.decodeIfPresent(HoverToFocusConfig.self, forKey: .hoverToFocus) ?? HoverToFocusConfig()
         self.appWheelDynamicModes = try container.decodeIfPresent(AppWheelDynamicModesConfig.self, forKey: .appWheelDynamicModes) ?? AppWheelDynamicModesConfig()
+        self.appButtonProfiles = try container.decodeIfPresent([AppButtonProfile].self, forKey: .appButtonProfiles) ?? []
+        if let stringSlots = try? container.decodeIfPresent([String: ButtonClickSlots].self, forKey: .buttonClickSlots) {
+            var decoded: [Int: ButtonClickSlots] = [:]
+            for (k, v) in stringSlots {
+                if let btn = Int(k), MouseButtonLabel.isRemappable(btn) {
+                    decoded[btn] = v
+                }
+            }
+            self.buttonClickSlots = decoded
+        } else {
+            self.buttonClickSlots = try container.decodeIfPresent([Int: ButtonClickSlots].self, forKey: .buttonClickSlots) ?? [:]
+        }
+        self.menuBarRightClickAction = try container.decodeIfPresent(MenuBarRightClickAction.self, forKey: .menuBarRightClickAction) ?? .off
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -328,6 +353,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         try container.encode(radialLauncher, forKey: .radialLauncher)
         try container.encode(hoverToFocus, forKey: .hoverToFocus)
         try container.encode(appWheelDynamicModes, forKey: .appWheelDynamicModes)
+        try container.encode(appButtonProfiles, forKey: .appButtonProfiles)
+        let encodedSlots = Dictionary(uniqueKeysWithValues: buttonClickSlots.map { (String($0.key), $0.value) })
+        try container.encode(encodedSlots, forKey: .buttonClickSlots)
+        try container.encode(menuBarRightClickAction, forKey: .menuBarRightClickAction)
     }
 
     public static var defaultMappings: [ButtonMapping] {

@@ -1373,6 +1373,78 @@ do {
         phase0LocalizedOk,
         "Phase 0 L10n: all Platform, CoreResilience & Onboarding strings localized in all 8 languages"
     )
+
+    // 14. Phase 1 — Unified Rules, Starter Templates, Actions, Click Types & UI Quick Wins
+    print("\n[14] Phase 1 — Unified Rules, Templates, Actions, Click Types & UI Quick Wins")
+    let templates = AppStarterTemplateCatalog.allTemplates
+    check(
+        templates.count >= 8 &&
+        templates.contains(where: { $0.id == "chrome" }) &&
+        templates.contains(where: { $0.id == "vscode" }) &&
+        templates.contains(where: { $0.id == "figma" }),
+        "AppStarterTemplateCatalog: provides >=8 JSON starter templates (Chrome, Safari, Arc, Figma, VS Code, Xcode, Finder, Video)"
+    )
+    let figmaProfile = AppButtonProfile(
+        bundleIdentifier: "com.figma.Desktop",
+        displayName: "Figma",
+        buttonOverrides: [
+            3: .custom(.systemAction(.smartZoom)),
+            4: .disabled
+        ]
+    )
+    let ruleSnapshot = AppRuleEngine.resolveSnapshot(
+        bundleIdentifier: "com.figma.Desktop",
+        globalMappings: AppConfig.defaultMappings,
+        appProfiles: [figmaProfile],
+        config: AppConfig()
+    )
+    check(
+        ruleSnapshot.resolvedButtonActions[3] == .systemAction(.smartZoom) &&
+        ruleSnapshot.disabledButtons.contains(4) &&
+        ruleSnapshot.resolvedButtonActions[4] == nil,
+        "AppRuleEngine: enforces App > Global precedence and explicit .disabled override (US-2.1, US-2.2)"
+    )
+    let corruptDir = FileManager.default.temporaryDirectory.appendingPathComponent("sc-corrupt-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: corruptDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: corruptDir) }
+    let corruptFile = corruptDir.appendingPathComponent("config.json")
+    try Data("{ invalid json !!!".utf8).write(to: corruptFile)
+    let phase1CorruptStore = ConfigStore(fileURL: corruptFile)
+    _ = phase1CorruptStore.load()
+    check(
+        phase1CorruptStore.lastCorruptBackupURL != nil &&
+        FileManager.default.fileExists(atPath: phase1CorruptStore.lastCorruptBackupURL!.path),
+        "ConfigStore: backs up corrupt config.json to config.corrupt.<timestamp>.json before fallback (US-2.1)"
+    )
+    let mediaSet: [SystemAction] = [.mediaPlayPause, .mediaNext, .mediaPrevious, .volumeUp, .volumeDown, .volumeMute, .lineStart, .lineEnd, .smartZoom]
+    check(
+        mediaSet.allSatisfy { !$0.title.isEmpty } &&
+        ActionDispatcher.dispatchPlan(for: .lineStart) == .keyCombo(KeyCombo(keyCode: UInt16(kVK_LeftArrow), modifiers: [.command])) &&
+        ActionDispatcher.dispatchPlan(for: .lineEnd) == .keyCombo(KeyCombo(keyCode: UInt16(kVK_RightArrow), modifiers: [.command])),
+        "SystemAction & ActionDispatcher: Media/Audio, Line Start/End (⌘←/⌘→) & Smart Zoom ready (US-3.3–3.5)"
+    )
+    let fastSlots = ButtonClickSlots(singleClick: .systemAction(.navigateBack), doubleClick: nil, hold: nil)
+    var clickRec = ClickTypeRecognizer(slots: fastSlots)
+    let fastOutcome = clickRec.handleMouseDown(timestampMs: 1000)
+    let holdSlots = ButtonClickSlots(singleClick: .systemAction(.navigateBack), doubleClick: nil, hold: .systemAction(.missionControl), holdThresholdMs: 400)
+    var holdRec = ClickTypeRecognizer(slots: holdSlots)
+    _ = holdRec.handleMouseDown(timestampMs: 2000)
+    let holdFired = holdRec.checkTimeouts(nowMs: 2450)
+    check(
+        fastOutcome == .fire(.singleClick, .systemAction(.navigateBack)) &&
+        holdFired == .fire(.hold, .systemAction(.missionControl)) &&
+        AppConfig().menuBarRightClickAction == .off,
+        "ClickTypeRecognizer: zero-delay single click when double-click empty, 400ms Hold, and MenuBarRightClickAction default OFF (US-3.2, US-3.6)"
+    )
+    let phase1LocalizedOk = AppLanguage.allCases.allSatisfy { lang in
+        AppRulesStringKey.allCases.allSatisfy { !AppRulesStrings.text($0, language: lang).isEmpty } &&
+        ActionsStringKey.allCases.allSatisfy { !ActionsStrings.text($0, language: lang).isEmpty } &&
+        QuickWinsStringKey.allCases.allSatisfy { !QuickWinsStrings.text($0, language: lang).isEmpty }
+    }
+    check(
+        phase1LocalizedOk,
+        "Phase 1 L10n: all AppRules, Actions & QuickWins strings localized in all 8 languages"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")
