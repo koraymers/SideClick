@@ -1,0 +1,32 @@
+{
+  "id": "vscode",
+  "name": "Visual Studio Code",
+  "bundleIdentifiers": [
+    "com.microsoft.VSCode",
+    "com.microsoft.VSCodeInsiders"
+  ],
+  "summaryKey": "templateVSCodeSummary",
+  "buttonOverrides": {
+    "2": {
+      "systemAction": {
+        "_0": "findInPage"
+      }
+    },
+    "3": {
+      "keyCombo": {
+        "_0": {
+          "keyCode": 27,
+          "modifiers": 8
+        }
+      }
+    },
+    "4": {
+      "keyCombo": {
+        "_0": {
+          "keyCode": 27,
+          "modifiers": 10
+        }
+      }
+    }
+  }
+}

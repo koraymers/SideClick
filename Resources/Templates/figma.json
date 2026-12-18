@@ -1,0 +1,25 @@
+{
+  "id": "figma",
+  "name": "Figma",
+  "bundleIdentifiers": [
+    "com.figma.Desktop"
+  ],
+  "summaryKey": "templateFigmaSummary",
+  "buttonOverrides": {
+    "3": {
+      "systemAction": {
+        "_0": "undo"
+      }
+    },
+    "4": {
+      "systemAction": {
+        "_0": "redo"
+      }
+    },
+    "5": {
+      "systemAction": {
+        "_0": "zoomReset"
+      }
+    }
+  }
+}

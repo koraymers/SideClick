@@ -1,0 +1,31 @@
+{
+  "id": "chrome",
+  "name": "Google Chrome",
+  "bundleIdentifiers": [
+    "com.google.Chrome",
+    "com.google.Chrome.canary"
+  ],
+  "summaryKey": "templateChromeSummary",
+  "buttonOverrides": {
+    "2": {
+      "systemAction": {
+        "_0": "browserMiddleClick"
+      }
+    },
+    "3": {
+      "systemAction": {
+        "_0": "navigateBack"
+      }
+    },
+    "4": {
+      "systemAction": {
+        "_0": "navigateForward"
+      }
+    },
+    "5": {
+      "systemAction": {
+        "_0": "reopenClosedTab"
+      }
+    }
+  }
+}

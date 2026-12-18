@@ -1,0 +1,33 @@
+{
+  "id": "arc",
+  "name": "Arc",
+  "bundleIdentifiers": [
+    "company.thebrowser.Browser"
+  ],
+  "summaryKey": "templateArcSummary",
+  "buttonOverrides": {
+    "2": {
+      "systemAction": {
+        "_0": "closeTab"
+      }
+    },
+    "3": {
+      "systemAction": {
+        "_0": "navigateBack"
+      }
+    },
+    "4": {
+      "systemAction": {
+        "_0": "navigateForward"
+      }
+    },
+    "5": {
+      "keyCombo": {
+        "_0": {
+          "keyCode": 37,
+          "modifiers": 1
+        }
+      }
+    }
+  }
+}

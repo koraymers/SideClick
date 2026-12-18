@@ -16,13 +16,31 @@ public enum ConfigStoreError: Error, Equatable, Sendable, LocalizedError {
 }
 
 /// Uygulama ayarlarını ~/Library/Application Support/SideClick/config.json dosyasında kalıcı olarak saklar.
-public final class ConfigStore: Sendable {
+public final class ConfigStore: @unchecked Sendable {
     public static let maxConfigFileBytes: Int = 1_048_576 // 1 MiB
     public static let maxMappingsCount: Int = 256
     public static let maxExceptionsCount: Int = 256
     public static let maxStringLength: Int = 512
 
     public let fileURL: URL
+
+    private let stateLock = NSLock()
+    private var lastCorruptBackupURLStorage: URL?
+
+    /// En son `load()` çağrısı bozuk bir ayar dosyasını yedeklediyse yedek dosyanın konumunu döndürür.
+    public var lastCorruptBackupURL: URL? {
+        get {
+            stateLock.lock()
+            let current = lastCorruptBackupURLStorage
+            stateLock.unlock()
+            return current
+        }
+        set {
+            stateLock.lock()
+            lastCorruptBackupURLStorage = newValue
+            stateLock.unlock()
+        }
+    }
 
     public init(fileURL: URL? = nil) {
         if let fileURL {
@@ -34,6 +52,22 @@ public final class ConfigStore: Sendable {
                 .appendingPathComponent("SideClick", isDirectory: true)
                 .appendingPathComponent("config.json")
         }
+    }
+
+    /// Bozuk konfigürasyon dosyası için aynı dizinde zaman damgalı yedek dosya URL'si üretir
+    /// (örn. `config.corrupt.2026-12-18T22-15-00Z.json`).
+    public static func corruptBackupURL(for configURL: URL, date: Date = Date()) -> URL {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .iso8601)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd'T'HH-mm-ss'Z'"
+        let timestamp = formatter.string(from: date)
+
+        let directory = configURL.deletingLastPathComponent()
+        let ext = configURL.pathExtension.isEmpty ? "json" : configURL.pathExtension
+        let stem = configURL.deletingPathExtension().lastPathComponent
+        return directory.appendingPathComponent("\(stem).corrupt.\(timestamp).\(ext)")
     }
 
     /// Yalnızca düzenli dosyaları (regular file) ve izin verilen boyut sınırını aşmayan veriyi okur.
@@ -57,6 +91,7 @@ public final class ConfigStore: Sendable {
 
     public func load() -> AppConfig {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            lastCorruptBackupURL = nil
             let defaultConfig = AppConfig()
             try? save(defaultConfig)
             return defaultConfig
@@ -74,9 +109,49 @@ public final class ConfigStore: Sendable {
             if needsMigration || sanitized != config {
                 try? save(sanitized)
             }
+            lastCorruptBackupURL = nil
             return sanitized
         } catch {
-            return AppConfig()
+            let defaultConfig = AppConfig()
+            if let backupURL = backupCorruptConfigFile() {
+                lastCorruptBackupURL = backupURL
+                try? save(defaultConfig)
+            } else {
+                lastCorruptBackupURL = nil
+            }
+            return defaultConfig
+        }
+    }
+
+    /// Bozuk dosyayı varsayılan ayarlara dönmeden önce güvenle yedekler; mevcut yedeklerin üzerine yazmaz.
+    private func backupCorruptConfigFile(date: Date = Date()) -> URL? {
+        let fm = FileManager.default
+        guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
+              values.isRegularFile == true else {
+            return nil
+        }
+
+        let baseBackupURL = Self.corruptBackupURL(for: fileURL, date: date)
+        var targetURL = baseBackupURL
+        var suffix = 1
+        while fm.fileExists(atPath: targetURL.path) {
+            let ext = baseBackupURL.pathExtension
+            let stem = baseBackupURL.deletingPathExtension().lastPathComponent
+            let directory = baseBackupURL.deletingLastPathComponent()
+            targetURL = directory.appendingPathComponent("\(stem)-\(suffix).\(ext)")
+            suffix += 1
+        }
+
+        do {
+            try fm.moveItem(at: fileURL, to: targetURL)
+            return targetURL
+        } catch {
+            do {
+                try fm.copyItem(at: fileURL, to: targetURL)
+                return targetURL
+            } catch {
+                return nil
+            }
         }
     }
 

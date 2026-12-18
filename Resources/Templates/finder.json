@@ -1,0 +1,28 @@
+{
+  "id": "finder",
+  "name": "Finder",
+  "bundleIdentifiers": [
+    "com.apple.finder"
+  ],
+  "summaryKey": "templateFinderSummary",
+  "buttonOverrides": {
+    "2": {
+      "keyCombo": {
+        "_0": {
+          "keyCode": 49,
+          "modifiers": 0
+        }
+      }
+    },
+    "3": {
+      "systemAction": {
+        "_0": "navigateBack"
+      }
+    },
+    "4": {
+      "systemAction": {
+        "_0": "navigateForward"
+      }
+    }
+  }
+}

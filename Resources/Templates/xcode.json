@@ -1,0 +1,31 @@
+{
+  "id": "xcode",
+  "name": "Xcode",
+  "bundleIdentifiers": [
+    "com.apple.dt.Xcode"
+  ],
+  "summaryKey": "templateXcodeSummary",
+  "buttonOverrides": {
+    "2": {
+      "systemAction": {
+        "_0": "findInPage"
+      }
+    },
+    "3": {
+      "keyCombo": {
+        "_0": {
+          "keyCode": 123,
+          "modifiers": 9
+        }
+      }
+    },
+    "4": {
+      "keyCombo": {
+        "_0": {
+          "keyCode": 124,
+          "modifiers": 9
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "id": "safari",
+  "name": "Safari",
+  "bundleIdentifiers": [
+    "com.apple.Safari",
+    "com.apple.SafariTechnologyPreview"
+  ],
+  "summaryKey": "templateSafariSummary",
+  "buttonOverrides": {
+    "2": {
+      "systemAction": {
+        "_0": "browserMiddleClick"
+      }
+    },
+    "3": {
+      "systemAction": {
+        "_0": "navigateBack"
+      }
+    },
+    "4": {
+      "systemAction": {
+        "_0": "navigateForward"
+      }
+    },
+    "5": {
+      "systemAction": {
+        "_0": "newTab"
+      }
+    }
+  }
+}
