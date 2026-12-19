@@ -1770,6 +1770,26 @@ do {
         !MouseHardwareDetector.isExternalMouseProperties(builtInProps),
         "Sidebar Localization (TR/ES/DE) + Zero-TCC External Mouse Filter + Logitech Detection & Extra Button Count"
     )
+
+    // 21. Hover-to-Focus Multi-App Repeat Switching & System Overlay Guard
+    var hoverRepeatCfg = AppConfig()
+    hoverRepeatCfg.hoverToFocus.enabled = true
+    hoverRepeatCfg.hoverToFocus.mode = .onHover
+    let winA = WindowCandidateInfo(windowID: 101, ownerPID: 1001, ownerName: "Safari", bundleIdentifier: "com.apple.Safari", bounds: CGRect(x: 0, y: 0, width: 700, height: 800), layer: 0)
+    let winB = WindowCandidateInfo(windowID: 102, ownerPID: 1002, ownerName: "Notes", bundleIdentifier: "com.apple.Notes", bounds: CGRect(x: 720, y: 0, width: 700, height: 800), layer: 0)
+    let winC = WindowCandidateInfo(windowID: 103, ownerPID: 1003, ownerName: "Xcode", bundleIdentifier: "com.apple.dt.Xcode", bounds: CGRect(x: 200, y: 400, width: 600, height: 400), layer: 0)
+    let systemHudLayer = WindowCandidateInfo(windowID: 999, ownerPID: 99, ownerName: "SideClick", bundleIdentifier: "com.sideclick.app", bounds: CGRect(x: 600, y: 780, width: 220, height: 44), layer: 101)
+    let highSystemLayer = WindowCandidateInfo(windowID: 998, ownerPID: 88, ownerName: "Window Server", bundleIdentifier: nil, bounds: CGRect(x: 0, y: 0, width: 1440, height: 24), layer: 1000)
+    let realAppMenu = WindowCandidateInfo(windowID: 997, ownerPID: 1001, ownerName: "Safari", bundleIdentifier: "com.apple.Safari", bounds: CGRect(x: 50, y: 50, width: 180, height: 220), layer: 101)
+    let screenBoundsList = [CGRect(x: 0, y: 0, width: 1440, height: 900)]
+    let hop1 = WindowFocusManager.selectTargetWindow(at: CGPoint(x: 900, y: 200), windowsFrontToBack: [systemHudLayer, highSystemLayer, winA, winB, winC], frontmostPID: 1001, frontmostTopWindowID: 101, screenBounds: screenBoundsList, config: hoverRepeatCfg)
+    let hop2 = WindowFocusManager.selectTargetWindow(at: CGPoint(x: 400, y: 600), windowsFrontToBack: [systemHudLayer, highSystemLayer, winB, winC, winA], frontmostPID: 1002, frontmostTopWindowID: 102, screenBounds: screenBoundsList, config: hoverRepeatCfg)
+    let hop3 = WindowFocusManager.selectTargetWindow(at: CGPoint(x: 100, y: 100), windowsFrontToBack: [systemHudLayer, highSystemLayer, winC, winA, winB], frontmostPID: 1003, frontmostTopWindowID: 103, screenBounds: screenBoundsList, config: hoverRepeatCfg)
+    let blockedByMenu = WindowFocusManager.selectTargetWindow(at: CGPoint(x: 900, y: 200), windowsFrontToBack: [realAppMenu, winA, winB], frontmostPID: 1001, frontmostTopWindowID: 101, screenBounds: screenBoundsList, config: hoverRepeatCfg)
+    check(
+        hop1?.windowID == 102 && hop2?.windowID == 103 && hop3?.windowID == 101 && blockedByMenu == nil,
+        "WindowFocusManager: repeated multi-app hover switching succeeds cleanly while real popup menus still suppress focus theft"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

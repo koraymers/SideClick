@@ -85,6 +85,8 @@ public final class WindowFocusManager: @unchecked Sendable {
 
     private let lock = NSLock()
     private var hoverTimer: DispatchSourceTimer?
+    private var cursorPollTimer: DispatchSourceTimer?
+    private var lastPolledCursorPoint: CGPoint?
     private var pendingHoverPoint: CGPoint?
     private var lastFocusedWindowID: UInt32 = 0
     private var lastFocusTimestamp: TimeInterval = 0
@@ -112,7 +114,7 @@ public final class WindowFocusManager: @unchecked Sendable {
 
         lock.lock()
         activeHoverConfig = config
-        let alreadyInstalled = (globalMouseMonitor != nil)
+        let alreadyInstalled = (globalMouseMonitor != nil || cursorPollTimer != nil)
         lock.unlock()
 
         if !shouldMonitor {
@@ -128,7 +130,7 @@ public final class WindowFocusManager: @unchecked Sendable {
         let installBlock: @Sendable () -> Void = { [weak self] in
             guard let self else { return }
             self.lock.lock()
-            guard self.globalMouseMonitor == nil else {
+            guard self.globalMouseMonitor == nil && self.cursorPollTimer == nil else {
                 self.lock.unlock()
                 return
             }
@@ -139,9 +141,19 @@ public final class WindowFocusManager: @unchecked Sendable {
                 self?.handleCurrentCursorMove()
                 return event
             }
+            // Arka planda / aksesuar modunda macOS `.mouseMoved` global monitor olaylarını düşürebildiği için
+            // yalnızca `onHover` etkinken 60ms aralıkla hafif, sıfır-I/O imleç konum izleyicisi eşlik eder.
+            let pollTimer = DispatchSource.makeTimerSource(queue: DispatchQueue.main)
+            pollTimer.schedule(deadline: .now() + .milliseconds(60), repeating: .milliseconds(60), leeway: .milliseconds(15))
+            pollTimer.setEventHandler { [weak self] in
+                self?.pollCursorLocationIfMoved()
+            }
             self.globalMouseMonitor = globalMon
             self.localMouseMonitor = localMon
+            self.cursorPollTimer = pollTimer
+            self.lastPolledCursorPoint = NSEvent.mouseLocation
             self.lock.unlock()
+            pollTimer.resume()
         }
 
         if Thread.isMainThread {
@@ -153,7 +165,7 @@ public final class WindowFocusManager: @unchecked Sendable {
 
     public func stopHoverMonitor() {
         lock.lock()
-        let hadMonitors = (globalMouseMonitor != nil || localMouseMonitor != nil)
+        let hadMonitors = (globalMouseMonitor != nil || localMouseMonitor != nil || cursorPollTimer != nil)
         lock.unlock()
         guard hadMonitors else { return }
 
@@ -162,9 +174,13 @@ public final class WindowFocusManager: @unchecked Sendable {
             self.lock.lock()
             let globalMon = self.globalMouseMonitor
             let localMon = self.localMouseMonitor
+            let pollTimer = self.cursorPollTimer
             self.globalMouseMonitor = nil
             self.localMouseMonitor = nil
+            self.cursorPollTimer = nil
+            self.lastPolledCursorPoint = nil
             self.lock.unlock()
+            pollTimer?.cancel()
             if let globalMon {
                 NSEvent.removeMonitor(globalMon)
             }
@@ -179,13 +195,33 @@ public final class WindowFocusManager: @unchecked Sendable {
         }
     }
 
-    private func handleCurrentCursorMove() {
+    private func pollCursorLocationIfMoved() {
+        let currentAppKitPoint = NSEvent.mouseLocation
         lock.lock()
+        let previous = lastPolledCursorPoint
+        let cfg = activeHoverConfig
+        let movedEnough = previous == nil
+            || hypot(currentAppKitPoint.x - previous!.x, currentAppKitPoint.y - previous!.y) > 2.0
+        if movedEnough {
+            lastPolledCursorPoint = currentAppKitPoint
+        }
+        lock.unlock()
+
+        guard movedEnough, let cfg else { return }
+        let mainHeight = CGDisplayBounds(CGMainDisplayID()).height
+        let cgPoint = Self.appKitToCoreGraphicsPoint(currentAppKitPoint, mainDisplayHeight: mainHeight)
+        handleMouseMoved(at: cgPoint, config: cfg)
+    }
+
+    private func handleCurrentCursorMove() {
+        let currentAppKitPoint = NSEvent.mouseLocation
+        lock.lock()
+        lastPolledCursorPoint = currentAppKitPoint
         let cfg = activeHoverConfig
         lock.unlock()
         guard let cfg else { return }
         let mainHeight = CGDisplayBounds(CGMainDisplayID()).height
-        let cgPoint = Self.appKitToCoreGraphicsPoint(NSEvent.mouseLocation, mainDisplayHeight: mainHeight)
+        let cgPoint = Self.appKitToCoreGraphicsPoint(currentAppKitPoint, mainDisplayHeight: mainHeight)
         handleMouseMoved(at: cgPoint, config: cfg)
     }
 
@@ -273,10 +309,23 @@ public final class WindowFocusManager: @unchecked Sendable {
         return false
     }
 
-    /// Ekrandaki pencereler listesinde açık bir bağlam menüsü / açılır menü (`layer >= 100`, ör. `kCGPopUpMenuWindowLevel == 101`) var mı?
+    /// Ekrandaki pencereler listesinde açık bir bağlam menüsü / açılır menü (`layer` 100...102, ör. `kCGPopUpMenuWindowLevel == 101`) var mı?
+    /// Kalıcı sistem üst katmanları (`Window Server`, `ControlCenter`, `TheBoringNotch`, `SideClick` HUD vb.) ve yüksek sistem katmanları (`>= 1000`) hariç tutulur.
     public static func hasVisiblePopupMenuWindow(in windows: [WindowCandidateInfo]) -> Bool {
-        windows.contains { win in
-            win.layer >= 100 && win.bounds.width >= 20 && win.bounds.height >= 20
+        let selfBundle = Bundle.main.bundleIdentifier?.lowercased()
+        return windows.contains { win in
+            guard win.layer >= 100 && win.layer <= 105 else { return false }
+            guard win.bounds.width >= 20 && win.bounds.height >= 20 else { return false }
+            if let bid = win.bundleIdentifier?.lowercased() {
+                if bid == selfBundle || excludedSystemBundleIDs.contains(bid) {
+                    return false
+                }
+            }
+            let lowerOwner = win.ownerName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if excludedSystemOwnerNames.contains(lowerOwner) || lowerOwner == "sideclick" {
+                return false
+            }
+            return true
         }
     }
 
@@ -487,6 +536,10 @@ public final class WindowFocusManager: @unchecked Sendable {
         if config.hoverToFocus.raiseWindow {
             didRaise = Self.raiseAXWindow(pid: target.ownerPID, targetBounds: target.bounds)
         }
+        // macOS 14+ Cooperative Activation arka plandaki SideClick'in `NSRunningApplication.activate` çağrısını
+        // 1. geçişten sonra engelleyebildiği için Accessibility `kAXFrontmostAttribute` ile hedef uygulamayı
+        // kesin olarak öne getiriyoruz, ardından `NSRunningApplication.activate` yedeğini çağırıyoruz.
+        Self.focusApplicationViaAccessibility(pid: target.ownerPID)
         runningTarget.activate(options: [.activateIgnoringOtherApps])
 
         let appName = runningTarget.localizedName ?? target.ownerName
@@ -594,6 +647,15 @@ public final class WindowFocusManager: @unchecked Sendable {
             }
         }
         return false
+    }
+
+    /// macOS 14+ arka plandan uygulama aktivasyonu kısıtını aşmak için Erişilebilirlik (`kAXFrontmostAttribute`) ile hedef uygulamayı ön plana alır.
+    @discardableResult
+    public static func focusApplicationViaAccessibility(pid: pid_t) -> Bool {
+        guard pid > 0 else { return false }
+        let appElem = AXUIElementCreateApplication(pid)
+        let err = AXUIElementSetAttributeValue(appElem, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        return err == .success
     }
 
     /// Hedef uygulamanın `targetBounds` ile eşleşen penceresine `kAXRaiseAction` uygular.
