@@ -60,8 +60,13 @@ struct DevicesSettingsView: View {
                                     Image(systemName: device.category == .trackpad ? "rectangle.and.hand.point.up.left" : "computermouse")
                                         .foregroundStyle(Color.accentColor)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(device.productName)
-                                            .font(.callout.weight(.medium))
+                                        HStack(spacing: 6) {
+                                            Text(device.productName)
+                                                .font(.callout.weight(.medium))
+                                            if LogitechDeviceDetector.isLogitechDevice(device) {
+                                                LogitechBrandBadge(compact: true)
+                                            }
+                                        }
                                         Text(categoryTitle(device.category))
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
@@ -137,9 +142,7 @@ struct DevicesSettingsView: View {
         if banner.shouldShowBanner {
             GroupBox {
                 HStack(spacing: 12) {
-                    Image(systemName: "computermouse.fill")
-                        .font(.title2)
-                        .foregroundStyle(Color.accentColor)
+                    LogitechBrandBadge()
                     VStack(alignment: .leading, spacing: 2) {
                         Text(LogitechStrings.text(.bannerTitle))
                             .font(.headline)
@@ -166,8 +169,13 @@ struct DevicesSettingsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(LogitechStrings.text(.sectionTitle))
-                            .font(.headline)
+                        HStack(spacing: 8) {
+                            Text(LogitechStrings.text(.sectionTitle))
+                                .font(.headline)
+                            if appState.watchedDevices.contains(where: { LogitechDeviceDetector.isLogitechDevice($0) }) || appState.detectedPrimaryMouse?.isLogitech == true {
+                                LogitechBrandBadge(compact: true)
+                            }
+                        }
                         Text(LogitechStrings.text(.sectionSubtitle))
                             .font(.caption)
                             .foregroundStyle(.secondary)

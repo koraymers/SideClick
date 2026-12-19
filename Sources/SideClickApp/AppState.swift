@@ -601,6 +601,7 @@ public final class AppState: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.refreshPermissions()
+                self?.rescanMouseHardware()
             }
         }
 
@@ -1538,6 +1539,15 @@ public final class AppState: ObservableObject {
         config.horizontalTilt = HorizontalTiltConfig()
         config.screenEdgeScroll = ScreenEdgeScrollConfig()
         persistAndSync()
+    }
+
+    public func rescanMouseHardware() {
+        let scanned = mouseHardwareDetector.refreshNow()
+        detectedMice = scanned
+        detectedPrimaryMouse = scanned.first
+        iohidDeviceWatcher.stop()
+        iohidDeviceWatcher.start()
+        watchedDevices = iohidDeviceWatcher.detectedDevices
     }
 
     public func updateLogitechOptional(_ mutate: (inout LogitechOptionalConfig) -> Void) {

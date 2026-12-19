@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
 VERSION="${VERSION:-1.2.0}"
-BUILD_NUMBER="${BUILD_NUMBER:-17}"
+BUILD_NUMBER="${BUILD_NUMBER:-18}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
@@ -45,6 +45,11 @@ cp "${ROOT_DIR}/Resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
 if [[ -d "${ROOT_DIR}/Resources/Templates" ]]; then
     mkdir -p "${RESOURCES_DIR}/Templates"
     cp -R "${ROOT_DIR}/Resources/Templates/." "${RESOURCES_DIR}/Templates/"
+fi
+
+# Logitech marka logosunu paket icine kopyala
+if [[ -f "${ROOT_DIR}/Resources/logitech-logo.png" ]]; then
+    cp "${ROOT_DIR}/Resources/logitech-logo.png" "${RESOURCES_DIR}/logitech-logo.png"
 fi
 
 # Uygulama ikonu uret (.icns)

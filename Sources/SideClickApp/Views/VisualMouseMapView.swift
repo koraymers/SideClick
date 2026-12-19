@@ -15,6 +15,7 @@ struct VisualMouseMapView: View {
     let onSelectButton: (Int) -> Void
     let onSelectPreset: (MappingPreset) -> Void
     let onAddShortcut: () -> Void
+    var onRescanMouse: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -73,13 +74,24 @@ struct VisualMouseMapView: View {
                 // Algılanan fare donanımı & Hazır Şablonlar üst kontrol şeridi
                 HStack(spacing: 10) {
                     if let mouse = detectedMouse {
-                        HStack(spacing: 6) {
-                            Image(systemName: "computermouse.fill")
-                                .font(.caption)
-                                .foregroundStyle(tokens.accent)
-                            Text(L10n.detectedMouseHardwareBadge(name: mouse.productName, buttonCount: mouse.totalButtonCount))
+                        HStack(spacing: 8) {
+                            if mouse.isLogitech {
+                                LogitechBrandBadge(compact: true)
+                            } else {
+                                Image(systemName: "computermouse.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(tokens.accent)
+                            }
+                            Text(mouse.productName)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text("•")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                            Text(MouseHardwareUIStrings.extraButtonsSummary(extraCount: mouse.extraButtonCount))
+                                .font(.caption.weight(.medium).monospacedDigit())
+                                .foregroundStyle(tokens.accent)
                                 .lineLimit(1)
                         }
                         .padding(.horizontal, 10)
@@ -90,15 +102,32 @@ struct VisualMouseMapView: View {
                         .overlay {
                             Capsule().stroke(tokens.borderSubtle, lineWidth: 1)
                         }
+
+                        Button {
+                            onRescanMouse()
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                        .help(MouseHardwareUIStrings.text(.rescanMouseButton))
                     } else {
                         HStack(spacing: 6) {
-                            Image(systemName: "computermouse")
+                            Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(L10n.text(.mouseMapNoExternalMouse))
-                                .font(.caption)
+                                .foregroundStyle(tokens.statusWarning)
+                            Text(MouseHardwareUIStrings.text(.noMouseDetectedTitle))
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule().fill(tokens.statusWarning.opacity(0.12))
+                        )
+                        .overlay {
+                            Capsule().stroke(tokens.statusWarning.opacity(0.35), lineWidth: 1)
                         }
                     }
 
@@ -133,57 +162,62 @@ struct VisualMouseMapView: View {
                     .fixedSize()
                 }
 
-                // App Wheel ile birebir aynı 254pt noktalı ızgara demo sahnesi — içinde canlı fare tıklama animasyonu
+                // App Wheel ile birebir aynı 254pt noktalı ızgara demo sahnesi — fare algılandıysa canlı etkileşimli şema,
+                // algılanmadıysa fare önizlemeli "Harici Fare Algılanmadı" ekranı gösterilir.
                 SCDottedGridStage(
                     tokens: tokens,
-                    isHighlighted: !activePressedButtons.isEmpty,
+                    isHighlighted: detectedMouse != nil && !activePressedButtons.isEmpty,
                     minHeight: 254
                 ) {
-                    // Dinamik Etkileşimli Şema: Bağlı farenin gerçek tuş sayısına göre yan/orta çağrı kartları
-                    HStack(alignment: .center, spacing: 18) {
-                        // Sol Sütun: Yalnızca bağlı farede mevcut (veya atanmış) yan tuşlar (M5/M4)
-                        if model.hasAnySideButton {
+                    if detectedMouse != nil {
+                        // Dinamik Etkileşimli Şema: Bağlı farenin gerçek tuş sayısına göre yan/orta çağrı kartları
+                        HStack(alignment: .center, spacing: 18) {
+                            // Sol Sütun: Yalnızca bağlı farede mevcut (veya atanmış) yan tuşlar (M5/M4)
+                            if model.hasAnySideButton {
+                                VStack(spacing: 12) {
+                                    if model.showsSideForwardButton {
+                                        calloutCard(for: model.sideForwardButton, alignment: .trailing)
+                                    }
+                                    if model.showsSideBackButton {
+                                        calloutCard(for: model.sideBackButton, alignment: .trailing)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+
+                            // Merkez: Şekillendirilmiş Ergonomik 2B Fare Şeması
+                            mouseSilhouette
+                                .frame(width: 146, height: 196)
+
+                            // Sağ Sütun: Orta Tuş / Tekerlek (M3 — varsa) + Korumalı Sol/Sağ Bilgisi
                             VStack(spacing: 12) {
-                                if model.showsSideForwardButton {
-                                    calloutCard(for: model.sideForwardButton, alignment: .trailing)
+                                if model.showsMiddleButton {
+                                    calloutCard(for: model.middleButton, alignment: .leading)
                                 }
-                                if model.showsSideBackButton {
-                                    calloutCard(for: model.sideBackButton, alignment: .trailing)
+
+                                HStack(spacing: 6) {
+                                    Image(systemName: "lock.shield.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(tokens.statusPositive)
+                                    Text(L10n.text(.mouseMapProtectedHint))
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.secondary)
                                 }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                                        .fill(tokens.surfaceControl)
+                                )
                             }
                             .frame(maxWidth: .infinity)
                         }
-
-                        // Merkez: Şekillendirilmiş Ergonomik 2B Fare Şeması
-                        mouseSilhouette
-                            .frame(width: 146, height: 196)
-
-                        // Sağ Sütun: Orta Tuş / Tekerlek (M3 — varsa) + Korumalı Sol/Sağ Bilgisi
-                        VStack(spacing: 12) {
-                            if model.showsMiddleButton {
-                                calloutCard(for: model.middleButton, alignment: .leading)
-                            }
-
-                            HStack(spacing: 6) {
-                                Image(systemName: "lock.shield.fill")
-                                    .font(.caption2)
-                                    .foregroundStyle(tokens.statusPositive)
-                                Text(L10n.text(.mouseMapProtectedHint))
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                                    .fill(tokens.surfaceControl)
-                            )
-                        }
-                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 16)
+                    } else {
+                        disconnectedMousePreview
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 16)
                 }
 
                 // App Wheel'deki tam genişlik "+ Add new item" barıyla birebir aynı "+ Yeni Kısayol" barı
@@ -197,8 +231,8 @@ struct VisualMouseMapView: View {
                 .tint(tokens.accent)
                 .controlSize(.regular)
 
-                // Ekstra Fare Tuşları (Button 5...31) — varsa veya canlı basılıyorsa gösterilir
-                if !model.extraButtons.isEmpty {
+                // Ekstra Fare Tuşları (Button 5...31) — bağlı farede 5'ten fazla tuş varsa veya canlı basılıyorsa gösterilir
+                if detectedMouse != nil && !model.extraButtons.isEmpty {
                     Divider()
                         .opacity(0.5)
 
@@ -218,6 +252,77 @@ struct VisualMouseMapView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Fare Algılanmadı Önizleme Sahnesi
+
+    private var disconnectedMousePreview: some View {
+        HStack(alignment: .center, spacing: 26) {
+            // Soluk/kesikli fare gövdesi önizlemesi
+            ZStack {
+                RoundedRectangle(cornerRadius: 48, style: .continuous)
+                    .fill(tokens.surfaceControl.opacity(0.45))
+                    .frame(width: 96, height: 158)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 48, style: .continuous)
+                            .stroke(
+                                tokens.borderStrong.opacity(0.65),
+                                style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
+                            )
+                    }
+
+                VStack(spacing: 0) {
+                    Rectangle()
+                        .fill(tokens.borderSubtle.opacity(0.6))
+                        .frame(width: 1, height: 56)
+                        .padding(.top, 10)
+                    Rectangle()
+                        .fill(tokens.borderSubtle.opacity(0.6))
+                        .frame(width: 88, height: 1)
+                    Spacer()
+                }
+                .frame(width: 96, height: 158)
+
+                Capsule()
+                    .fill(tokens.borderStrong.opacity(0.4))
+                    .frame(width: 14, height: 30)
+                    .offset(y: -38)
+
+                Image(systemName: "antenna.radiowaves.left.and.right.slash")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(tokens.statusWarning)
+                    .padding(10)
+                    .background(Circle().fill(tokens.surfaceCardElevated))
+                    .overlay {
+                        Circle().stroke(tokens.statusWarning.opacity(0.45), lineWidth: 1)
+                    }
+                    .offset(y: 26)
+            }
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(MouseHardwareUIStrings.text(.noMouseDetectedTitle))
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+
+                Text(MouseHardwareUIStrings.text(.noMouseDetectedSubtitle))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 340, alignment: .leading)
+
+                Button {
+                    onRescanMouse()
+                } label: {
+                    Label(MouseHardwareUIStrings.text(.rescanMouseButton), systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .padding(.top, 4)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 20)
     }
 
     // MARK: - Merkez Fare Gövdesi
@@ -269,11 +374,17 @@ struct VisualMouseMapView: View {
 
                 Spacer()
 
-                // Alt gövde ince marka çizgisi
-                Capsule()
-                    .fill(tokens.borderSubtle)
-                    .frame(width: 24, height: 3)
-                    .padding(.bottom, 16)
+                // Alt gövde: Logitech fare algılandıysa resmi marka rozeti, aksi halde ince çizgi
+                if detectedMouse?.isLogitech == true {
+                    LogitechBrandBadge(compact: true)
+                        .scaleEffect(0.78)
+                        .padding(.bottom, 14)
+                } else {
+                    Capsule()
+                        .fill(tokens.borderSubtle)
+                        .frame(width: 24, height: 3)
+                        .padding(.bottom, 16)
+                }
             }
             .frame(width: 112, height: 184)
             .allowsHitTesting(false)

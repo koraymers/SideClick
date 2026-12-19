@@ -62,6 +62,9 @@ struct MappingsListView: View {
                                 mapping: nil,
                                 initialButtonNumber: mouseMapModel.preferredDefaultButtonNumber
                             )
+                        },
+                        onRescanMouse: {
+                            appState.rescanMouseHardware()
                         }
                     )
 
@@ -84,6 +87,9 @@ struct MappingsListView: View {
             Divider()
 
             footerBar
+        }
+        .onAppear {
+            appState.rescanMouseHardware()
         }
         .sheet(item: $editorContext) { context in
             MappingEditorSheet(

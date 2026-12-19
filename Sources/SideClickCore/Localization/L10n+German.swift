@@ -24,7 +24,7 @@ extension L10n {
         case .tabMappings: return "Kurzbefehle"
         case .tabScroll: return "Scrollen"
         case .tabExceptions: return "Ausnahmen"
-        case .tabMonitor: return "Maus-Scroll-Test"
+        case .tabMonitor: return "Maus-Scrolltest"
         case .tabPermissions: return "Berechtigungen"
         case .tabGeneral: return "Einstellungen"
         case .tabContact: return "Kontakt"

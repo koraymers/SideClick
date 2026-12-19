@@ -1736,6 +1736,7 @@ do {
         samples.append(contentsOf: TiltEdgeStringKey.allCases.map { ("TiltEdge.\($0.rawValue)", TiltEdgeStrings.text($0, language: lang)) })
         samples.append(contentsOf: LogitechStringKey.allCases.map { ("Logitech.\($0.rawValue)", LogitechStrings.text($0, language: lang)) })
         samples.append(contentsOf: BackupStringKey.allCases.map { ("Backup.\($0.rawValue)", BackupStrings.text($0, language: lang)) })
+        samples.append(contentsOf: MouseHardwareUIStringKey.allCases.map { ("MouseHardwareUI.\($0.rawValue)", MouseHardwareUIStrings.text($0, language: lang)) })
 
         for (label, value) in samples {
             if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1751,7 +1752,23 @@ do {
     }
     check(
         allFeatureCatalogsEmptyCount == 0 && allFeatureCatalogsJargonHits.isEmpty,
-        "Final 8-Language & Zero-Jargon Audit: all 16 feature catalogs non-empty and jargon-free across all 8 languages (US-13.1)"
+        "Final 8-Language & Zero-Jargon Audit: all 17 feature catalogs non-empty and jargon-free across all 8 languages (US-13.1)"
+    )
+
+    // 20. Sidebar Localization, Logitech Brand Detection & External Mouse Filter
+    let logiByVID = DetectedMouseHardware(productName: "USB Receiver", transport: "USB", vendorID: 0x046D, productID: 0xC548, supportedButtonNumbers: Set(0...6))
+    let logiByName = DetectedMouseHardware(productName: "MX Master 3S", transport: "Bluetooth", supportedButtonNumbers: Set(0...6))
+    let genericMouse = DetectedMouseHardware(productName: "ProtoArc EM11", transport: "Bluetooth", vendorID: 0x1234, productID: 0x5678, supportedButtonNumbers: Set(0...4))
+    let extProps: [String: Any] = ["Built-In": false, "Transport": "Bluetooth", "Product": "MX Master 3S", "PrimaryUsagePage": 1, "PrimaryUsage": 2]
+    let builtInProps: [String: Any] = ["Built-In": true, "Transport": "FIFO", "Product": "Apple Internal Keyboard / Trackpad", "PrimaryUsagePage": 1, "PrimaryUsage": 2]
+    check(
+        L10n.text(.tabMonitor, language: .turkish) == "Fare Kaydırma Testi" &&
+        L10n.text(.tabMonitor, language: .spanish) == "Prueba de desplazamiento" &&
+        logiByVID.isLogitech && logiByVID.extraButtonCount == 5 &&
+        logiByName.isLogitech && !genericMouse.isLogitech && genericMouse.extraButtonCount == 3 &&
+        MouseHardwareDetector.isExternalMouseProperties(extProps) &&
+        !MouseHardwareDetector.isExternalMouseProperties(builtInProps),
+        "Sidebar Localization (TR/ES/DE) + Zero-TCC External Mouse Filter + Logitech Detection & Extra Button Count"
     )
 } catch {
     failed += 1

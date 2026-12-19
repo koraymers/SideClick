@@ -24,7 +24,7 @@ extension L10n {
         case .tabMappings: return "Kısayollar"
         case .tabScroll: return "Kaydırma"
         case .tabExceptions: return "İstisnalar"
-        case .tabMonitor: return "Mouse Scroll Test"
+        case .tabMonitor: return "Fare Kaydırma Testi"
         case .tabPermissions: return "İzinler"
         case .tabGeneral: return "Ayarlar"
         case .tabContact: return "İletişim"

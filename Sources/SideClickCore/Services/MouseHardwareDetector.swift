@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import IOKit
 import IOKit.hid
@@ -6,16 +7,24 @@ import IOKit.hid
 public struct DetectedMouseHardware: Equatable, Sendable {
     public let productName: String
     public let transport: String
+    public let vendorID: Int
+    public let productID: Int
     /// Sol (0) ve Sağ (1) tık dahil 0-tabanlı (`CGEvent` `mouseEventButtonNumber` uyumlu) desteklenen tüm tuşlar (`0...31`).
     public let supportedButtonNumbers: Set<Int>
+
+    public static let logitechVendorID: Int = 0x046D
 
     public init(
         productName: String,
         transport: String,
+        vendorID: Int = 0,
+        productID: Int = 0,
         supportedButtonNumbers: Set<Int>
     ) {
         self.productName = productName
         self.transport = transport
+        self.vendorID = vendorID
+        self.productID = productID
         self.supportedButtonNumbers = supportedButtonNumbers.filter { $0 >= 0 && $0 <= 31 }
     }
 
@@ -29,12 +38,32 @@ public struct DetectedMouseHardware: Equatable, Sendable {
         supportedButtonNumbers.filter { MouseButtonLabel.isRemappable($0) }.sorted()
     }
 
+    /// Sol ve sağ tık haricindeki ekstra/özelleştirilebilir fiziksel tuş sayısı.
+    public var extraButtonCount: Int {
+        remappableButtonNumbers.count
+    }
+
+    /// Bağlı farenin Logitech markalı bir donanım olup olmadığını belirler.
+    public var isLogitech: Bool {
+        if vendorID == Self.logitechVendorID {
+            return true
+        }
+        let lower = productName.lowercased()
+        let markers = [
+            "logitech", "logi ", "mx master", "mx anywhere", "mx vertical",
+            "mx ergo", "m720", "m650", "m590", "m575", "lift vertical",
+            "pebble", "pop mouse", "g pro", "g502", "g305", "g703", "g903",
+            "superlight", "logi bolt", "unifying"
+        ]
+        return markers.contains { lower.contains($0) }
+    }
+
     public func supports(buttonNumber: Int) -> Bool {
         supportedButtonNumbers.contains(buttonNumber)
     }
 }
 
-/// İzin istemi (TCC / Input Monitoring popup'ı) tetiklemeden `IOHIDManagerCopyDevices` + `IORegistry`
+/// İzin istemi (TCC / Input Monitoring popup'ı) tetiklemeden salt-okunur `IORegistry` (`IOHIDDevice`)
 /// üzerinden bağlı harici fareleri ve fiziksel tuş sayılarını otomatik algılayan,
 /// USB / Bluetooth tak-çıkar ve uyku-uyanma olaylarını canlı dinleyen donanım algılayıcısı.
 public final class MouseHardwareDetector: @unchecked Sendable {
@@ -44,6 +73,7 @@ public final class MouseHardwareDetector: @unchecked Sendable {
     private var addedIterator: io_iterator_t = 0
     private var removedIterator: io_iterator_t = 0
     private var debounceWorkItem: DispatchWorkItem?
+    private var wakeObserver: NSObjectProtocol?
 
     public var onHardwareChanged: (@Sendable ([DetectedMouseHardware], DetectedMouseHardware?) -> Void)?
 
@@ -82,7 +112,7 @@ public final class MouseHardwareDetector: @unchecked Sendable {
         return combined
     }
 
-    /// İlk donanım taramasını yapar ve USB / Bluetooth fare bağlantı-kopma bildirimlerini dinlemeye başlar.
+    /// İlk donanım taramasını yapar ve USB / Bluetooth fare bağlantı-kopma + uyku-uyanma bildirimlerini dinlemeye başlar.
     public func startMonitoring() {
         refreshNow()
 
@@ -103,7 +133,7 @@ public final class MouseHardwareDetector: @unchecked Sendable {
         let addMatch = IOServiceMatching(kIOHIDDeviceKey)
         if IOServiceAddMatchingNotification(
             port,
-            kIOFirstMatchNotification,
+            kIOMatchedNotification,
             addMatch,
             Self.ioServiceCallback,
             selfPtr,
@@ -126,6 +156,16 @@ public final class MouseHardwareDetector: @unchecked Sendable {
             Self.drainIterator(remIter)
             self.removedIterator = remIter
         }
+
+        if wakeObserver == nil {
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.scheduleDebouncedRefresh()
+            }
+        }
         lock.unlock()
     }
 
@@ -136,11 +176,16 @@ public final class MouseHardwareDetector: @unchecked Sendable {
         let addIter = addedIterator
         let remIter = removedIterator
         let port = notificationPort
+        let wakeObs = wakeObserver
         addedIterator = 0
         removedIterator = 0
         notificationPort = nil
+        wakeObserver = nil
         lock.unlock()
 
+        if let wakeObs {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObs)
+        }
         if addIter != 0 {
             IOObjectRelease(addIter)
         }
@@ -173,70 +218,84 @@ public final class MouseHardwareDetector: @unchecked Sendable {
         return scanned
     }
 
-    // MARK: - IOKit HID Tarama & Rapor Tanımlayıcı Çözümleyici
+    // MARK: - Salt-Okunur IORegistry HID Tarama & Rapor Tanımlayıcı Çözümleyici
 
+    /// TCC / Input Monitoring istemi açmadan doğrudan `IORegistry` üzerinden tüm harici USB / Bluetooth / 2.4 GHz
+    /// HID farelerini tarar, `Elements` ve ikili `ReportDescriptor` alanlarından gerçek buton sayısını okur.
     public static func scanConnectedExternalMice() -> [DetectedMouseHardware] {
-        let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
-        let mouseMatch: [String: Any] = [
-            kIOHIDDeviceUsagePageKey as String: kHIDPage_GenericDesktop,
-            kIOHIDDeviceUsageKey as String: kHIDUsage_GD_Mouse
-        ]
-        let pointerMatch: [String: Any] = [
-            kIOHIDDeviceUsagePageKey as String: kHIDPage_GenericDesktop,
-            kIOHIDDeviceUsageKey as String: kHIDUsage_GD_Pointer
-        ]
-        IOHIDManagerSetDeviceMatchingMultiple(manager, [mouseMatch, pointerMatch] as CFArray)
-
-        guard let rawDevices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>, !rawDevices.isEmpty else {
+        guard let matching = IOServiceMatching(kIOHIDDeviceKey) else {
             return []
         }
 
-        // Aynı fiziksel fare birden fazla HID arayüzü (ör. Mouse + Consumer/Vendor) açabildiği için
-        // ürün adı + bağlantı türüne göre buton kümelerini birleştiriyoruz.
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
+            return []
+        }
+        defer { IOObjectRelease(iterator) }
+
         struct DeviceKey: Hashable {
+            let vendorID: Int
+            let productID: Int
             let name: String
             let transport: String
         }
         var mergedByDevice: [DeviceKey: Set<Int>] = [:]
 
-        for device in rawDevices {
-            let builtIn = (IOHIDDeviceGetProperty(device, kIOHIDBuiltInKey as CFString) as? Bool) ?? false
-            // MacBook dahili Trackpad'ini atla; yalnızca harici USB / Bluetooth / 2.4GHz fareleri algıla.
-            if builtIn {
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            defer { IOObjectRelease(service) }
+
+            var propsRef: Unmanaged<CFMutableDictionary>?
+            guard IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+                  let props = propsRef?.takeRetainedValue() as? [String: Any] else {
                 continue
             }
 
-            let rawProduct = (IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let transport = (IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-
-            // Sanal/yardımcı sürücüleri filtrele
-            let lowerProd = rawProduct.lowercased()
-            if lowerProd.contains("trackpad") || lowerProd.contains("virtual") || lowerProd == "headset" {
+            guard isExternalMouseProperties(props) else {
                 continue
             }
 
-            let service = IOHIDDeviceGetService(device)
-            var hidUsages1Based = Set<Int>()
+            let rawProduct = (
+                (props[kIOHIDProductKey as String] as? String)
+                    ?? readStringPropertyFromAncestors(service: service, key: kIOHIDProductKey as String)
+                    ?? ""
+            ).trimmingCharacters(in: .whitespacesAndNewlines)
 
-            if service != 0 {
-                var propsRef: Unmanaged<CFMutableDictionary>?
-                if IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
-                   let props = propsRef?.takeRetainedValue() as? [String: Any] {
-                    if let elements = props["Elements"] as? [[String: Any]] {
-                        collectButtonUsagesFromElements(elements, into: &hidUsages1Based)
-                    }
-                    if hidUsages1Based.isEmpty, let descriptor = props["ReportDescriptor"] as? Data {
-                        hidUsages1Based = parseButtonUsagesFromHIDReportDescriptor(descriptor)
+            let transport = (
+                (props[kIOHIDTransportKey as String] as? String)
+                    ?? readStringPropertyFromAncestors(service: service, key: kIOHIDTransportKey as String)
+                    ?? ""
+            ).trimmingCharacters(in: .whitespacesAndNewlines)
+
+            let vendorID = extractInt(props[kIOHIDVendorIDKey as String])
+                ?? readIntPropertyFromAncestors(service: service, key: kIOHIDVendorIDKey as String)
+                ?? 0
+            let productID = extractInt(props[kIOHIDProductIDKey as String])
+                ?? readIntPropertyFromAncestors(service: service, key: kIOHIDProductIDKey as String)
+                ?? 0
+
+            var hidUsages1Based = extractButtonUsages(from: props)
+
+            // Bazı Bluetooth/DriverKit fareleri Elements veya ReportDescriptor'ı alt/üst düğümde barındırabilir.
+            if hidUsages1Based.isEmpty {
+                var parent: io_registry_entry_t = 0
+                if IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent) == KERN_SUCCESS, parent != 0 {
+                    defer { IOObjectRelease(parent) }
+                    var parentPropsRef: Unmanaged<CFMutableDictionary>?
+                    if IORegistryEntryCreateCFProperties(parent, &parentPropsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+                       let parentProps = parentPropsRef?.takeRetainedValue() as? [String: Any] {
+                        hidUsages1Based = extractButtonUsages(from: parentProps)
                     }
                 }
             }
 
-            // Eğer fare olarak eşleştiyse fakat sürücü hiçbir buton raporlamadıysa (ör. özel BLE profili)
-            // en az Sol (1) ve Sağ (2) tık mevcuttur; boş olmayan bir arayüz varsa birleştir.
-            guard !hidUsages1Based.isEmpty else {
-                continue
+            // Harici fare olarak kesin eşleşmişse ancak sürücü buton sayısını gizliyorsa en az 3 standart buton (L/R/M3) fallback'i
+            if hidUsages1Based.isEmpty {
+                if let maxCount = extractInt(props["MaxButtonCount"]) ?? extractInt(props["ButtonCount"]),
+                   maxCount >= 2 {
+                    hidUsages1Based = Set(1...min(32, maxCount))
+                } else {
+                    continue
+                }
             }
 
             // 1-tabanlı HID Button Usage (1...32) -> 0-tabanlı CGEvent buttonNumber (0...31)
@@ -247,7 +306,7 @@ public final class MouseHardwareDetector: @unchecked Sendable {
             guard zeroBased.count >= 2 else { continue }
 
             let cleanName = rawProduct.isEmpty ? "External Mouse" : rawProduct
-            let key = DeviceKey(name: cleanName, transport: transport)
+            let key = DeviceKey(vendorID: vendorID, productID: productID, name: cleanName, transport: transport)
             var existing = mergedByDevice[key] ?? []
             existing.formUnion(zeroBased)
             mergedByDevice[key] = existing
@@ -257,6 +316,8 @@ public final class MouseHardwareDetector: @unchecked Sendable {
             DetectedMouseHardware(
                 productName: key.name,
                 transport: key.transport,
+                vendorID: key.vendorID,
+                productID: key.productID,
                 supportedButtonNumbers: buttons
             )
         }
@@ -268,15 +329,72 @@ public final class MouseHardwareDetector: @unchecked Sendable {
         }
     }
 
+    /// Bir `IOHIDDevice` özellik sözlüğünün harici fiziksel bir fare / işaretçi aygıtına ait olup olmadığını test edilebilir biçimde doğrular.
+    public static func isExternalMouseProperties(_ props: [String: Any]) -> Bool {
+        if let builtIn = props[kIOHIDBuiltInKey as String] as? Bool, builtIn {
+            return false
+        }
+        if let virtualDev = props["HIDVirtualDevice"] as? Bool, virtualDev {
+            return false
+        }
+
+        let transport = (props[kIOHIDTransportKey as String] as? String ?? "").lowercased()
+        if transport == "fifo" || transport == "spu" || transport == "audio" || transport == "spi" {
+            return false
+        }
+
+        let product = (props[kIOHIDProductKey as String] as? String ?? "").lowercased()
+        let excludedSubstrings = [
+            "apple internal", "trackpad", "virtual", "headset", "karabiner",
+            "touch bar", "backlight", "wakehint", "keyboard"
+        ]
+        if excludedSubstrings.contains(where: { product.contains($0) }) && !product.contains("mouse") {
+            return false
+        }
+
+        let primaryPage = extractInt(props[kIOHIDPrimaryUsagePageKey as String]) ?? 0
+        let primaryUsage = extractInt(props[kIOHIDPrimaryUsageKey as String]) ?? 0
+        if primaryPage == Int(kHIDPage_GenericDesktop)
+            && (primaryUsage == Int(kHIDUsage_GD_Mouse) || primaryUsage == Int(kHIDUsage_GD_Pointer)) {
+            return true
+        }
+
+        if let pairs = props[kIOHIDDeviceUsagePairsKey as String] as? [[String: Any]] {
+            for pair in pairs {
+                let page = extractInt(pair[kIOHIDDeviceUsagePageKey as String]) ?? 0
+                let usage = extractInt(pair[kIOHIDDeviceUsageKey as String]) ?? 0
+                if page == Int(kHIDPage_GenericDesktop)
+                    && (usage == Int(kHIDUsage_GD_Mouse) || usage == Int(kHIDUsage_GD_Pointer)) {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    /// Özellik sözlüğünden 1-tabanlı HID Button Usage (`1...32`) kümesini çıkarır.
+    public static func extractButtonUsages(from props: [String: Any]) -> Set<Int> {
+        var hidUsages1Based = Set<Int>()
+        if let elements = props["Elements"] as? [[String: Any]] {
+            collectButtonUsagesFromElements(elements, into: &hidUsages1Based)
+        }
+        if let descriptor = props["ReportDescriptor"] as? Data {
+            let parsed = parseButtonUsagesFromHIDReportDescriptor(descriptor)
+            hidUsages1Based.formUnion(parsed)
+        }
+        return hidUsages1Based
+    }
+
     /// `IORegistry` `"Elements"` sözlük ağacından `UsagePage == kHIDPage_Button (0x09)` olan butonları toplar.
     public static func collectButtonUsagesFromElements(
         _ elements: [[String: Any]],
         into out: inout Set<Int>
     ) {
         for element in elements {
-            if let usagePage = element["UsagePage"] as? Int,
+            if let usagePage = extractInt(element["UsagePage"]),
                usagePage == Int(kHIDPage_Button),
-               let usage = element["Usage"] as? Int,
+               let usage = extractInt(element["Usage"]),
                usage >= 1 && usage <= 32 {
                 out.insert(usage)
             }
@@ -340,17 +458,25 @@ public final class MouseHardwareDetector: @unchecked Sendable {
                 if itemTag == 0x08 { // Input
                     let isConstant = (unsignedVal & 0x01) != 0
                     if !isConstant && global.usagePage == Int(kHIDPage_Button) {
+                        var addedAny = false
                         if let uMin = localUsageMin, let uMax = localUsageMax, uMax >= uMin {
                             let clampedMin = max(1, uMin)
                             let clampedMax = min(32, uMax)
                             if clampedMax >= clampedMin {
                                 for u in clampedMin...clampedMax {
                                     discoveredButtons.insert(u)
+                                    addedAny = true
                                 }
                             }
                         }
                         for u in localUsages where u >= 1 && u <= 32 {
                             discoveredButtons.insert(u)
+                            addedAny = true
+                        }
+                        if !addedAny && global.reportCount >= 2 && global.reportCount <= 32 {
+                            for u in 1...global.reportCount {
+                                discoveredButtons.insert(u)
+                            }
                         }
                     }
                 }
@@ -390,6 +516,36 @@ public final class MouseHardwareDetector: @unchecked Sendable {
         }
 
         return discoveredButtons
+    }
+
+    // MARK: - IORegistry Yardımcıları
+
+    private static func extractInt(_ value: Any?) -> Int? {
+        if let n = value as? Int { return n }
+        if let n = value as? NSNumber { return n.intValue }
+        return nil
+    }
+
+    private static func readStringPropertyFromAncestors(service: io_registry_entry_t, key: String) -> String? {
+        guard let cfVal = IORegistryEntrySearchCFProperty(
+            service,
+            kIOServicePlane,
+            key as CFString,
+            kCFAllocatorDefault,
+            IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
+        ) else { return nil }
+        return cfVal as? String
+    }
+
+    private static func readIntPropertyFromAncestors(service: io_registry_entry_t, key: String) -> Int? {
+        guard let cfVal = IORegistryEntrySearchCFProperty(
+            service,
+            kIOServicePlane,
+            key as CFString,
+            kCFAllocatorDefault,
+            IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
+        ) else { return nil }
+        return extractInt(cfVal)
     }
 
     // MARK: - IOKit Hotplug Yardımcıları
