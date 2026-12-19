@@ -72,7 +72,7 @@ struct DevicesSettingsView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    if !devicesConfig.profiles.contains(where: { $0.deviceKey == device.id }) {
+                                    if !devicesConfig.profiles.contains(where: { $0.deviceKey.caseInsensitiveCompare(device.id) == .orderedSame }) {
                                         Button(DevicesStrings.text(.addDeviceProfile)) {
                                             appState.updateDeviceProfiles { cfg in
                                                 cfg.isEnabled = true
@@ -84,6 +84,17 @@ struct DevicesSettingsView: View {
                                             }
                                         }
                                         .controlSize(.small)
+                                    } else if !isBuiltInSystemDeviceKey(device.id) {
+                                        Button(role: .destructive) {
+                                            removeDeviceProfile(deviceKey: device.id)
+                                        } label: {
+                                            Label(DevicesStrings.text(.removeDeviceProfile), systemImage: "trash")
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .tint(.red)
+                                        .controlSize(.small)
+                                        .help(DevicesStrings.text(.removeDeviceProfile))
+                                        .accessibilityLabel("\(DevicesStrings.text(.removeDeviceProfile)) \(device.productName)")
                                     }
                                 }
                                 .padding(.vertical, 2)
@@ -100,6 +111,7 @@ struct DevicesSettingsView: View {
                             .font(.headline)
 
                         ForEach(effectiveScrollRows) { row in
+                            let isRemovableCustomProfile = !isBuiltInSystemDeviceKey(row.deviceKey)
                             HStack(spacing: 12) {
                                 Text(row.displayName)
                                     .font(.callout.weight(.medium))
@@ -117,8 +129,31 @@ struct DevicesSettingsView: View {
                                 ))
                                 .toggleStyle(.switch)
                                 .controlSize(.small)
+
+                                if isRemovableCustomProfile {
+                                    Button(role: .destructive) {
+                                        removeDeviceProfile(deviceKey: row.deviceKey)
+                                    } label: {
+                                        Label(DevicesStrings.text(.removeDeviceProfile), systemImage: "trash")
+                                            .labelStyle(.iconOnly)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .tint(.red)
+                                    .controlSize(.small)
+                                    .help(DevicesStrings.text(.removeDeviceProfile))
+                                    .accessibilityLabel("\(DevicesStrings.text(.removeDeviceProfile)) \(row.displayName)")
+                                }
                             }
                             .padding(.vertical, 4)
+                            .contextMenu {
+                                if isRemovableCustomProfile {
+                                    Button(role: .destructive) {
+                                        removeDeviceProfile(deviceKey: row.deviceKey)
+                                    } label: {
+                                        Label(DevicesStrings.text(.removeDeviceProfile), systemImage: "trash")
+                                    }
+                                }
+                            }
                         }
                     }
                     .padding(6)
@@ -224,6 +259,19 @@ struct DevicesSettingsView: View {
             rows.append(sys)
         }
         return rows
+    }
+
+    private func isBuiltInSystemDeviceKey(_ deviceKey: String) -> Bool {
+        deviceKey.caseInsensitiveCompare(DeviceIdentity.builtInTrackpadKey) == .orderedSame
+            || deviceKey.caseInsensitiveCompare(DeviceIdentity.appleMagicMouseKey) == .orderedSame
+    }
+
+    private func removeDeviceProfile(deviceKey: String) {
+        appState.updateDeviceProfiles { cfg in
+            cfg.profiles.removeAll {
+                $0.deviceKey.caseInsensitiveCompare(deviceKey) == .orderedSame
+            }
+        }
     }
 
     private func upsertDeviceScroll(row: DeviceProfile, vertical: Bool?, horizontal: Bool?) {

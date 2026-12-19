@@ -4,6 +4,8 @@ import SwiftUI
 struct MappingsListView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editorContext: MappingEditorContext?
     @State private var pendingPreset: MappingPreset?
 
@@ -134,7 +136,10 @@ struct MappingsListView: View {
     }
 
     private var appProfilePillsBar: some View {
-        SCSectionCard(tokens: tokens) {
+        let isGlobalSelected = (appState.selectedProfileBundleId == nil)
+        let isHighContrast = (colorSchemeContrast == .increased)
+
+        return SCSectionCard(tokens: tokens) {
             EmptyView()
         } content: {
             HStack(spacing: 8) {
@@ -147,38 +152,45 @@ struct MappingsListView: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
-                                .background(appState.selectedProfileBundleId == nil ? accentColor.opacity(0.22) : Color.secondary.opacity(0.12))
-                                .foregroundStyle(appState.selectedProfileBundleId == nil ? accentColor : .primary)
+                                .background(
+                                    isGlobalSelected
+                                        ? accentColor.opacity(isHighContrast ? 0.28 : 0.22)
+                                        : Color.secondary.opacity(isHighContrast ? 0.20 : 0.12)
+                                )
+                                .foregroundStyle(isGlobalSelected ? accentColor : .primary)
                                 .clipShape(Capsule())
+                                .overlay {
+                                    Capsule()
+                                        .stroke(
+                                            isGlobalSelected
+                                                ? accentColor.opacity(isHighContrast ? 0.90 : 0.45)
+                                                : (isHighContrast ? Color.primary.opacity(0.45) : Color.secondary.opacity(0.20)),
+                                            lineWidth: isHighContrast ? 1.25 : 1
+                                        )
+                                }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(isGlobalSelected ? .isSelected : [])
 
                         ForEach(appState.config.appButtonProfiles) { profile in
                             let isSelected = appState.selectedProfileBundleId?.caseInsensitiveCompare(profile.bundleIdentifier) == .orderedSame
-                            Button {
-                                appState.selectedProfileBundleId = profile.bundleIdentifier
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(profile.displayName)
-                                        .font(.caption.weight(.semibold))
-                                    if !profile.buttonOverrides.isEmpty {
-                                        Text("\(profile.buttonOverrides.count)")
-                                            .font(.caption2.monospacedDigit())
-                                            .padding(.horizontal, 5)
-                                            .padding(.vertical, 1)
-                                            .background(accentColor.opacity(0.22))
-                                            .clipShape(Capsule())
-                                    }
+                            AppProfilePillView(
+                                profile: profile,
+                                isSelected: isSelected,
+                                accentColor: accentColor,
+                                onSelect: {
+                                    appState.selectedProfileBundleId = profile.bundleIdentifier
+                                },
+                                onResetToGlobal: {
+                                    appState.resetAppProfileToGlobal(bundleIdentifier: profile.bundleIdentifier)
+                                },
+                                onDelete: {
+                                    appState.removeAppButtonProfile(bundleIdentifier: profile.bundleIdentifier)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(isSelected ? accentColor.opacity(0.22) : Color.secondary.opacity(0.12))
-                                .foregroundStyle(isSelected ? accentColor : .primary)
-                                .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
+                            )
                         }
                     }
+                    .padding(.vertical, 1)
                 }
 
                 Spacer(minLength: 4)
@@ -232,9 +244,13 @@ struct MappingsListView: View {
                 Button(role: .destructive) {
                     appState.removeAppButtonProfile(bundleIdentifier: profile.bundleIdentifier)
                 } label: {
-                    Image(systemName: "trash")
+                    Label(L10n.text(.delete), systemImage: "trash")
                 }
+                .buttonStyle(.bordered)
+                .tint(.red)
                 .controlSize(.small)
+                .help(L10n.text(.delete))
+                .accessibilityLabel("\(L10n.text(.delete)) \(profile.displayName)")
             }
         } content: {
             let candidateButtons = [2, 3, 4, 5, 6]
@@ -453,7 +469,7 @@ struct MappingsListView: View {
             RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                 .stroke(isPressed ? tokens.accent : tokens.borderSubtle, lineWidth: isPressed ? 1.5 : 1)
         }
-        .animation(.easeOut(duration: 0.14), value: isPressed)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isPressed)
     }
 
     private var presetMenuButton: some View {
@@ -506,4 +522,100 @@ private struct MappingEditorContext: Identifiable {
     let id = UUID()
     let mapping: ButtonMapping?
     let initialButtonNumber: Int
+}
+
+private struct AppProfilePillView: View {
+    let profile: AppButtonProfile
+    let isSelected: Bool
+    let accentColor: Color
+    let onSelect: () -> Void
+    let onResetToGlobal: () -> Void
+    let onDelete: () -> Void
+
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHoveringDelete = false
+
+    private var isHighContrast: Bool {
+        colorSchemeContrast == .increased
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: onSelect) {
+                HStack(spacing: 4) {
+                    Text(profile.displayName)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                    if !profile.buttonOverrides.isEmpty {
+                        Text("\(profile.buttonOverrides.count)")
+                            .font(.caption2.monospacedDigit())
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(accentColor.opacity(isHighContrast ? 0.34 : 0.22))
+                            .clipShape(Capsule())
+                    }
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, 2)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(isSelected ? accentColor : .primary)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+            Button(role: .destructive, action: onDelete) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(
+                        isHoveringDelete
+                            ? Color.red
+                            : (isHighContrast
+                                ? Color.red
+                                : (isSelected ? accentColor.opacity(0.85) : Color.secondary))
+                    )
+                    .padding(.leading, 2)
+                    .padding(.trailing, 7)
+                    .padding(.vertical, 5)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                if reduceMotion {
+                    isHoveringDelete = hovering
+                } else {
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        isHoveringDelete = hovering
+                    }
+                }
+            }
+            .help(L10n.text(.delete))
+            .accessibilityLabel("\(L10n.text(.delete)) \(profile.displayName)")
+        }
+        .background(
+            isSelected
+                ? accentColor.opacity(isHighContrast ? 0.28 : 0.22)
+                : Color.secondary.opacity(isHighContrast ? 0.20 : 0.12)
+        )
+        .clipShape(Capsule())
+        .overlay {
+            Capsule()
+                .stroke(
+                    isSelected
+                        ? accentColor.opacity(isHighContrast ? 0.90 : 0.45)
+                        : (isHighContrast ? Color.primary.opacity(0.45) : Color.secondary.opacity(0.20)),
+                    lineWidth: isHighContrast ? 1.25 : 1
+                )
+        }
+        .contextMenu {
+            Button(action: onResetToGlobal) {
+                Label(AppRulesStrings.text(.resetToGlobal), systemImage: "arrow.counterclockwise")
+            }
+            Divider()
+            Button(role: .destructive, action: onDelete) {
+                Label(L10n.text(.delete), systemImage: "trash")
+            }
+        }
+    }
 }
