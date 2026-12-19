@@ -100,6 +100,7 @@ struct ExceptionsView: View {
                 HStack(spacing: 6) {
                     Text(app.appName)
                         .font(.body.weight(.medium))
+                        .lineLimit(1)
                     if app.customStep != nil || app.customSpeed != nil || app.customDuration != nil {
                         Text(L10n.text(.exceptionsCustomSpeedBadge))
                             .font(.caption2.weight(.semibold))
@@ -113,6 +114,7 @@ struct ExceptionsView: View {
                 Text(app.bundleIdentifier)
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
             Spacer()
@@ -148,16 +150,34 @@ struct ExceptionsView: View {
             } label: {
                 Image(systemName: "slider.horizontal.3")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
             .help(L10n.text(.exceptionsDetailTooltip))
+            .accessibilityLabel("\(L10n.text(.edit)) \(app.appName)")
 
             Button(role: .destructive) {
                 appState.deleteException(id: app.id)
             } label: {
-                Image(systemName: "trash")
+                Label(L10n.text(.delete), systemImage: "trash")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.bordered)
+            .tint(.red)
+            .controlSize(.small)
             .help(L10n.text(.delete))
+            .accessibilityLabel("\(L10n.text(.delete)) \(app.appName)")
+        }
+        .contextMenu {
+            Button {
+                editingException = app
+            } label: {
+                Label(L10n.text(.edit), systemImage: "slider.horizontal.3")
+            }
+            Divider()
+            Button(role: .destructive) {
+                appState.deleteException(id: app.id)
+            } label: {
+                Label(L10n.text(.delete), systemImage: "trash")
+            }
         }
     }
 
