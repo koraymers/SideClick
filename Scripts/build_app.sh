@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
 VERSION="${VERSION:-1.2.0}"
-BUILD_NUMBER="${BUILD_NUMBER:-19}"
+BUILD_NUMBER="${BUILD_NUMBER:-20}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"

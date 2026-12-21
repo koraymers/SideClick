@@ -1737,6 +1737,7 @@ do {
         samples.append(contentsOf: LogitechStringKey.allCases.map { ("Logitech.\($0.rawValue)", LogitechStrings.text($0, language: lang)) })
         samples.append(contentsOf: BackupStringKey.allCases.map { ("Backup.\($0.rawValue)", BackupStrings.text($0, language: lang)) })
         samples.append(contentsOf: MouseHardwareUIStringKey.allCases.map { ("MouseHardwareUI.\($0.rawValue)", MouseHardwareUIStrings.text($0, language: lang)) })
+        samples.append(contentsOf: ProtectionIndicatorStringKey.allCases.map { ("ProtectionIndicator.\($0.rawValue)", ProtectionIndicatorStrings.text($0, language: lang)) })
 
         for (label, value) in samples {
             if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1752,7 +1753,7 @@ do {
     }
     check(
         allFeatureCatalogsEmptyCount == 0 && allFeatureCatalogsJargonHits.isEmpty,
-        "Final 8-Language & Zero-Jargon Audit: all 17 feature catalogs non-empty and jargon-free across all 8 languages (US-13.1)"
+        "Final 8-Language & Zero-Jargon Audit: all 18 feature catalogs non-empty and jargon-free across all 8 languages (US-13.1)"
     )
 
     // 20. Sidebar Localization, Logitech Brand Detection & External Mouse Filter
@@ -1789,6 +1790,80 @@ do {
     check(
         hop1?.windowID == 102 && hop2?.windowID == 103 && hop3?.windowID == 101 && blockedByMenu == nil,
         "WindowFocusManager: repeated multi-app hover switching succeeds cleanly while real popup menus still suppress focus theft"
+    )
+
+    // 22. Disbar — Protection Indicator Shield (Models, Trust Evaluator, Allowlist Codec & Pacing)
+    print("\n[22] Disbar — Protection Indicator Shield")
+    let defShield = ProtectionIndicatorConfig()
+    let dirtyShield = ProtectionIndicatorConfig(
+        isEnabled: true,
+        indicator: .menuBarIcon,
+        audience: .untrustedApps,
+        trustNewAppsAutomatically: true,
+        trustedClientIDs: ["  com.example.App ", "com.example.App", "", "com.other.Tool"]
+    ).sanitized()
+    check(
+        !defShield.isEnabled && defShield.indicator == .liveActivity && !defShield.wantsAnyHiding &&
+        dirtyShield.trustedClientIDs == ["com.example.App", "com.other.Tool"] &&
+        dirtyShield.derivedLiveActivityMode == .allApps &&
+        dirtyShield.hidesMenuBarIcon && dirtyShield.showsIconForUntrustedApps,
+        "ProtectionIndicatorConfig: defaults OFF, sanitizes trusted list & maps (indicator, audience) modes accurately"
+    )
+    let nowRef = Date()
+    let trustClients = [
+        ProtectionIndicatorClient(id: "com.trusted.App", displayName: "Trusted", isLiveActivityHidden: true, lastUsed: nowRef.addingTimeInterval(-10)),
+        ProtectionIndicatorClient(id: "com.unknown.App", displayName: "Unknown", isLiveActivityHidden: true, lastUsed: nowRef.addingTimeInterval(-15)),
+        ProtectionIndicatorClient(id: "com.stale.App", displayName: "Stale", isLiveActivityHidden: true, lastUsed: nowRef.addingTimeInterval(-300))
+    ]
+    let untrustedActive = ProtectionTrustEvaluator.untrustedInControl(
+        trustClients,
+        trusted: ["com.trusted.App"],
+        selfBundleID: "com.sideclick.app",
+        now: nowRef
+    )
+    let parsedAgentPID = ProtectionTrustEvaluator.connectedMenuBarAgentPID(
+        in: #"2026-12-21 10:00:00 MenuBarAgent[4321:abc] SceneWorkspace clientDidConnectWith: "com.apple.accessibility.AXVisualSupportAgent""#
+    )
+    let parsedSnapEvent = ProtectionTrustEvaluator.classifyLogLine(
+        "2026-12-21 10:00:00 MenuBarAgent[4321:abc] com.apple.accessibility.AXVisualSupportAgent com.apple.appkit.status-items: Registered new scene: Snapshot-1"
+    )
+    check(
+        untrustedActive.map(\.id) == ["com.unknown.App"] &&
+        ProtectionTrustEvaluator.updatedHiddenClients(["a", "b", "a"], ids: ["b", "c"], hidden: true) == ["a", "b", "c"] &&
+        ProtectionTrustEvaluator.updatedHiddenClients(["a", "b", "c"], ids: ["b"], hidden: false) == ["a", "c"] &&
+        parsedAgentPID == 4321 &&
+        parsedSnapEvent == .statusItemRegistered(isSnapshot: true),
+        "ProtectionTrustEvaluator: detects active untrusted clients, updates hidden lists & parses unified log lines"
+    )
+    let allowlistInitial: [Any] = [
+        ["bundle": ["_0": "com.example.Other"]],
+        ["isAllowed": true, "customFlag": 42]
+    ]
+    let allowlistInserted = ControlCenterAllowlistCodec.updatingTrackedArray(
+        allowlistInitial,
+        target: ControlCenterAllowlistCodec.defaultTargetBundleID,
+        allowed: false
+    )
+    let allowlistUpdated = ControlCenterAllowlistCodec.updatingTrackedArray(allowlistInserted, target: "com.example.Other", allowed: false)
+    let otherEntryIdx = ControlCenterAllowlistCodec.entryIndex(allowlistUpdated, target: "com.example.Other") ?? -1
+    let otherEntryDict = otherEntryIdx >= 0 ? (allowlistUpdated[otherEntryIdx + 1] as? [String: Any]) : nil
+    check(
+        allowlistInserted.count == 4 &&
+        ControlCenterAllowlistCodec.entryIndex(allowlistInserted, target: ControlCenterAllowlistCodec.defaultTargetBundleID) == 0 &&
+        otherEntryDict?["isAllowed"] as? Bool == false &&
+        otherEntryDict?["customFlag"] as? Int == 42,
+        "ControlCenterAllowlistCodec: inserts/updates trackedApplications entries while preserving unknown fields"
+    )
+    var pacingState = MenuBarPacingState()
+    let initialFlipOk = pacingState.canFlip(at: 10, pending: false, remaining: 1, failures: 0, limit: 3)
+    pacingState.flipped(at: 10)
+    let blockedImmediate = !pacingState.canFlip(at: 15, pending: false, remaining: 1, failures: 0, limit: 3)
+    let allowedAfterBackoff = pacingState.canFlip(at: 21, pending: false, remaining: 1, failures: 0, limit: 3)
+    pacingState.restarted(at: 30)
+    check(
+        initialFlipOk && blockedImmediate && allowedAfterBackoff &&
+        pacingState.restartAfter == 60 && pacingState.replacementReady(at: 35),
+        "MenuBarPacingState: enforces exponential flip backoff and restart deadlines"
     )
 } catch {
     failed += 1

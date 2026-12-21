@@ -5,6 +5,7 @@ All notable changes to **SideClick** are documented in this file.
 ## [1.2.0] - 2026-12-19
 
 ### Added
+- **Indicator Shield Tab (Disbar Integration, MIT):** Added a new left-sidebar **Indicator Shield** tab (macOS 27.3+ Protection Override Live Activity & menu bar icon controller, strictly OFF by default) with visual *None / Menu Bar Icon / Live Activity* thumbnail picker, *All Apps / Untrusted Apps* selector, automatic trust toggle, scoped per-file `NSOpenPanel` access (no Full Disk Access required), Trusted Apps manager with inline Delete/context menu, **Restore macOS Defaults** control, zero background overhead while disabled, and full 8-language jargon-free localization.
 - **Phase 0 — Reliability, Least-Privilege Permissions & Onboarding:**
   - Central `PermissionCoordinator` with Accessibility-only first launch, Just-in-Time `~/Downloads` & Automation badges, bounded `<= 1 s` polling only while Permissions is open, and macOS Fn (🌐) key conflict detection with one-click Keyboard Settings deep link.
   - Self-healing `EventTapManager` recovery for `tapDisabledByTimeout` / `tapDisabledByUserInput` with plain-language menu bar "What happened?" alert, sleep/wake tap rebuild, ProMotion 60–120 Hz display-link refresh adaptation, and RAM clipboard wipe on screen lock/sleep.

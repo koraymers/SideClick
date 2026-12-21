@@ -16,6 +16,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     case devices
     case hoverToFocus
     case exceptions
+    case protectionIndicator
     case monitor
     case permissions
     case general
@@ -33,6 +34,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .devices: return DevicesStrings.text(.tabDevices)
         case .hoverToFocus: return L10n.text(.tabHoverToFocus)
         case .exceptions: return L10n.text(.tabExceptions)
+        case .protectionIndicator: return ProtectionIndicatorStrings.text(.tabTitle)
         case .monitor: return L10n.text(.tabMonitor)
         case .permissions: return L10n.text(.tabPermissions)
         case .general: return L10n.text(.tabGeneral)
@@ -50,6 +52,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .devices: return "computermouse.fill"
         case .hoverToFocus: return "macwindow.on.rectangle"
         case .exceptions: return "app.badge.checkmark"
+        case .protectionIndicator: return "eye.slash.circle"
         case .monitor: return "waveform.path.ecg"
         case .permissions: return "lock.shield"
         case .general: return "gearshape"
@@ -121,6 +124,7 @@ public final class AppState: ObservableObject {
     public let macroExecutionEngine: MacroExecutionEngine
     public let iohidDeviceWatcher: IOHIDDeviceWatcher
     public let logitechController: LogitechOptionalController
+    public let protectionIndicatorRuntime: ProtectionOverrideRuntime
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -168,6 +172,7 @@ public final class AppState: ObservableObject {
         self.macroExecutionEngine = MacroExecutionEngine()
         self.iohidDeviceWatcher = IOHIDDeviceWatcher()
         self.logitechController = LogitechOptionalController(config: loaded.logitechOptional)
+        self.protectionIndicatorRuntime = ProtectionOverrideRuntime()
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
@@ -266,6 +271,7 @@ public final class AppState: ObservableObject {
         radialLauncherController.cancelAndClose()
         gestureCompassHUDController.dismiss(animated: false)
         pointerControlManager.restoreSystemDefaults()
+        protectionIndicatorRuntime.stopAllWatchers()
         hudController.dismiss(animated: false)
         eventTapManager.stop()
 
@@ -1432,6 +1438,7 @@ public final class AppState: ObservableObject {
             Task { await macroExecutionEngine.cancelActiveMacro() }
         }
         logitechController.updateConfig(config.logitechOptional)
+        protectionIndicatorRuntime.sync(config: config.protectionIndicator, isPaused: config.isPaused)
     }
 
     public func updateMacros(_ mutate: (inout MacroConfig) -> Void) {
@@ -1558,6 +1565,67 @@ public final class AppState: ObservableObject {
 
     public func resetLogitechOptionalToDefaults() {
         config.logitechOptional = LogitechOptionalConfig()
+        persistAndSync()
+    }
+
+    public func updateProtectionIndicator(_ mutate: (inout ProtectionIndicatorConfig) -> Void) {
+        mutate(&config.protectionIndicator)
+        config.protectionIndicator = config.protectionIndicator.sanitized()
+        persistAndSync()
+    }
+
+    public func addTrustedProtectionAppWithPanel() {
+        let panel = NSOpenPanel()
+        panel.title = ProtectionIndicatorStrings.text(.addAppButton)
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        guard panel.runModal() == .OK,
+              let url = panel.url,
+              let bundle = Bundle(url: url),
+              let bundleID = bundle.bundleIdentifier,
+              !bundleID.isEmpty else {
+            return
+        }
+        updateProtectionIndicator { cfg in
+            if !cfg.trustedClientIDs.contains(bundleID) {
+                cfg.trustedClientIDs.append(bundleID)
+            }
+        }
+        protectionIndicatorRuntime.setTrusted(true, for: bundleID, config: config.protectionIndicator)
+    }
+
+    public func setTrustedProtectionApp(_ isTrusted: Bool, id: String) {
+        updateProtectionIndicator { cfg in
+            if isTrusted {
+                if !cfg.trustedClientIDs.contains(id) {
+                    cfg.trustedClientIDs.append(id)
+                }
+            } else {
+                cfg.trustedClientIDs.removeAll { $0 == id }
+            }
+        }
+        protectionIndicatorRuntime.setTrusted(isTrusted, for: id, config: config.protectionIndicator)
+    }
+
+    public func removeTrustedProtectionApp(id: String) {
+        updateProtectionIndicator { cfg in
+            cfg.trustedClientIDs.removeAll { $0 == id }
+        }
+        protectionIndicatorRuntime.setTrusted(false, for: id, config: config.protectionIndicator)
+    }
+
+    public func restoreProtectionIndicatorDefaults() {
+        _ = protectionIndicatorRuntime.restoreMacOSDefaults()
+        config.protectionIndicator = ProtectionIndicatorConfig()
+        persistAndSync()
+        statusMessage = ProtectionIndicatorStrings.text(.restoreSuccessNotice)
+    }
+
+    public func resetProtectionIndicatorToDefaults() {
+        _ = protectionIndicatorRuntime.restoreMacOSDefaults()
+        config.protectionIndicator = ProtectionIndicatorConfig()
         persistAndSync()
     }
 

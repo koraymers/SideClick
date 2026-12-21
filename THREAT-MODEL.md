@@ -87,3 +87,11 @@ SideClick is a local-only, native macOS 13+ (Apple Silicon `arm64`) desktop util
   - I14 **Web URL & Sub-Wheel Validation:** `Wheel2URLValidator` allows strictly `https://` and `http://` URLs with valid hosts (blocking `javascript:`, `file:`, `data:`, `applescript:`), and `Wheel2Slice` strictly caps nested sub-wheels at `2` levels.
   - I15 **Pointer & Optional Hardware Isolation:** `PointerControlManager` targets external mice only and restores macOS baseline pointer settings on quit, Global Pause, or disable. `LogitechOptionalController` defaults OFF and performs zero HID traffic while disabled; all new features across Epics E0–E12 default OFF.
   - I16 **Update Channel & Sleep Hygiene:** `UpdateChecker.evaluateCheckPolicy` makes zero network requests when automatic checks are disabled or when Homebrew Cask management is detected. `ClipboardHistoryManager` clears RAM history on `NSWorkspace.screensDidSleepNotification`, `com.apple.screenIsLocked`, and app quit.
+
+### S6 Indicator Shield — Disbar Integration (`v1.2.0`, Build 20)
+- paths: `Sources/SideClickCore/ProtectionIndicator/**`, `Sources/SideClickApp/Views/ProtectionIndicatorView.swift`
+- reached by: P5 (local macOS user, strictly opt-in)
+- invariants:
+  - I17 **Zero Side Effects When Disabled:** `ProtectionIndicatorConfig.isEnabled` defaults to `false` on fresh installs and upgrades. While disabled or paused, SideClick spawns zero `/usr/bin/log` or `/usr/bin/defaults` subprocesses, registers zero `notify` listeners, and makes zero writes to `com.apple.universalaccess` or `group.com.apple.controlcenter`.
+  - I18 **Scoped Per-File Access & Safe Restore:** `ProtectionFileAccess` uses `NSOpenPanel` with `OnlyTargetPanelDelegate` to restrict selection strictly to the two target preference locations (no Full Disk Access required), stores security-scoped bookmarks under `SideClick.Disbar.bookmark.*`, and backs up original values under `SideClick.Disbar.*` so **Restore macOS Defaults** restores prior system state cleanly.
+  - I19 **Hardcoded Subprocess Arguments (No Shell):** `/usr/bin/log stream` and `/usr/bin/defaults` use fixed executable paths and hardcoded/validated argument arrays with zero shell interpolation.

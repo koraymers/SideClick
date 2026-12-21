@@ -19,6 +19,7 @@ struct MainSettingsView: View {
         .devices,
         .hoverToFocus,
         .exceptions,
+        .protectionIndicator,
         .monitor,
         .permissions,
         .general
@@ -56,7 +57,7 @@ struct MainSettingsView: View {
 
     private var appVersionLabel: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "19"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "20"
         return "v\(short) (\(build))"
     }
 
@@ -253,6 +254,7 @@ struct MainSettingsView: View {
         case .devices: return Color(red: 0.22, green: 0.58, blue: 0.86)
         case .hoverToFocus: return Color(red: 0.10, green: 0.68, blue: 0.62)
         case .exceptions: return Color(red: 0.55, green: 0.36, blue: 0.96)
+        case .protectionIndicator: return Color(red: 0.30, green: 0.42, blue: 0.88)
         case .monitor: return Color(red: 0.08, green: 0.72, blue: 0.48)
         case .permissions: return appState.permissionStatus.minimumGranted
             ? Color(red: 0.16, green: 0.52, blue: 0.98)
@@ -289,6 +291,8 @@ struct MainSettingsView: View {
                     HoverToFocusSettingsView()
                 case .exceptions:
                     ExceptionsView()
+                case .protectionIndicator:
+                    ProtectionIndicatorView()
                 case .monitor:
                     MonitorView(isStandaloneWindow: false)
                 case .permissions:
