@@ -97,7 +97,7 @@ private struct ProtectionIndicatorContentView: View {
 
                     Spacer()
 
-                    if runtime.isSystemAPIAvailable && !hasFullAccess && cfg.isEnabled {
+                    if runtime.isSystemAPIAvailable && (!hasFullAccess || runtime.statusErrorKind == .accessUnavailable) {
                         Button(ProtectionIndicatorStrings.text(.allowAccessButton)) {
                             runtime.requestMissingAccess(config: cfg)
                         }
@@ -105,7 +105,7 @@ private struct ProtectionIndicatorContentView: View {
                         .controlSize(.small)
                     }
 
-                    if let _ = runtime.statusError {
+                    if runtime.statusError != nil && runtime.statusErrorKind != .accessUnavailable {
                         Button(ProtectionIndicatorStrings.text(.statusErrorRetry)) {
                             runtime.applyConfig(cfg)
                         }

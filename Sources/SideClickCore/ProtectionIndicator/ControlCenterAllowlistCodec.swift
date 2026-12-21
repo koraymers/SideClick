@@ -11,14 +11,38 @@ public enum ControlCenterAllowlistCodec {
     private static let currentHostBackupKey = "SideClick.Disbar.originalMenuVisibilityCurrentHost"
     private static let trackedBackupKey = "SideClick.Disbar.originalTrackedEntry"
 
+    public enum ApplyErrorKind: Equatable, Sendable {
+        case accessUnavailable
+        case writeFailed
+        case unsupportedFormat
+
+        public func localizedMessage(language: AppLanguage = AppLanguage.current) -> String {
+            switch self {
+            case .accessUnavailable:
+                return ProtectionIndicatorStrings.text(.errorAccessControlCenter, language: language)
+            case .writeFailed:
+                return ProtectionIndicatorStrings.text(.errorWriteSettings, language: language)
+            case .unsupportedFormat:
+                return ProtectionIndicatorStrings.text(.errorUnsupportedFormat, language: language)
+            }
+        }
+    }
+
     public enum ApplyResult: Equatable, Sendable {
         case alreadyApplied
         case applied
-        case failed(String)
-        case unsupported(String)
+        case failed(ApplyErrorKind)
+        case unsupported(ApplyErrorKind)
 
         public var changed: Bool {
             self == .applied
+        }
+
+        public var errorKind: ApplyErrorKind? {
+            switch self {
+            case .alreadyApplied, .applied: return nil
+            case .failed(let kind), .unsupported(let kind): return kind
+            }
         }
     }
 
@@ -34,7 +58,7 @@ public enum ControlCenterAllowlistCodec {
         }
     }
 
-    public enum ReadError: Error {
+    public enum ReadError: Error, Equatable {
         case unavailable
         case malformed
     }
@@ -50,7 +74,7 @@ public enum ControlCenterAllowlistCodec {
     }
 
     /// Returns a new `trackedApplications` key/value array with `target`'s `isAllowed` flag updated,
-    /// preserving all unknown fields in existing entries and inserting at the front if absent.
+    /// preserving all unknown fields in existing entries and matching macOS 27.4's schema when inserting.
     public static func updatingTrackedArray(
         _ entries: [Any],
         target: String,
@@ -63,7 +87,11 @@ public enum ControlCenterAllowlistCodec {
             updated[index + 1] = value
         } else {
             let key: [String: Any] = ["bundle": ["_0": target]]
-            let value: [String: Any] = ["isAllowed": allowed]
+            let value: [String: Any] = [
+                "isAllowed": allowed,
+                "location": key,
+                "menuItemLocations": [key]
+            ]
             updated.insert(contentsOf: [key, value], at: 0)
         }
         return updated
@@ -78,60 +106,109 @@ public enum ControlCenterAllowlistCodec {
         return id
     }
 
-    // MARK: - Live CFPreferences Operations (called only when feature is enabled)
+    // MARK: - Single Source of Truth Read Check
 
-    public static var hasSavedOriginals: Bool {
-        let defaults = UserDefaults.standard
-        return [currentHostBackupKey, anyHostBackupKey, trackedBackupKey].contains {
-            defaults.object(forKey: $0) != nil
+    /// Single source of truth shared by UI permission badges and allowlist writes.
+    public static func canReadTrackedArray(domainPath: String) -> Bool {
+        (try? readTrackedArray(domainPath: domainPath)) != nil
+    }
+
+    /// Resolves the plist file URL for a preferences domain path (e.g. `.../group.com.apple.controlcenter` -> `.plist`).
+    public static func plistFileURL(forDomainPath domainPath: String) -> URL {
+        if domainPath.hasSuffix(".plist") {
+            return URL(fileURLWithPath: domainPath)
+        }
+        return URL(fileURLWithPath: domainPath + ".plist")
+    }
+
+    // MARK: - Live CFPreferences + Scoped File Operations
+
+    public static func hasSavedOriginals(userDefaults: UserDefaults = .standard) -> Bool {
+        [currentHostBackupKey, anyHostBackupKey, trackedBackupKey].contains {
+            userDefaults.object(forKey: $0) != nil
         }
     }
 
     public static func readTrackedArray(domainPath: String) throws -> [Any] {
         let domain = domainPath as CFString
-        guard CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) else {
+        let syncOK = CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        if syncOK,
+           let raw = CFPreferencesCopyValue(
+               "trackedApplications" as CFString,
+               domain,
+               kCFPreferencesCurrentUser,
+               kCFPreferencesAnyHost
+           ) {
+            guard let data = raw as? Data,
+                  let entries = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [Any],
+                  entries.count.isMultiple(of: 2) else {
+                throw ReadError.malformed
+            }
+            return entries
+        }
+
+        // Fall back to direct security-scoped file read when cfprefsd cannot surface the container domain.
+        let fileURL = plistFileURL(forDomainPath: domainPath)
+        guard let fileData = try? Data(contentsOf: fileURL),
+              let plistObj = try? PropertyListSerialization.propertyList(from: fileData, format: nil),
+              let dict = plistObj as? [String: Any] else {
+            // Only accept an empty allowlist from CFPreferences if the domain actually reports keys.
+            if syncOK,
+               let keys = CFPreferencesCopyKeyList(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost),
+               CFArrayGetCount(keys) > 0 {
+                return []
+            }
             throw ReadError.unavailable
         }
-        guard let raw = CFPreferencesCopyValue(
-            "trackedApplications" as CFString,
-            domain,
-            kCFPreferencesCurrentUser,
-            kCFPreferencesAnyHost
-        ) else {
-            guard let keys = CFPreferencesCopyKeyList(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost),
-                  CFArrayGetCount(keys) > 0 else {
-                throw ReadError.unavailable
+
+        if let raw = dict["trackedApplications"] {
+            guard let data = raw as? Data,
+                  let entries = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [Any],
+                  entries.count.isMultiple(of: 2) else {
+                throw ReadError.malformed
             }
-            return []
+            return entries
         }
-        guard let data = raw as? Data,
-              let entries = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [Any],
-              entries.count.isMultiple(of: 2) else {
-            throw ReadError.malformed
+        guard !dict.isEmpty else {
+            throw ReadError.unavailable
         }
-        return entries
+        return []
+    }
+
+    public static func writeTrackedEntry(
+        domainPath: String,
+        targetBundleID: String = defaultTargetBundleID,
+        allowed: Bool,
+        userDefaults: UserDefaults = .standard
+    ) -> Bool {
+        guard let entries = try? readTrackedArray(domainPath: domainPath) else {
+            return false
+        }
+        saveTrackedEntryBackupIfNeeded(entries, target: targetBundleID, userDefaults: userDefaults)
+        let updated = updatingTrackedArray(entries, target: targetBundleID, allowed: allowed)
+        return writeTrackedArray(updated, domainPath: domainPath)
     }
 
     public static func applyIfNeeded(
         domainPath: String,
         targetBundleID: String = defaultTargetBundleID,
-        statusItemKey: String = defaultStatusItemKey
+        statusItemKey: String = defaultStatusItemKey,
+        userDefaults: UserDefaults = .standard
     ) -> ApplyResult {
         let entries: [Any]
         do {
             entries = try readTrackedArray(domainPath: domainPath)
         } catch ReadError.unavailable {
-            return .failed("Could not read Control Center preferences. Check access to the settings folder.")
+            return .failed(.accessUnavailable)
         } catch {
-            return .unsupported("Could not parse trackedApplications format.")
+            return .unsupported(.unsupportedFormat)
         }
 
         var didChange = false
-        let defaults = UserDefaults.standard
         for scope in VisibilityScope.allCases {
             let host = scope.host
             guard CFPreferencesSynchronize(targetBundleID as CFString, kCFPreferencesCurrentUser, host) else {
-                return .failed("Could not read AXVisualSupportAgent preferences.")
+                return .failed(.writeFailed)
             }
             let raw = CFPreferencesCopyValue(
                 statusItemKey as CFString,
@@ -140,14 +217,14 @@ public enum ControlCenterAllowlistCodec {
                 host
             )
             guard raw == nil || raw is Bool else {
-                return .unsupported("Unknown menu visibility value type.")
+                return .unsupported(.unsupportedFormat)
             }
             if raw as? Bool == false { continue }
-            if defaults.object(forKey: scope.backupKey) == nil {
-                defaults.set(raw == nil ? "missing" : "1", forKey: scope.backupKey)
+            if userDefaults.object(forKey: scope.backupKey) == nil {
+                userDefaults.set(raw == nil ? "missing" : "1", forKey: scope.backupKey)
             }
             guard writePreference(false, key: statusItemKey, domain: targetBundleID, host: host) else {
-                return .failed("Could not write AXVisualSupportAgent preferences.")
+                return .failed(.writeFailed)
             }
             didChange = true
         }
@@ -158,10 +235,10 @@ public enum ControlCenterAllowlistCodec {
             return didChange ? .applied : .alreadyApplied
         }
 
-        saveTrackedEntryBackupIfNeeded(entries, target: targetBundleID)
+        saveTrackedEntryBackupIfNeeded(entries, target: targetBundleID, userDefaults: userDefaults)
         let updated = updatingTrackedArray(entries, target: targetBundleID, allowed: false)
-        guard writeTrackedArray(updated, domain: domainPath) else {
-            return .failed("Could not update Control Center allowlist.")
+        guard writeTrackedArray(updated, domainPath: domainPath) else {
+            return .failed(.writeFailed)
         }
         return .applied
     }
@@ -169,10 +246,10 @@ public enum ControlCenterAllowlistCodec {
     public static func restore(
         domain: String,
         target: String = defaultTargetBundleID,
-        key: String = defaultStatusItemKey
+        key: String = defaultStatusItemKey,
+        userDefaults: UserDefaults = .standard
     ) -> Bool {
-        let defaults = UserDefaults.standard
-        if let pair = defaults.array(forKey: trackedBackupKey) {
+        if let pair = userDefaults.array(forKey: trackedBackupKey) {
             guard var entries = try? readTrackedArray(domainPath: domain),
                   pair.isEmpty || pair.count == 2 else {
                 return false
@@ -182,37 +259,62 @@ public enum ControlCenterAllowlistCodec {
             } else if !pair.isEmpty {
                 entries.insert(contentsOf: pair, at: 0)
             }
-            guard writeTrackedArray(entries, domain: domain) else {
+            guard writeTrackedArray(entries, domainPath: domain) else {
                 return false
             }
-            defaults.removeObject(forKey: trackedBackupKey)
+            userDefaults.removeObject(forKey: trackedBackupKey)
         }
         for scope in VisibilityScope.allCases {
-            guard let original = defaults.string(forKey: scope.backupKey) else { continue }
+            guard let original = userDefaults.string(forKey: scope.backupKey) else { continue }
             let value: Bool? = (original == "missing") ? nil : (original == "1")
             guard writePreference(value, key: key, domain: target, host: scope.host) else {
                 return false
             }
-            defaults.removeObject(forKey: scope.backupKey)
+            userDefaults.removeObject(forKey: scope.backupKey)
         }
         return true
     }
 
     // MARK: - Private Plist Helpers
 
-    private static func saveTrackedEntryBackupIfNeeded(_ entries: [Any], target: String) {
-        let defaults = UserDefaults.standard
-        guard defaults.object(forKey: trackedBackupKey) == nil else { return }
+    private static func saveTrackedEntryBackupIfNeeded(
+        _ entries: [Any],
+        target: String,
+        userDefaults: UserDefaults
+    ) {
+        guard userDefaults.object(forKey: trackedBackupKey) == nil else { return }
         let index = entryIndex(entries, target: target)
         let pair: [Any] = index.map { [entries[$0], entries[$0 + 1]] } ?? []
-        defaults.set(pair, forKey: trackedBackupKey)
+        userDefaults.set(pair, forKey: trackedBackupKey)
     }
 
-    private static func writeTrackedArray(_ entries: [Any], domain: String) -> Bool {
+    private static func writeTrackedArray(_ entries: [Any], domainPath: String) -> Bool {
         guard let data = try? PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0) else {
             return false
         }
-        return writePreference(data, key: "trackedApplications", domain: domain, host: kCFPreferencesAnyHost)
+        let cfOK = writePreference(data, key: "trackedApplications", domain: domainPath, host: kCFPreferencesAnyHost)
+
+        // Verify CFPreferences reflected the write; otherwise update the security-scoped plist atomically.
+        let fileURL = plistFileURL(forDomainPath: domainPath)
+        if let verifiedRaw = CFPreferencesCopyValue(
+            "trackedApplications" as CFString,
+            domainPath as CFString,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        ) as? Data, verifiedRaw == data {
+            return cfOK
+        }
+
+        if let existingData = try? Data(contentsOf: fileURL),
+           var dict = (try? PropertyListSerialization.propertyList(from: existingData, format: nil)) as? [String: Any] {
+            dict["trackedApplications"] = data
+            if let outData = try? PropertyListSerialization.data(fromPropertyList: dict, format: .binary, options: 0),
+               (try? outData.write(to: fileURL, options: [.atomic])) != nil {
+                _ = CFPreferencesSynchronize(domainPath as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+                return true
+            }
+        }
+        return cfOK
     }
 
     private static func writePreference(_ value: Any?, key: String, domain: String, host: CFString) -> Bool {

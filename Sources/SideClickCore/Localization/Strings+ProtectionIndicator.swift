@@ -61,6 +61,11 @@ public enum ProtectionIndicatorStringKey: String, CaseIterable, Sendable {
     case restoreMacOSDefaults
     case restoreSuccessNotice
     case resetToDefaults
+
+    // Localized error messages
+    case errorAccessControlCenter
+    case errorWriteSettings
+    case errorUnsupportedFormat
 }
 
 public enum ProtectionIndicatorStrings: Sendable {
@@ -125,6 +130,9 @@ public enum ProtectionIndicatorStrings: Sendable {
         case .restoreMacOSDefaults: return "Restore macOS Defaults"
         case .restoreSuccessNotice: return "Original macOS indicator settings restored."
         case .resetToDefaults: return "Reset to Defaults"
+        case .errorAccessControlCenter: return "Could not read the menu bar settings file. Click “Allow Access…” to grant access to the settings folder."
+        case .errorWriteSettings: return "Could not save changes to the settings file. Please check permissions and try again."
+        case .errorUnsupportedFormat: return "This macOS version uses an unrecognized menu bar settings format."
         }
     }
 
@@ -173,6 +181,9 @@ public enum ProtectionIndicatorStrings: Sendable {
         case .restoreMacOSDefaults: return "macOS Varsayılanlarını Geri Yükle"
         case .restoreSuccessNotice: return "Özgün macOS gösterge ayarları geri yüklendi."
         case .resetToDefaults: return "Varsayılanlara Sıfırla"
+        case .errorAccessControlCenter: return "Menü çubuğu ayar dosyası okunamadı. Lütfen “Erişim İzni Ver…” ile klasör iznini yeniden onaylayın."
+        case .errorWriteSettings: return "Ayar dosyasına yazılamadı. Lütfen izinleri kontrol edip tekrar deneyin."
+        case .errorUnsupportedFormat: return "Bu macOS sürümünde menü çubuğu ayar biçimi tanınmıyor."
         }
     }
 
@@ -221,6 +232,9 @@ public enum ProtectionIndicatorStrings: Sendable {
         case .restoreMacOSDefaults: return "Restaurar valores de macOS"
         case .restoreSuccessNotice: return "Ajustes originales de macOS restaurados."
         case .resetToDefaults: return "Restablecer valores"
+        case .errorAccessControlCenter: return "No se pudo leer el archivo de ajustes de la barra de menús. Pulsa «Permitir acceso…» para conceder acceso a la carpeta."
+        case .errorWriteSettings: return "No se pudieron guardar los cambios en el archivo de ajustes. Comprueba los permisos e inténtalo de nuevo."
+        case .errorUnsupportedFormat: return "Esta versión de macOS usa un formato de ajustes de la barra de menús no reconocido."
         }
     }
 
@@ -269,6 +283,9 @@ public enum ProtectionIndicatorStrings: Sendable {
         case .restoreMacOSDefaults: return "恢复 macOS 默认设置"
         case .restoreSuccessNotice: return "已恢复原始 macOS 指示器设置。"
         case .resetToDefaults: return "恢复默认"
+        case .errorAccessControlCenter: return "无法读取菜单栏设置文件。请点击“允许访问…”重新授权该设置文件夹。"
+        case .errorWriteSettings: return "无法写入设置文件。请检查权限后重试。"
+        case .errorUnsupportedFormat: return "此 macOS 版本的菜单栏设置格式暂不支持。"
         }
     }
 
@@ -317,6 +334,9 @@ public enum ProtectionIndicatorStrings: Sendable {
         case .restoreMacOSDefaults: return "macOS-Standard wiederherstellen"
         case .restoreSuccessNotice: return "Ursprüngliche macOS-Anzeigeeinstellungen wiederhergestellt."
         case .resetToDefaults: return "Auf Standard zurücksetzen"
+        case .errorAccessControlCenter: return "Die Menüleisten-Einstellungsdatei konnte nicht gelesen werden. Klicke auf „Zugriff erlauben…“, um den Ordner freizugeben."
+        case .errorWriteSettings: return "Änderungen konnten nicht in die Einstellungsdatei gespeichert werden. Bitte prüfe die Zugriffsrechte und versuche es erneut."
+        case .errorUnsupportedFormat: return "Diese macOS-Version verwendet ein nicht erkanntes Format für die Menüleisten-Einstellungen."
         }
     }
 
@@ -365,6 +385,9 @@ public enum ProtectionIndicatorStrings: Sendable {
         case .restoreMacOSDefaults: return "Rétablir les réglages macOS"
         case .restoreSuccessNotice: return "Réglages d’origine de macOS rétablis."
         case .resetToDefaults: return "Réinitialiser"
+        case .errorAccessControlCenter: return "Impossible de lire le fichier de réglages de la barre des menus. Cliquez sur « Autoriser l’accès… » pour autoriser le dossier."
+        case .errorWriteSettings: return "Impossible d’enregistrer les modifications dans le fichier de réglages. Vérifiez les autorisations et réessayez."
+        case .errorUnsupportedFormat: return "Cette version de macOS utilise un format de réglages de barre des menus non reconnu."
         }
     }
 
@@ -413,6 +436,9 @@ public enum ProtectionIndicatorStrings: Sendable {
         case .restoreMacOSDefaults: return "Ripristina predefiniti macOS"
         case .restoreSuccessNotice: return "Impostazioni originali di macOS ripristinate."
         case .resetToDefaults: return "Ripristina predefiniti"
+        case .errorAccessControlCenter: return "Impossibile leggere il file delle impostazioni della barra dei menu. Fai clic su «Consenti accesso…» per autorizzare la cartella."
+        case .errorWriteSettings: return "Impossibile salvare le modifiche nel file delle impostazioni. Controlla i permessi e riprova."
+        case .errorUnsupportedFormat: return "Questa versione di macOS utilizza un formato di impostazioni della barra dei menu non riconosciuto."
         }
     }
 
@@ -461,6 +487,9 @@ public enum ProtectionIndicatorStrings: Sendable {
         case .restoreMacOSDefaults: return "Вернуть настройки macOS"
         case .restoreSuccessNotice: return "Исходные настройки индикатора macOS восстановлены."
         case .resetToDefaults: return "Сбросить настройки"
+        case .errorAccessControlCenter: return "Не удалось прочитать файл настроек строки меню. Нажмите «Разрешить доступ…», чтобы повторно открыть доступ к папке."
+        case .errorWriteSettings: return "Не удалось сохранить изменения в файл настроек. Проверьте разрешения и повторите попытку."
+        case .errorUnsupportedFormat: return "Эта версия macOS использует неизвестный формат настроек строки меню."
         }
     }
 }

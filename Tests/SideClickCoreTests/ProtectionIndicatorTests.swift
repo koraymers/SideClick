@@ -74,7 +74,7 @@ struct ProtectionIndicatorTests {
         #expect(ProtectionTrustEvaluator.classifyLogLine(unregLine) == .statusItemUnregistered)
     }
 
-    @Test("Control Center allowlist codec inserts and updates pairs while preserving unknown fields")
+    @Test("Control Center allowlist codec inserts macOS 27.4 schema and preserves unknown fields")
     func allowlistCodec() {
         let initial: [Any] = [
             ["bundle": ["_0": "com.example.Other"]],
@@ -87,12 +87,51 @@ struct ProtectionIndicatorTests {
         )
         #expect(inserted.count == 4)
         #expect(ControlCenterAllowlistCodec.entryIndex(inserted, target: ControlCenterAllowlistCodec.defaultTargetBundleID) == 0)
+        let insertedDict = inserted[1] as? [String: Any]
+        #expect(insertedDict?["location"] != nil)
+        #expect(insertedDict?["menuItemLocations"] != nil)
 
         let updated = ControlCenterAllowlistCodec.updatingTrackedArray(inserted, target: "com.example.Other", allowed: false)
         let otherIdx = ControlCenterAllowlistCodec.entryIndex(updated, target: "com.example.Other")!
         let otherDict = updated[otherIdx + 1] as? [String: Any]
         #expect(otherDict?["isAllowed"] as? Bool == false)
         #expect(otherDict?["customFlag"] as? Int == 42)
+    }
+
+    @Test("Real filesystem contract: UI badge and codec agree on unreadable path & round-trip temp plist")
+    func realFilesystemContract() throws {
+        let missingDomain = "/tmp/sideclick-nonexistent-\(UUID().uuidString)/group.com.apple.controlcenter"
+        let suiteName = "sideclick.test.\(UUID().uuidString)"
+        let testDefaults = UserDefaults(suiteName: suiteName)!
+        defer { testDefaults.removePersistentDomain(forName: suiteName) }
+
+        #expect(ProtectionFileAccess.controlCenterReadable(domainPath: missingDomain) == false)
+        let missingResult = ControlCenterAllowlistCodec.applyIfNeeded(domainPath: missingDomain, userDefaults: testDefaults)
+        #expect(missingResult == .failed(.accessUnavailable))
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("sc-cc-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let domainPath = tempDir.appendingPathComponent("group.com.apple.controlcenter").path
+        let plistURL = ControlCenterAllowlistCodec.plistFileURL(forDomainPath: domainPath)
+        let initialEntries: [Any] = [
+            ["bundle": ["_0": "com.example.Other"]],
+            ["isAllowed": true, "customFlag": 7]
+        ]
+        let rawEntries = try PropertyListSerialization.data(fromPropertyList: initialEntries, format: .binary, options: 0)
+        let rootDict: [String: Any] = ["trackedApplications": rawEntries]
+        let plistBytes = try PropertyListSerialization.data(fromPropertyList: rootDict, format: .binary, options: 0)
+        try plistBytes.write(to: plistURL, options: [.atomic])
+
+        #expect(ProtectionFileAccess.controlCenterReadable(domainPath: domainPath) == true)
+        #expect(ControlCenterAllowlistCodec.writeTrackedEntry(domainPath: domainPath, allowed: false, userDefaults: testDefaults) == true)
+        let afterEntries = try ControlCenterAllowlistCodec.readTrackedArray(domainPath: domainPath)
+        let idx = ControlCenterAllowlistCodec.entryIndex(afterEntries, target: ControlCenterAllowlistCodec.defaultTargetBundleID)!
+        let val = afterEntries[idx + 1] as? [String: Any]
+        #expect(val?["isAllowed"] as? Bool == false)
+        #expect(val?["location"] != nil)
+        #expect(val?["menuItemLocations"] != nil)
     }
 
     @Test("MenuBarPacingState enforces restart deadlines and exponential flip backoff")

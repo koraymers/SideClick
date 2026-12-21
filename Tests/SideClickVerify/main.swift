@@ -1865,6 +1865,44 @@ do {
         pacingState.restartAfter == 60 && pacingState.replacementReady(at: 35),
         "MenuBarPacingState: enforces exponential flip backoff and restart deadlines"
     )
+
+    // Real filesystem contract tests for Control Center preferences access & allowlist round-trip
+    let missingCCDomain = "/tmp/sideclick-missing-cc-\(UUID().uuidString)/group.com.apple.controlcenter"
+    let testSuiteName = "sideclick.verify.disbar.\(UUID().uuidString)"
+    let isolatedDefaults = UserDefaults(suiteName: testSuiteName)!
+    defer { isolatedDefaults.removePersistentDomain(forName: testSuiteName) }
+
+    let badgeAgreesMissing = !ProtectionFileAccess.controlCenterReadable(domainPath: missingCCDomain)
+        && ControlCenterAllowlistCodec.applyIfNeeded(domainPath: missingCCDomain, userDefaults: isolatedDefaults) == .failed(.accessUnavailable)
+
+    let ccTempDir = FileManager.default.temporaryDirectory.appendingPathComponent("sc-verify-cc-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: ccTempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: ccTempDir) }
+
+    let ccDomainPath = ccTempDir.appendingPathComponent("group.com.apple.controlcenter").path
+    let ccPlistURL = ControlCenterAllowlistCodec.plistFileURL(forDomainPath: ccDomainPath)
+    let ccSeed: [Any] = [
+        ["bundle": ["_0": "com.example.Keep"]],
+        ["isAllowed": true, "customField": 99]
+    ]
+    let ccSeedData = try PropertyListSerialization.data(fromPropertyList: ccSeed, format: .binary, options: 0)
+    let ccRootData = try PropertyListSerialization.data(fromPropertyList: ["trackedApplications": ccSeedData], format: .binary, options: 0)
+    try ccRootData.write(to: ccPlistURL, options: [.atomic])
+
+    let readableRealPlist = ProtectionFileAccess.controlCenterReadable(domainPath: ccDomainPath)
+    let wroteRealPlist = ControlCenterAllowlistCodec.writeTrackedEntry(domainPath: ccDomainPath, allowed: false, userDefaults: isolatedDefaults)
+    let roundTrippedEntries = try ControlCenterAllowlistCodec.readTrackedArray(domainPath: ccDomainPath)
+    let rtTargetIdx = ControlCenterAllowlistCodec.entryIndex(roundTrippedEntries, target: ControlCenterAllowlistCodec.defaultTargetBundleID) ?? -1
+    let rtTargetVal = rtTargetIdx >= 0 ? (roundTrippedEntries[rtTargetIdx + 1] as? [String: Any]) : nil
+    check(
+        badgeAgreesMissing &&
+        readableRealPlist &&
+        wroteRealPlist &&
+        rtTargetVal?["isAllowed"] as? Bool == false &&
+        rtTargetVal?["location"] != nil &&
+        rtTargetVal?["menuItemLocations"] != nil,
+        "ControlCenterAllowlistCodec & ProtectionFileAccess: UI badge & codec agree on missing path and round-trip real plist with macOS 27.4 schema"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

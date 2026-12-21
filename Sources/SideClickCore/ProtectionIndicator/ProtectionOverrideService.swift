@@ -48,18 +48,13 @@ public enum ProtectionFileAccess {
 
     private static let probeKey = "SideClickDisbarAccessCheck"
     private static let probeCache = OSAllocatedUnfairLock<(writable: Bool, checked: Date)?>(initialState: nil)
+    /// Retains active security-scoped URLs so macOS does not revoke access when local variables exit scope.
+    private static let activeScopedURLs = OSAllocatedUnfairLock<[Location: URL]>(initialState: [:])
 
-    /// Read-only check for access to Control Center's preferences directory.
-    public static func controlCenterReadable() -> Bool {
-        let plistPath = controlCenterURL.appendingPathComponent("group.com.apple.controlcenter.plist").path
-        if FileManager.default.isReadableFile(atPath: plistPath) {
-            return true
-        }
-        if let dir = opendir(controlCenterURL.path) {
-            closedir(dir)
-            return true
-        }
-        return false
+    /// Single source of truth: returns `true` ONLY when `ControlCenterAllowlistCodec.readTrackedArray`
+    /// genuinely succeeds (matches the exact path used when applying settings).
+    public static func controlCenterReadable(domainPath: String = controlCenterDomainPath) -> Bool {
+        ControlCenterAllowlistCodec.canReadTrackedArray(domainPath: domainPath)
     }
 
     /// Probes write access to `com.apple.universalaccess` (only invoke when tab is visible or feature is enabled).
@@ -131,12 +126,15 @@ public enum ProtectionFileAccess {
         ) {
             UserDefaults.standard.set(bookmark, forKey: location.bookmarkKey)
         }
-        _ = picked.startAccessingSecurityScopedResource()
+        retainScopedAccess(picked, for: location)
         return true
     }
 
     public static func restoreBookmarks() {
         for location in Location.allCases {
+            if activeScopedURLs.withLock({ $0[location] != nil }) {
+                continue
+            }
             guard let data = UserDefaults.standard.data(forKey: location.bookmarkKey) else { continue }
             var stale = false
             guard let url = try? URL(
@@ -144,13 +142,26 @@ public enum ProtectionFileAccess {
                 options: .withSecurityScope,
                 bookmarkDataIsStale: &stale
             ) else { continue }
-            _ = url.startAccessingSecurityScopedResource()
+            retainScopedAccess(url, for: location)
             if stale, let fresh = try? url.bookmarkData(
                 options: .withSecurityScope,
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil
             ) {
                 UserDefaults.standard.set(fresh, forKey: location.bookmarkKey)
+            }
+        }
+    }
+
+    private static func retainScopedAccess(_ url: URL, for location: Location) {
+        if url.startAccessingSecurityScopedResource() {
+            let previous = activeScopedURLs.withLock { map -> URL? in
+                let old = map[location]
+                map[location] = url
+                return old
+            }
+            if let previous, previous != url {
+                previous.stopAccessingSecurityScopedResource()
             }
         }
     }
@@ -222,6 +233,7 @@ public final class ProtectionOverrideRuntime: ObservableObject {
     @Published public private(set) var untrustedInControlIDs: [String] = []
     @Published public private(set) var isApplying: Bool = false
     @Published public private(set) var statusError: String? = nil
+    @Published public private(set) var statusErrorKind: ControlCenterAllowlistCodec.ApplyErrorKind? = nil
 
     public var accessLevel: ProtectionIndicatorAccessLevel {
         if controlCenterAccess && preferencesAccess { return .full }
@@ -310,13 +322,14 @@ public final class ProtectionOverrideRuntime: ObservableObject {
         }
         isApplying = true
         statusError = nil
+        statusErrorKind = nil
 
         let mode = config.derivedLiveActivityMode
         let hidesIcon = config.hidesMenuBarIcon
         let trustedSet = Set(config.trustedClientIDs)
 
         workQueue.async { [weak self] in
-            var errorText: String?
+            var errorKind: ControlCenterAllowlistCodec.ApplyErrorKind?
 
             // 1. Update Live Activity hidden clients list
             if Self.isPrivateAPIAvailable {
@@ -339,18 +352,26 @@ public final class ProtectionOverrideRuntime: ObservableObject {
                 }
             }
 
-            // 2. Update Control Center allowlist for fallback menu bar icon
+            // 2. Update Control Center allowlist for fallback menu bar icon + live flip
             if hidesIcon {
                 let result = ControlCenterAllowlistCodec.applyIfNeeded(
                     domainPath: ProtectionFileAccess.controlCenterDomainPath
                 )
                 switch result {
                 case .alreadyApplied, .applied:
-                    break
-                case .failed(let msg), .unsupported(let msg):
-                    errorText = msg
+                    _ = ControlCenterAllowlistCodec.writeTrackedEntry(
+                        domainPath: ProtectionFileAccess.controlCenterDomainPath,
+                        allowed: true
+                    )
+                    Thread.sleep(forTimeInterval: 1.0)
+                    _ = ControlCenterAllowlistCodec.writeTrackedEntry(
+                        domainPath: ProtectionFileAccess.controlCenterDomainPath,
+                        allowed: false
+                    )
+                case .failed(let kind), .unsupported(let kind):
+                    errorKind = kind
                 }
-            } else if ControlCenterAllowlistCodec.hasSavedOriginals {
+            } else if ControlCenterAllowlistCodec.hasSavedOriginals() {
                 _ = ControlCenterAllowlistCodec.restore(domain: ProtectionFileAccess.controlCenterDomainPath)
             }
 
@@ -363,7 +384,11 @@ public final class ProtectionOverrideRuntime: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isApplying = false
-                self.statusError = errorText
+                self.statusErrorKind = errorKind
+                self.statusError = errorKind?.localizedMessage()
+                if errorKind == .accessUnavailable {
+                    self.controlCenterAccess = false
+                }
                 self.detectedClients = updatedClients
                 self.untrustedInControlIDs = untrusted
             }
@@ -390,6 +415,7 @@ public final class ProtectionOverrideRuntime: ObservableObject {
             Self.restoreOriginalLiveActivities()
         }
         statusError = nil
+        statusErrorKind = nil
         return ccRestored
     }
 
