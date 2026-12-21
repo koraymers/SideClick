@@ -8,6 +8,7 @@ struct MainSettingsView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     private let primaryTabs: [SettingsTab] = [
         .mappings,
@@ -63,32 +64,67 @@ struct MainSettingsView: View {
 
     private var sidebarPane: some View {
         VStack(spacing: 0) {
-            // Üst marka & canlı durum başlığı
+            // Üst marka, canlı durum başlığı ve genel Açık/Duraklatıldı anahtarı
             HStack(spacing: 10) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(accentColor.opacity(0.22))
+                        .fill(accentColor.opacity(colorSchemeContrast == .increased ? 0.30 : 0.22))
                         .frame(width: 32, height: 32)
+                    if colorSchemeContrast == .increased {
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(accentColor.opacity(0.75), lineWidth: 1)
+                            .frame(width: 32, height: 32)
+                    }
                     Image(systemName: "computermouse.fill")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(accentColor)
                 }
+                .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.text(.appName))
                         .font(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                     HStack(spacing: 5) {
                         Circle()
                             .fill(statusColor)
                             .frame(width: 7, height: 7)
+                            .overlay {
+                                if colorSchemeContrast == .increased {
+                                    Circle()
+                                        .stroke(Color.primary.opacity(0.45), lineWidth: 0.75)
+                                }
+                            }
+                            .accessibilityHidden(true)
                         Text(appState.statusTitle)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(colorSchemeContrast == .increased ? .primary : .secondary)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+
+                Toggle(isOn: Binding(
+                    get: { !appState.config.isPaused },
+                    set: { enabled in
+                        if appState.config.isPaused == enabled {
+                            appState.togglePaused()
+                        }
+                    }
+                )) {
+                    Text(appState.config.isPaused ? L10n.text(.paused) : L10n.text(.active))
+                }
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(!appState.permissionStatus.minimumGranted)
+                .help(appState.config.isPaused ? L10n.text(.paused) : L10n.text(.active))
+                .accessibilityLabel(L10n.text(.appName))
+                .accessibilityValue(appState.config.isPaused ? L10n.text(.paused) : L10n.text(.active))
             }
             .padding(.horizontal, 14)
             .padding(.top, 14)
@@ -324,29 +360,17 @@ struct MainSettingsView: View {
                 .help(L10n.text(.tabGeneral))
             }
 
-            Button {
-                DockVisibilityController.showInDock()
-                openWindow(id: SideClickWindowID.monitor)
-                NSApp.activate(ignoringOtherApps: true)
-            } label: {
-                Label(L10n.text(.monitorDetachedButton), systemImage: "macwindow.badge.plus")
-            }
-            .controlSize(.small)
-            .help(L10n.text(.monitorDetachedHelp))
-
-            Toggle(isOn: Binding(
-                get: { !appState.config.isPaused },
-                set: { enabled in
-                    if appState.config.isPaused == enabled {
-                        appState.togglePaused()
-                    }
+            if appState.selectedTab == .general {
+                Button {
+                    DockVisibilityController.showInDock()
+                    openWindow(id: SideClickWindowID.monitor)
+                    NSApp.activate(ignoringOtherApps: true)
+                } label: {
+                    Label(L10n.text(.monitorDetachedButton), systemImage: "macwindow.badge.plus")
                 }
-            )) {
-                Text(appState.config.isPaused ? L10n.text(.paused) : L10n.text(.active))
-                    .font(.subheadline.weight(.medium))
+                .controlSize(.small)
+                .help(L10n.text(.monitorDetachedHelp))
             }
-            .toggleStyle(.switch)
-            .disabled(!appState.permissionStatus.minimumGranted)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
