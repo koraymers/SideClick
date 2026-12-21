@@ -296,13 +296,15 @@ public enum ControlCenterAllowlistCodec {
 
         // Verify CFPreferences reflected the write; otherwise update the security-scoped plist atomically.
         let fileURL = plistFileURL(forDomainPath: domainPath)
-        if let verifiedRaw = CFPreferencesCopyValue(
-            "trackedApplications" as CFString,
-            domainPath as CFString,
-            kCFPreferencesCurrentUser,
-            kCFPreferencesAnyHost
-        ) as? Data, verifiedRaw == data {
-            return cfOK
+        if cfOK,
+           let verifiedRaw = CFPreferencesCopyValue(
+               "trackedApplications" as CFString,
+               domainPath as CFString,
+               kCFPreferencesCurrentUser,
+               kCFPreferencesAnyHost
+           ) as? Data,
+           verifiedRaw == data {
+            return true
         }
 
         if let existingData = try? Data(contentsOf: fileURL),

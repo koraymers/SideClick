@@ -146,6 +146,73 @@ struct ProtectionIndicatorTests {
         #expect(pacing.replacementReady(at: 35) == true)
     }
 
+    @Test("Identity key normalization strips bundle:/path: prefixes and parses DisplayInUseState")
+    func identityNormalizationAndDisplayInUseParsing() throws {
+        #expect(ProtectionTrustEvaluator.normalizeIdentityKey("bundle:com.sideclick.app") == "com.sideclick.app")
+        #expect(ProtectionTrustEvaluator.normalizeIdentityKey("path:/usr/local/bin/tool") == "/usr/local/bin/tool")
+        #expect(ProtectionTrustEvaluator.normalizeIdentityKey("  com.example.app \n") == "com.example.app")
+
+        let payload: [String: Any] = [
+            "clients": [
+                ["client": ["identityKey": "bundle:com.sideclick.app"]],
+                ["client": ["identityKey": "path:/opt/foo"]]
+            ]
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: payload, format: .binary, options: 0)
+        #expect(ProtectionTrustEvaluator.parseDisplayInUseClientIDs(from: data) == Set(["com.sideclick.app", "/opt/foo"]))
+        #expect(DisplayInUseStateObserver.clientIDs(in: data) == Set(["com.sideclick.app", "/opt/foo"]))
+    }
+
+    @Test("ProtectionWakeSignals tracks scene registrations, unregisters, pref changes, and ignores header")
+    func wakeSignalsLifecycle() {
+        let signals = ProtectionWakeSignals()
+        let start = Date().addingTimeInterval(-1)
+
+        signals.observe("Filtering the log data using \"process == 'MenuBarAgent'\"")
+        #expect(signals.isStreamReady == true)
+        #expect(signals.statusItemRegistered(since: start) == false)
+
+        let prefSem = signals.arm()
+        signals.observe("2026-12-22 01:00:00 MenuBarAgent[1234:abc] Preferences: changed 'trackedApplications'")
+        #expect(prefSem.wait(timeout: .now() + 0.2) == .success)
+
+        signals.observe("2026-12-22 01:00:00 MenuBarAgent[1234:abc] com.apple.accessibility.AXVisualSupportAgent com.apple.appkit.status-items: Registered new scene: Snapshot-1")
+        #expect(signals.statusItemRegistered(since: start) == true)
+        #expect(signals.snapshotRegistered(since: start) == true)
+
+        let unregSem = signals.armUnregister()
+        signals.observe("2026-12-22 01:00:00 MenuBarAgent[1234:abc] com.apple.accessibility.AXVisualSupportAgent com.apple.appkit.status-items: Unregistering scene: Item-0")
+        #expect(unregSem.wait(timeout: .now() + 0.2) == .success)
+        #expect(signals.unregistered(since: start) == true)
+    }
+
+    @Test("Escalation decision matches Disbar launch, steady-state, and exhausted budget rules")
+    func escalationDecisionLogic() {
+        #expect(ProtectionTrustEvaluator.shouldEscalateToMenuBarRestart(
+            forceRestart: false, automaticRestartsRemaining: 3, consecutiveFlipFailures: 1,
+            flipsBeforeRestart: 1, isAXTrusted: true, episodeActive: true,
+            isAbsenceClockRunning: false, canRestart: true
+        ) == true)
+
+        #expect(ProtectionTrustEvaluator.shouldEscalateToMenuBarRestart(
+            forceRestart: false, automaticRestartsRemaining: 1, consecutiveFlipFailures: 1,
+            flipsBeforeRestart: 2, isAXTrusted: true, episodeActive: true,
+            isAbsenceClockRunning: false, canRestart: true
+        ) == false)
+
+        #expect(ProtectionTrustEvaluator.shouldEscalateToMenuBarRestart(
+            forceRestart: false, automaticRestartsRemaining: 0, consecutiveFlipFailures: 3,
+            flipsBeforeRestart: 2, isAXTrusted: true, episodeActive: true,
+            isAbsenceClockRunning: false, canRestart: true
+        ) == false)
+
+        #expect(ProtectionTrustEvaluator.shouldEscalateToMenuBarRestart(
+            forceRestart: false, automaticRestartsRemaining: 1, consecutiveFlipFailures: 2,
+            flipsBeforeRestart: 2, isAXTrusted: false, episodeActive: true,
+            isAbsenceClockRunning: true, canRestart: true
+        ) == false)
+    }
+
     @Test("All 8 languages are complete and jargon-free for Indicator Shield")
     func localizationCompleteness() {
         for lang in AppLanguage.allCases {

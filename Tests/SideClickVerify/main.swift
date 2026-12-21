@@ -1903,6 +1903,70 @@ do {
         rtTargetVal?["menuItemLocations"] != nil,
         "ControlCenterAllowlistCodec & ProtectionFileAccess: UI badge & codec agree on missing path and round-trip real plist with macOS 27.4 schema"
     )
+
+    let normBundle = ProtectionTrustEvaluator.normalizeIdentityKey("bundle:com.sideclick.app")
+    let normPath = ProtectionTrustEvaluator.normalizeIdentityKey("path:/usr/local/bin/tool")
+    let normTrim = ProtectionTrustEvaluator.normalizeIdentityKey("  com.example.app \n")
+    let displayStatePayload: [String: Any] = [
+        "clients": [
+            ["client": ["identityKey": "bundle:com.sideclick.app"]],
+            ["client": ["identityKey": "path:/opt/foo"]]
+        ]
+    ]
+    let displayStateData = try PropertyListSerialization.data(fromPropertyList: displayStatePayload, format: .binary, options: 0)
+    let parsedIDs = DisplayInUseStateObserver.clientIDs(in: displayStateData)
+    check(
+        normBundle == "com.sideclick.app" &&
+        normPath == "/usr/local/bin/tool" &&
+        normTrim == "com.example.app" &&
+        parsedIDs == Set(["com.sideclick.app", "/opt/foo"]),
+        "ProtectionTrustEvaluator & DisplayInUseStateObserver: strips bundle:/path: prefixes and parses DisplayInUseState binary plist"
+    )
+
+    let wakeSignals = ProtectionWakeSignals()
+    let wakeStart = Date().addingTimeInterval(-1)
+    wakeSignals.observe("Filtering the log data using predicate")
+    let wakeHeaderReady = wakeSignals.isStreamReady && !wakeSignals.statusItemRegistered(since: wakeStart)
+    let wakePrefSem = wakeSignals.arm()
+    wakeSignals.observe("2026-12-22 01:00:00 MenuBarAgent[1234:abc] Preferences: changed 'trackedApplications'")
+    let wakePrefSignaled = wakePrefSem.wait(timeout: .now() + 0.2) == .success
+    wakeSignals.observe("2026-12-22 01:00:00 MenuBarAgent[1234:abc] com.apple.accessibility.AXVisualSupportAgent com.apple.appkit.status-items: Registered new scene: Snapshot-1")
+    let wakeUnregSem = wakeSignals.armUnregister()
+    wakeSignals.observe("2026-12-22 01:00:00 MenuBarAgent[1234:abc] com.apple.accessibility.AXVisualSupportAgent com.apple.appkit.status-items: Unregistering scene: Item-0")
+    let wakeUnregSignaled = wakeUnregSem.wait(timeout: .now() + 0.2) == .success
+    check(
+        wakeHeaderReady &&
+        wakePrefSignaled &&
+        wakeSignals.snapshotRegistered(since: wakeStart) &&
+        wakeUnregSignaled &&
+        wakeSignals.unregistered(since: wakeStart),
+        "ProtectionWakeSignals: tracks stream readiness, Snapshot scene registration, unregister & preference reload signals"
+    )
+
+    let escalateLaunch = ProtectionTrustEvaluator.shouldEscalateToMenuBarRestart(
+        forceRestart: false, automaticRestartsRemaining: 3, consecutiveFlipFailures: 1,
+        flipsBeforeRestart: 1, isAXTrusted: true, episodeActive: true,
+        isAbsenceClockRunning: false, canRestart: true
+    )
+    let noEscalatePostLaunch = !ProtectionTrustEvaluator.shouldEscalateToMenuBarRestart(
+        forceRestart: false, automaticRestartsRemaining: 1, consecutiveFlipFailures: 1,
+        flipsBeforeRestart: 2, isAXTrusted: true, episodeActive: true,
+        isAbsenceClockRunning: false, canRestart: true
+    )
+    let noEscalateNoBudget = !ProtectionTrustEvaluator.shouldEscalateToMenuBarRestart(
+        forceRestart: false, automaticRestartsRemaining: 0, consecutiveFlipFailures: 3,
+        flipsBeforeRestart: 2, isAXTrusted: true, episodeActive: true,
+        isAbsenceClockRunning: false, canRestart: true
+    )
+    let noEscalateUntrustedAbsence = !ProtectionTrustEvaluator.shouldEscalateToMenuBarRestart(
+        forceRestart: false, automaticRestartsRemaining: 1, consecutiveFlipFailures: 2,
+        flipsBeforeRestart: 2, isAXTrusted: false, episodeActive: true,
+        isAbsenceClockRunning: true, canRestart: true
+    )
+    check(
+        escalateLaunch && noEscalatePostLaunch && noEscalateNoBudget && noEscalateUntrustedAbsence,
+        "ProtectionTrustEvaluator.shouldEscalateToMenuBarRestart: enforces launch, post-launch, budget & absence rules"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

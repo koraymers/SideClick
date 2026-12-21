@@ -263,6 +263,61 @@ public enum ProtectionTrustEvaluator {
         return pid
     }
 
+    /// Strips macOS 27.4 `DisplayInUseState` identity key prefixes (`"bundle:"` / `"path:"`)
+    /// and trims surrounding whitespace/newlines.
+    public static func normalizeIdentityKey(_ key: String) -> String {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("bundle:") {
+            return String(trimmed.dropFirst("bundle:".count))
+        }
+        if trimmed.hasPrefix("path:") {
+            return String(trimmed.dropFirst("path:".count))
+        }
+        return trimmed
+    }
+
+    /// Parses normalized client IDs from a `DisplayInUseState` binary plist payload.
+    public static func parseDisplayInUseClientIDs(from stateData: Data?) -> Set<String>? {
+        guard let stateData,
+              let plist = try? PropertyListSerialization.propertyList(
+                  from: stateData,
+                  options: [],
+                  format: nil
+              ) as? [String: Any],
+              let entries = plist["clients"] as? [[String: Any]] else {
+            return nil
+        }
+        var ids = Set<String>()
+        for entry in entries {
+            if let client = entry["client"] as? [String: Any],
+               let key = client["identityKey"] as? String {
+                let normalized = normalizeIdentityKey(key)
+                if !normalized.isEmpty {
+                    ids.insert(normalized)
+                }
+            }
+        }
+        return ids
+    }
+
+    /// Pure decision helper matching Disbar's `ControlCenterMenuBarHider` escalation condition.
+    public static func shouldEscalateToMenuBarRestart(
+        forceRestart: Bool,
+        automaticRestartsRemaining: Int,
+        consecutiveFlipFailures: Int,
+        flipsBeforeRestart: Int,
+        isAXTrusted: Bool,
+        episodeActive: Bool,
+        isAbsenceClockRunning: Bool,
+        canRestart: Bool
+    ) -> Bool {
+        !forceRestart
+            && automaticRestartsRemaining > 0
+            && consecutiveFlipFailures >= flipsBeforeRestart
+            && (isAXTrusted || (episodeActive && !isAbsenceClockRunning))
+            && canRestart
+    }
+
     public static func classifyLogLine(_ line: String) -> ProtectionLogEvent? {
         if line.hasPrefix("Filtering the log data") { return nil }
         if line.contains(" MenuBarAgent["),

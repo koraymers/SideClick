@@ -41,7 +41,7 @@ private struct ProtectionIndicatorContentView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 headerBar
-                statusAndMasterCard
+                statusCard
                 indicatorPickerCard
                 accessSectionCard
                 if cfg.indicator != .none && cfg.audience == .untrustedApps {
@@ -58,7 +58,7 @@ private struct ProtectionIndicatorContentView: View {
     // MARK: - Header
 
     private var headerBar: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(ProtectionIndicatorStrings.text(.headerTitle))
                     .font(.title2.weight(.semibold))
@@ -67,77 +67,95 @@ private struct ProtectionIndicatorContentView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
-            Button {
-                appState.restoreProtectionIndicatorDefaults()
-            } label: {
-                Label(ProtectionIndicatorStrings.text(.restoreMacOSDefaults), systemImage: "arrow.counterclockwise")
+            Spacer(minLength: 12)
+            VStack(alignment: .trailing, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(ProtectionIndicatorStrings.text(.enableToggleTitle))
+                        .font(.callout.weight(.medium))
+                    Toggle("", isOn: Binding(
+                        get: { cfg.isEnabled },
+                        set: { enabled in
+                            let update = {
+                                appState.updateProtectionIndicator { $0.isEnabled = enabled }
+                            }
+                            if reduceMotion {
+                                update()
+                            } else {
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    update()
+                                }
+                            }
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .accessibilityLabel(ProtectionIndicatorStrings.text(.enableToggleTitle))
+                }
+
+                if cfg.isEnabled {
+                    Button {
+                        appState.restoreProtectionIndicatorDefaults()
+                    } label: {
+                        Label(ProtectionIndicatorStrings.text(.restoreMacOSDefaults), systemImage: "arrow.counterclockwise")
+                    }
+                    .controlSize(.small)
+                    .accessibilityLabel(ProtectionIndicatorStrings.text(.restoreMacOSDefaults))
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
+                }
             }
-            .controlSize(.small)
-            .accessibilityLabel(ProtectionIndicatorStrings.text(.restoreMacOSDefaults))
         }
     }
 
-    // MARK: - Status & Master Toggle Card
+    // MARK: - Status Card
 
-    private var statusAndMasterCard: some View {
+    private var statusCard: some View {
         GroupBox {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    statusIconView
+            HStack(spacing: 12) {
+                statusIconView
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(statusHeadline)
-                            .font(.headline)
-                        Text(statusDetail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer()
-
-                    if runtime.isSystemAPIAvailable && (!hasFullAccess || runtime.statusErrorKind == .accessUnavailable) {
-                        Button(ProtectionIndicatorStrings.text(.allowAccessButton)) {
-                            runtime.requestMissingAccess(config: cfg)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    }
-
-                    if runtime.statusError != nil && runtime.statusErrorKind != .accessUnavailable {
-                        Button(ProtectionIndicatorStrings.text(.statusErrorRetry)) {
-                            runtime.applyConfig(cfg)
-                        }
-                        .controlSize(.small)
-                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(statusHeadline)
+                        .font(.headline)
+                    Text(statusDetail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Divider()
+                Spacer()
 
-                Toggle(isOn: Binding(
-                    get: { cfg.isEnabled },
-                    set: { enabled in
-                        appState.updateProtectionIndicator { $0.isEnabled = enabled }
+                if runtime.isSystemAPIAvailable && (!hasFullAccess || runtime.statusErrorKind == .accessUnavailable) {
+                    Button(ProtectionIndicatorStrings.text(.allowAccessButton)) {
+                        runtime.requestMissingAccess(config: cfg)
                     }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(ProtectionIndicatorStrings.text(.enableToggleTitle))
-                            .font(.callout.weight(.medium))
-                        Text(ProtectionIndicatorStrings.text(.enableToggleSubtitle))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                } else if shouldShowRetryButton {
+                    Button(ProtectionIndicatorStrings.text(.statusErrorRetry)) {
+                        runtime.retryIconChange(config: cfg)
                     }
+                    .controlSize(.small)
                 }
-                .toggleStyle(.switch)
             }
             .padding(6)
         }
     }
 
+    private var isActivelyHidingIcon: Bool {
+        cfg.isEnabled && cfg.hidesMenuBarIcon && (runtime.isHidingIcon || (runtime.iconCurrentlyVisible && !runtime.hasGivenUpOnIcon))
+    }
+
+    private var shouldShowRetryButton: Bool {
+        guard runtime.isSystemAPIAvailable, hasFullAccess, cfg.isEnabled else { return false }
+        if runtime.statusError != nil && runtime.statusErrorKind != .accessUnavailable {
+            return true
+        }
+        return runtime.hasGivenUpOnIcon || isActivelyHidingIcon
+    }
+
     @ViewBuilder
     private var statusIconView: some View {
-        if runtime.isApplying {
+        if runtime.isApplying || isActivelyHidingIcon {
             ProgressView()
                 .controlSize(.small)
                 .frame(width: 24, height: 24)
@@ -149,7 +167,7 @@ private struct ProtectionIndicatorContentView: View {
             Image(systemName: "eye.circle")
                 .font(.title2)
                 .foregroundStyle(.secondary)
-        } else if !hasFullAccess || runtime.statusError != nil {
+        } else if !hasFullAccess || runtime.statusError != nil || runtime.hasGivenUpOnIcon {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.title2)
                 .foregroundStyle(.orange)
@@ -166,6 +184,9 @@ private struct ProtectionIndicatorContentView: View {
         }
         if runtime.isApplying {
             return ProtectionIndicatorStrings.text(.statusApplying)
+        }
+        if isActivelyHidingIcon {
+            return ProtectionIndicatorStrings.text(.statusHidingIcon)
         }
         if !cfg.isEnabled {
             return ProtectionIndicatorStrings.text(.statusDisabled)
