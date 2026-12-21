@@ -549,7 +549,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleSmoothScroll: return "Attiva / Disattiva scorrimento fluido"
             case .toggleReverseScroll: return "Attiva / Disattiva scorrimento inverso"
             case .openMonitor: return "Apri test mouse"
-            case .openAppWheel: return "Apri App Wheel"
+            case .openAppWheel: return "Apri Ruota App"
             }
 
         case .russian:
@@ -615,7 +615,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleSmoothScroll: return "Вкл. / Выкл. плавную прокрутку"
             case .toggleReverseScroll: return "Вкл. / Выкл. обратную прокрутку"
             case .openMonitor: return "Открыть тест мыши"
-            case .openAppWheel: return "Открыть App Wheel"
+            case .openAppWheel: return "Открыть колесо приложений"
             }
         }
     }

@@ -58,7 +58,7 @@ struct MainSettingsView: View {
 
     private var appVersionLabel: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "22"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "23"
         return "v\(short) (\(build))"
     }
 
@@ -349,16 +349,6 @@ struct MainSettingsView: View {
                 .font(.title3.weight(.bold))
 
             Spacer()
-
-            if appState.selectedTab != .general {
-                Button {
-                    appState.selectedTab = .general
-                } label: {
-                    Label(L10n.text(.tabGeneral), systemImage: "gearshape")
-                }
-                .controlSize(.small)
-                .help(L10n.text(.tabGeneral))
-            }
 
             if appState.selectedTab == .general {
                 Button {

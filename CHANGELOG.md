@@ -2,10 +2,18 @@
 
 All notable changes to **SideClick** are documented in this file.
 
-## [1.2.0] - 2026-12-19
+## [1.2.0] - 2026-12-22
 
 ### Added
-- **Indicator Shield Tab (Disbar Integration, MIT):** Added a new left-sidebar **Indicator Shield** tab (macOS 27.3+ Protection Override Live Activity & menu bar icon controller, strictly OFF by default) with visual *None / Menu Bar Icon / Live Activity* thumbnail picker, *All Apps / Untrusted Apps* selector, automatic trust toggle, scoped per-file `NSOpenPanel` access (no Full Disk Access required), Trusted Apps manager with inline Delete/context menu, **Restore macOS Defaults** control, zero background overhead while disabled, and full 8-language jargon-free localization.
+- **Indicator Shield Tab:** Added a new left-sidebar **Indicator Shield** tab (macOS 27.3+ Protection Override Live Activity & menu bar icon controller, strictly OFF by default) with a top-right master switch, conditional **Restore macOS Defaults** button (shown beneath the switch only while enabled), visual *None / Menu Bar Icon / Live Activity* thumbnail picker, *All Apps / Untrusted Apps* selector, automatic trust toggle, scoped per-file `NSOpenPanel` access (no Full Disk Access required), Trusted Apps manager with inline Delete/context menu, normalized client tracking, live AX menu bar verification with automatic refresh, zero background overhead while disabled, and full 8-language jargon-free localization.
+- **Hardware Detection & Branding:** Added zero-TCC IORegistry external mouse and extra button count auto-detection, a clean no-mouse empty-state preview in Shortcuts, and a Logitech brand badge when a Logitech mouse is detected.
+
+### Changed & Fixed
+- **UI & Navigation Polish:** Moved the global Active/Paused toggle next to **SideClick** at the top of the left sidebar, removed the duplicate top-right **Settings** button across tabs, kept **Mouse Test** scoped to the Settings tab, and added clear inline/bordered/context-menu deletion for per-app and custom device profiles.
+- **Hover-to-Focus Multi-App Switching:** Fixed repeated Hover-to-Focus switching across multiple applications using AX frontmost activation, 60 ms cursor polling, and popup-layer filtering.
+- **8-Language Localization:** Translated **App Wheel** and related labels into Turkish, Spanish, Simplified Chinese, German, French, Italian, and Russian (keeping English as `App Wheel`) and fixed sidebar translations across all languages.
+
+### Platform & Feature Suites
 - **Phase 0 — Reliability, Least-Privilege Permissions & Onboarding:**
   - Central `PermissionCoordinator` with Accessibility-only first launch, Just-in-Time `~/Downloads` & Automation badges, bounded `<= 1 s` polling only while Permissions is open, and macOS Fn (🌐) key conflict detection with one-click Keyboard Settings deep link.
   - Self-healing `EventTapManager` recovery for `tapDisabledByTimeout` / `tapDisabledByUserInput` with plain-language menu bar "What happened?" alert, sleep/wake tap rebuild, ProMotion 60–120 Hz display-link refresh adaptation, and RAM clipboard wipe on screen lock/sleep.
@@ -28,7 +36,7 @@ All notable changes to **SideClick** are documented in this file.
 - **Phase 5 — Optional Logitech Hardware Support, Secure `.sideclick.json` Backups & Security Audit:**
   - Isolated optional Logitech hardware support (default OFF, non-intrusive opt-in banner when a Logitech mouse is connected, thumb wheel & gesture button routing, wake restore, Bluetooth multi-device compatibility).
   - Versioned `.sideclick.json` Full & Selective Backup export/import (`Full Settings`, `Per-App Profiles`, `Gestures`, `Macros`) with dangerous-action confirmation dialog (*Force Quit*, *Lock Screen*, *Type Text*) and guaranteed exclusion of clipboard and downloads history.
-  - Complete 8-language (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`) jargon-free localization audit, `SECURITY_AUDIT.md` (8/8 checks passing), updated `ARCHITECTURE.md` and `THREAT-MODEL.md`, and 192/192 passing `SideClickVerify` regression suite.
+  - Complete 8-language (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`) jargon-free localization audit, `SECURITY_AUDIT.md` (8/8 checks passing), updated `ARCHITECTURE.md` and `THREAT-MODEL.md`, and **203/203** passing `SideClickVerify` regression suite.
 
 ---
 

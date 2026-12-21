@@ -1771,6 +1771,15 @@ do {
         !MouseHardwareDetector.isExternalMouseProperties(builtInProps),
         "Sidebar Localization (TR/ES/DE) + Zero-TCC External Mouse Filter + Logitech Detection & Extra Button Count"
     )
+    let appWheelLocalizedOK = AppLanguage.allCases.allSatisfy { lang in
+        let title = L10n.text(.tabAppWheel, language: lang)
+        if lang == .english { return title == "App Wheel" }
+        return !title.isEmpty && title != "App Wheel"
+    }
+    check(
+        appWheelLocalizedOK,
+        "App Wheel tab title is localized in all 7 non-English languages and preserved as 'App Wheel' in English"
+    )
 
     // 21. Hover-to-Focus Multi-App Repeat Switching & System Overlay Guard
     var hoverRepeatCfg = AppConfig()

@@ -70,7 +70,7 @@ public enum Wheel2Strings: Sendable {
     private static func english(_ key: Wheel2StringKey) -> String {
         switch key {
         case .wheel2Title:
-            return "App Wheel 2.0"
+            return "Ruota App 2.0"
         case .wheel2Subtitle:
             return "Add actions, macros, Apple Shortcuts, web links, and grouped sub-wheels tailored to each app."
         case .wheel2EnableToggle:
@@ -460,11 +460,11 @@ public enum Wheel2Strings: Sendable {
     private static func italian(_ key: Wheel2StringKey) -> String {
         switch key {
         case .wheel2Title:
-            return "App Wheel 2.0"
+            return "Ruota App 2.0"
         case .wheel2Subtitle:
             return "Aggiungi azioni, macro, comandi rapidi Apple, collegamenti web e sottoruote di gruppo per ogni app."
         case .wheel2EnableToggle:
-            return "Attiva App Wheel avanzata"
+            return "Attiva Ruota App avanzata"
         case .sliceTypeBuiltInAction:
             return "Azione integrata"
         case .sliceTypeMacro:
@@ -518,7 +518,7 @@ public enum Wheel2Strings: Sendable {
         case .resetToDefaultsTitle:
             return "Ripristina predefiniti"
         case .resetToDefaultsAccessibilityHint:
-            return "Ripristina le impostazioni predefinite di App Wheel e disattiva le palette personalizzate"
+            return "Ripristina le impostazioni predefinite di Ruota App e disattiva le palette personalizzate"
         }
     }
 
