@@ -803,12 +803,16 @@ public final class ProtectionOverrideRuntime: ObservableObject {
                 handle.readabilityHandler = nil
                 return
             }
+            let maxLineBufferBytes = 256 * 1024
             let lines = buffer.withLock { buf -> [String] in
                 buf.append(data)
                 var out: [String] = []
                 while let nl = buf.firstIndex(of: 0x0A) {
                     out.append(String(decoding: buf[..<nl], as: UTF8.self))
                     buf.removeSubrange(...nl)
+                }
+                if buf.count > maxLineBufferBytes {
+                    buf.removeAll(keepingCapacity: false)
                 }
                 return out
             }

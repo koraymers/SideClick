@@ -6,6 +6,105 @@ import Foundation
 import SideClickCore
 import UniformTypeIdentifiers
 
+/// SideClick v2.0 Studio üst düzey çalışma alanları (6 sakin alan).
+/// Not: İleride 7. alan olarak `touchpad` eklemek için yapı genişletilebilir tasarlandı.
+public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
+    case buttons
+    case pointAndScroll
+    case appWheel
+    case automations
+    case focusAndShield
+    case settings
+    // Future slot: case touchpad
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .buttons: return StudioV2Strings.text(.wsButtons)
+        case .pointAndScroll: return StudioV2Strings.text(.wsPointAndScroll)
+        case .appWheel: return StudioV2Strings.text(.wsAppWheel)
+        case .automations: return StudioV2Strings.text(.wsAutomations)
+        case .focusAndShield: return StudioV2Strings.text(.wsFocusAndShield)
+        case .settings: return StudioV2Strings.text(.wsSettings)
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .buttons: return StudioV2Strings.text(.wsButtonsSubtitle)
+        case .pointAndScroll: return StudioV2Strings.text(.wsPointAndScrollSubtitle)
+        case .appWheel: return StudioV2Strings.text(.wsAppWheelSubtitle)
+        case .automations: return StudioV2Strings.text(.wsAutomationsSubtitle)
+        case .focusAndShield: return StudioV2Strings.text(.wsFocusAndShieldSubtitle)
+        case .settings: return StudioV2Strings.text(.wsSettingsSubtitle)
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .buttons: return "computermouse"
+        case .pointAndScroll: return "cursorarrow.motionlines"
+        case .appWheel: return "dial.medium.fill"
+        case .automations: return "hand.draw"
+        case .focusAndShield: return "macwindow.on.rectangle"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
+public enum AutomationsSubtab: String, CaseIterable, Identifiable, Sendable {
+    case gestures
+    case macros
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .gestures: return StudioV2Strings.text(.gesturesTab)
+        case .macros: return StudioV2Strings.text(.macrosTab)
+        }
+    }
+}
+
+public enum PointAndScrollSubtab: String, CaseIterable, Identifiable, Sendable {
+    case scrolling
+    case pointer
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .scrolling: return StudioV2Strings.text(.scrollingSection)
+        case .pointer: return StudioV2Strings.text(.pointingSection)
+        }
+    }
+}
+
+public enum FocusAndShieldSubtab: String, CaseIterable, Identifiable, Sendable {
+    case hoverToFocus
+    case exceptions
+    case protectionIndicator
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .hoverToFocus: return L10n.text(.tabHoverToFocus)
+        case .exceptions: return L10n.text(.tabExceptions)
+        case .protectionIndicator: return ProtectionIndicatorStrings.text(.tabTitle)
+        }
+    }
+}
+
+public enum StudioSettingsSubtab: String, CaseIterable, Identifiable, Sendable {
+    case general
+    case devices
+    case permissions
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .general: return L10n.text(.tabGeneral)
+        case .devices: return DevicesStrings.text(.tabDevices)
+        case .permissions: return L10n.text(.tabPermissions)
+        }
+    }
+}
+
 public enum SettingsTab: String, CaseIterable, Identifiable {
     case mappings
     case gestures
@@ -41,6 +140,17 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         }
     }
 
+    public var workspace: StudioWorkspace {
+        switch self {
+        case .mappings: return .buttons
+        case .scroll, .pointer, .monitor: return .pointAndScroll
+        case .appWheel: return .appWheel
+        case .gestures, .macros: return .automations
+        case .hoverToFocus, .exceptions, .protectionIndicator: return .focusAndShield
+        case .devices, .permissions, .general: return .settings
+        }
+    }
+
     public var iconName: String {
         switch self {
         case .mappings: return "computermouse"
@@ -67,7 +177,57 @@ public final class AppState: ObservableObject {
     @Published public var permissionStatus: PermissionStatus
     @Published public var tapState: EventTapState = .stopped
     @Published public var tapHealthStatus: TapHealthStatus = .stopped
-    @Published public var selectedTab: SettingsTab = .mappings
+    @Published public var selectedTab: SettingsTab = .mappings {
+        didSet {
+            guard !isSyncingWorkspace else { return }
+            isSyncingWorkspace = true
+            selectedWorkspace = selectedTab.workspace
+            switch selectedTab {
+            case .gestures: automationsSubtab = .gestures
+            case .macros: automationsSubtab = .macros
+            case .scroll: pointAndScrollSubtab = .scrolling
+            case .pointer: pointAndScrollSubtab = .pointer
+            case .hoverToFocus: focusAndShieldSubtab = .hoverToFocus
+            case .exceptions: focusAndShieldSubtab = .exceptions
+            case .protectionIndicator: focusAndShieldSubtab = .protectionIndicator
+            case .general: settingsSubtab = .general
+            case .devices: settingsSubtab = .devices
+            case .permissions: settingsSubtab = .permissions
+            default: break
+            }
+            isSyncingWorkspace = false
+        }
+    }
+    @Published public var selectedWorkspace: StudioWorkspace = .buttons {
+        didSet {
+            guard !isSyncingWorkspace else { return }
+            isSyncingWorkspace = true
+            switch selectedWorkspace {
+            case .buttons: selectedTab = .mappings
+            case .pointAndScroll: selectedTab = (pointAndScrollSubtab == .scrolling ? .scroll : .pointer)
+            case .appWheel: selectedTab = .appWheel
+            case .automations: selectedTab = (automationsSubtab == .gestures ? .gestures : .macros)
+            case .focusAndShield:
+                switch focusAndShieldSubtab {
+                case .hoverToFocus: selectedTab = .hoverToFocus
+                case .exceptions: selectedTab = .exceptions
+                case .protectionIndicator: selectedTab = .protectionIndicator
+                }
+            case .settings:
+                switch settingsSubtab {
+                case .general: selectedTab = .general
+                case .devices: selectedTab = .devices
+                case .permissions: selectedTab = .permissions
+                }
+            }
+            isSyncingWorkspace = false
+        }
+    }
+    @Published public var automationsSubtab: AutomationsSubtab = .gestures
+    @Published public var pointAndScrollSubtab: PointAndScrollSubtab = .scrolling
+    @Published public var focusAndShieldSubtab: FocusAndShieldSubtab = .hoverToFocus
+    @Published public var settingsSubtab: StudioSettingsSubtab = .general
+    private var isSyncingWorkspace: Bool = false
     @Published public var isCapturingButton: Bool = false
     @Published public var capturedTrigger: MouseTrigger?
     @Published public var lastTriggeredMapping: ButtonMapping?

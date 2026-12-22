@@ -90,7 +90,30 @@ do {
     }, "All 8 Theme Accent Colors localized in 6 languages")
 
     check(AppSurfaceStyle.frostedGlass.usesFrostedBlur && !AppSurfaceStyle.classicSystem.usesFrostedBlur, "SurfaceStyle frosted blur flags accurate")
-    check(ThemeConfig().accentColor == .amber, "Default ThemeConfig accent color is Amber (Yellow)")
+    check(ThemeConfig().accentColor == .purple, "Default ThemeConfig accent color is Studio Violet (purple)")
+    let studioV2StringsOk = StudioV2StringKey.allCases.allSatisfy { key in
+        AppLanguage.allCases.allSatisfy { !StudioV2Strings.text(key, language: $0).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+    check(studioV2StringsOk, "All StudioV2StringKey values localized in all 8 languages")
+    func relLum(_ rgb: (red: Double, green: Double, blue: Double)) -> Double {
+        func lin(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(rgb.red) + 0.7152 * lin(rgb.green) + 0.0722 * lin(rgb.blue)
+    }
+    func cr(_ a: (red: Double, green: Double, blue: Double), _ b: (red: Double, green: Double, blue: Double)) -> Double {
+        let la = relLum(a), lb = relLum(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+    let lightCardRGB = (red: 1.0, green: 1.0, blue: 1.0)
+    let darkCardRGB = (red: 0x1B / 255.0, green: 0x1D / 255.0, blue: 0x24 / 255.0)
+    let darkElevRGB = (red: 0x23 / 255.0, green: 0x26 / 255.0, blue: 0x2F / 255.0)
+    let wcagOk = AppAccentColor.allCases.allSatisfy { c in
+        cr(c.rgbComponents(isDark: false), lightCardRGB) >= 4.5 &&
+        cr(c.onAccentRGB(isDark: false), c.rgbComponents(isDark: false)) >= 4.5 &&
+        cr(c.rgbComponents(isDark: true), darkCardRGB) >= 4.5 &&
+        cr(c.onAccentRGB(isDark: true), c.rgbComponents(isDark: true)) >= 4.5 &&
+        cr(c.elevatedTextRGB(isDark: true), darkElevRGB) >= 4.5
+    }
+    check(wcagOk, "All 8 Studio v2.0 accent colors pass WCAG 2.1 AA >= 4.5:1 (Light & Dark)")
     check(ScrollPreset.iphoneWeighted.matches(ScrollConfig()), "Default ScrollConfig matches iPhone Feel (Heavy) preset")
 
     var presetScroll = ScrollConfig(reverseScrollEnabled: true)

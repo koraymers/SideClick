@@ -61,6 +61,7 @@ struct VisualMouseMapView: View {
                     SCStatusPill(
                         title: liveText,
                         color: tokens.accent,
+                        textColor: tokens.accentText,
                         tokens: tokens,
                         pulse: true
                     )
@@ -68,12 +69,16 @@ struct VisualMouseMapView: View {
                 } else {
                     SCStatusPill(
                         title: L10n.text(.mouseMapPressToTestHint),
-                        color: .secondary,
+                        color: tokens.textSecondary,
+                        textColor: tokens.textSecondary,
                         tokens: tokens
                     )
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: activePressedButtons)
+            .animation(
+                SideClickTokens.Motion.resolve(SideClickTokens.Motion.snappy, reduceMotion: reduceMotion, opacityFallback: 0.12),
+                value: activePressedButtons
+            )
         } content: {
             VStack(spacing: 14) {
                 // Algılanan fare donanımı & Hazır Şablonlar üst kontrol şeridi

@@ -4,13 +4,45 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// SideClick için yüksek çözünürlüklü macOS uygulama ikonu (doğrudan AppIcon.icns) üretir.
-/// iconutil'e bağımlı olmadan standart Apple ICNS ikili formatını (PNG chunk'ları ile) yazar.
+/// SideClick v2.0 Organic Utility App Icon generator (follows `xzhih/app-icon-skill`
+/// `black-stage-mark` + `organic-blob-mark` norms: restrained Matte Obsidian-Slate stage,
+/// pure soft-white organic ergonomic mouse silhouette, opaque stage-color overlays,
+/// and sleek Studio Violet side-button accent pills — zero fake glass, bevel, or muddy glow).
+///
+/// Usage:
+///   swift generate_icon.swift <output.icns> [optional-preview-1024.png] [optional-preview-64.png]
 let outputPath = CommandLine.arguments.count > 1
     ? CommandLine.arguments[1]
     : FileManager.default.currentDirectoryPath + "/AppIcon.icns"
+let preview1024Path = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : nil
+let preview64Path = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : nil
 
 let outputURL = URL(fileURLWithPath: outputPath)
+
+func makeMacOSSquircle(rect: CGRect) -> CGPath {
+    // True macOS HIG continuous superellipse contour (n ≈ 4.6)
+    let path = CGMutablePath()
+    let cx = rect.midX
+    let cy = rect.midY
+    let a = rect.width * 0.5
+    let b = rect.height * 0.5
+    let n: CGFloat = 4.6
+    let steps = 160
+    for i in 0...steps {
+        let t = (CGFloat(i) / CGFloat(steps)) * 2.0 * .pi
+        let ct = cos(t)
+        let st = sin(t)
+        let px = cx + (ct >= 0 ? 1 : -1) * pow(abs(ct), 2.0 / n) * a
+        let py = cy + (st >= 0 ? 1 : -1) * pow(abs(st), 2.0 / n) * b
+        if i == 0 {
+            path.move(to: CGPoint(x: px, y: py))
+        } else {
+            path.addLine(to: CGPoint(x: px, y: py))
+        }
+    }
+    path.closeSubpath()
+    return path
+}
 
 func renderIcon(pixelSize: Int) -> CGImage? {
     let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
@@ -31,113 +63,103 @@ func renderIcon(pixelSize: Int) -> CGImage? {
     ctx.setShouldAntialias(true)
     ctx.clear(CGRect(x: 0, y: 0, width: s, height: s))
 
-    // macOS standart kenar boşluğu ve yuvarlatılmış squircle gövde
-    let inset = s * 0.08
-    let cardRect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
-    let cornerRadius = cardRect.width * 0.225
-    let cardPath = CGPath(roundedRect: cardRect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+    // Standard macOS HIG icon grid (~82.4% body inside 1024px canvas)
+    let inset = s * 0.088
+    let cardRect = CGRect(x: inset, y: inset, width: s - inset * 2.0, height: s - inset * 2.0)
+    let cardPath = makeMacOSSquircle(rect: cardRect)
 
-    // Arka plan koyu slate-indigo degrade
+    // Layer 0: Matte Obsidian / Slate monochrome studio stage
     ctx.saveGState()
     ctx.addPath(cardPath)
     ctx.clip()
 
     let bgColors = [
-        CGColor(colorSpace: colorSpace, components: [0.08, 0.11, 0.20, 1.0])!,
-        CGColor(colorSpace: colorSpace, components: [0.14, 0.20, 0.36, 1.0])!
+        CGColor(colorSpace: colorSpace, components: [0x1E / 255.0, 0x21 / 255.0, 0x2B / 255.0, 1.0])!, // subtle top slate
+        CGColor(colorSpace: colorSpace, components: [0x10 / 255.0, 0x12 / 255.0, 0x18 / 255.0, 1.0])!  // bottom obsidian
     ] as CFArray
     if let bgGradient = CGGradient(colorsSpace: colorSpace, colors: bgColors, locations: [0.0, 1.0]) {
         ctx.drawLinearGradient(
             bgGradient,
-            start: CGPoint(x: s * 0.2, y: s),
-            end: CGPoint(x: s * 0.8, y: 0),
-            options: []
-        )
-    }
-
-    // Sol yan buton çevresinde mavi parıltı
-    let glowColors = [
-        CGColor(colorSpace: colorSpace, components: [0.18, 0.78, 1.0, 0.38])!,
-        CGColor(colorSpace: colorSpace, components: [0.18, 0.78, 1.0, 0.0])!
-    ] as CFArray
-    if let glow = CGGradient(colorsSpace: colorSpace, colors: glowColors, locations: [0.0, 1.0]) {
-        ctx.drawRadialGradient(
-            glow,
-            startCenter: CGPoint(x: s * 0.31, y: s * 0.56),
-            startRadius: 0,
-            endCenter: CGPoint(x: s * 0.31, y: s * 0.56),
-            endRadius: s * 0.30,
+            start: CGPoint(x: s * 0.5, y: cardRect.maxY),
+            end: CGPoint(x: s * 0.5, y: cardRect.minY),
             options: []
         )
     }
     ctx.restoreGState()
 
-    // İnce dış çerçeve parıltısı
+    // Crisp whisper-quiet rim hairline
     ctx.addPath(cardPath)
-    ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1.0, 1.0, 1.0, 0.16])!)
-    ctx.setLineWidth(max(1.0, s * 0.012))
+    ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1.0, 1.0, 1.0, 0.11])!)
+    ctx.setLineWidth(max(1.0, s * 0.007))
     ctx.strokePath()
 
-    // Fare gövdesi
-    let mouseW = s * 0.38
-    let mouseH = s * 0.58
-    let mouseRect = CGRect(
-        x: (s - mouseW) / 2.0 + s * 0.02,
-        y: (s - mouseH) / 2.0,
-        width: mouseW,
-        height: mouseH
-    )
-    let mousePath = CGPath(roundedRect: mouseRect, cornerWidth: mouseW * 0.48, cornerHeight: mouseW * 0.48, transform: nil)
+    // Normalized 0...1000 space inside full canvas (Y-up CoreGraphics)
+    func pt(_ nx: CGFloat, _ ny: CGFloat) -> CGPoint {
+        CGPoint(x: (nx / 1000.0) * s, y: (ny / 1000.0) * s)
+    }
 
-    ctx.saveGState()
-    ctx.setShadow(
-        offset: CGSize(width: 0, height: -s * 0.02),
-        blur: s * 0.05,
-        color: CGColor(colorSpace: colorSpace, components: [0.0, 0.0, 0.0, 0.45])!
-    )
-    ctx.addPath(mousePath)
-    ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [0.94, 0.96, 0.99, 1.0])!)
+    // Layer 1: Pure Soft-White Organic Ergonomic Mouse Silhouette (#F5F7FB)
+    // Symmetrically serene, gently contoured palm base with subtle left shoulder recess for side buttons
+    let mouse = CGMutablePath()
+    mouse.move(to: pt(528, 782))
+    // Right brow & smooth rounded side
+    mouse.addCurve(to: pt(694, 520), control1: pt(644, 782), control2: pt(694, 678))
+    // Right lower body flowing into lush rounded palm bottom
+    mouse.addCurve(to: pt(518, 218), control1: pt(694, 344), control2: pt(636, 218))
+    // Left palm base sweeping upward symmetrically
+    mouse.addCurve(to: pt(354, 494), control1: pt(406, 218), control2: pt(354, 336))
+    // Left upper shoulder returning seamlessly to crown
+    mouse.addCurve(to: pt(528, 782), control1: pt(354, 668), control2: pt(414, 782))
+    mouse.closeSubpath()
+
+    ctx.addPath(mouse)
+    ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [0xF5 / 255.0, 0xF7 / 255.0, 0xFB / 255.0, 1.0])!)
     ctx.fillPath()
-    ctx.restoreGState()
 
-    // Scroll tekerleği
-    let wheelW = s * 0.044
-    let wheelH = s * 0.11
+    // Layer 2: Opaque stage-colored cutout overlays (no transparent holes per app-icon-gen)
+    let stageCut = CGColor(colorSpace: colorSpace, components: [0x15 / 255.0, 0x17 / 255.0, 0x20 / 255.0, 1.0])!
+
+    // Minimal machined scroll wheel capsule
+    let wheelW = s * 0.052
+    let wheelH = s * 0.142
     let wheelRect = CGRect(
-        x: mouseRect.midX - wheelW / 2.0,
-        y: mouseRect.maxY - s * 0.19,
+        x: (526.0 / 1000.0) * s - wheelW / 2.0,
+        y: (574.0 / 1000.0) * s,
         width: wheelW,
         height: wheelH
     )
-    let wheelPath = CGPath(roundedRect: wheelRect, cornerWidth: wheelW / 2.0, cornerHeight: wheelW / 2.0, transform: nil)
+    let wheelPath = CGPath(roundedRect: wheelRect, cornerWidth: wheelW * 0.5, cornerHeight: wheelW * 0.5, transform: nil)
     ctx.addPath(wheelPath)
-    ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [0.18, 0.24, 0.36, 1.0])!)
+    ctx.setFillColor(stageCut)
     ctx.fillPath()
 
-    // Sol/sağ buton ayırıcı çizgi
-    ctx.move(to: CGPoint(x: mouseRect.midX, y: mouseRect.maxY - s * 0.015))
-    ctx.addLine(to: CGPoint(x: mouseRect.midX, y: wheelRect.maxY + s * 0.015))
-    ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [0.72, 0.78, 0.86, 1.0])!)
-    ctx.setLineWidth(max(1.0, s * 0.012))
+    // Crisp short split line connecting wheel to crown
+    ctx.move(to: CGPoint(x: wheelRect.midX, y: wheelRect.maxY + s * 0.004))
+    ctx.addLine(to: CGPoint(x: wheelRect.midX, y: (786.0 / 1000.0) * s))
+    ctx.setStrokeColor(stageCut)
+    ctx.setLineWidth(max(1.0, s * 0.014))
+    ctx.setLineCap(.round)
     ctx.strokePath()
 
-    // Parlayan 2 yan buton (SideClick vurgusu)
-    let btnW = s * 0.052
-    let btnH = s * 0.115
-    let btnX = mouseRect.minX - btnW * 0.62
+    // Layer 3: Sleek Studio Violet Side Buttons — nestled tightly beside the left flank with clean breathing gap
+    let violetTop = CGColor(colorSpace: colorSpace, components: [0x8B / 255.0, 0x6E / 255.0, 0xFF / 255.0, 1.0])!    // #8B6EFF
+    let violetBottom = CGColor(colorSpace: colorSpace, components: [0xA7 / 255.0, 0x94 / 255.0, 0xFF / 255.0, 1.0])! // #A794FF
 
-    let topSideBtn = CGRect(x: btnX, y: mouseRect.midY + s * 0.035, width: btnW, height: btnH)
-    let bottomSideBtn = CGRect(x: btnX, y: mouseRect.midY - btnH - s * 0.01, width: btnW, height: btnH)
+    let pillW = s * 0.048
+    let pills: [(x: CGFloat, y: CGFloat, h: CGFloat, color: CGColor, angle: CGFloat)] = [
+        (308, 560, 0.128, violetTop, -0.04),
+        (306, 414, 0.118, violetBottom, 0.05)
+    ]
 
-    for (idx, rect) in [topSideBtn, bottomSideBtn].enumerated() {
-        let path = CGPath(roundedRect: rect, cornerWidth: btnW * 0.45, cornerHeight: btnW * 0.45, transform: nil)
+    for pill in pills {
         ctx.saveGState()
-        let glowColor = idx == 0
-            ? CGColor(colorSpace: colorSpace, components: [0.16, 0.78, 1.0, 1.0])!
-            : CGColor(colorSpace: colorSpace, components: [0.36, 0.56, 1.0, 1.0])!
-        ctx.setShadow(offset: .zero, blur: s * 0.035, color: glowColor)
+        let center = pt(pill.x, pill.y)
+        ctx.translateBy(x: center.x, y: center.y)
+        ctx.rotate(by: pill.angle)
+        let rect = CGRect(x: -pillW * 0.5, y: -(pill.h * s) * 0.5, width: pillW, height: pill.h * s)
+        let path = CGPath(roundedRect: rect, cornerWidth: pillW * 0.5, cornerHeight: pillW * 0.5, transform: nil)
         ctx.addPath(path)
-        ctx.setFillColor(glowColor)
+        ctx.setFillColor(pill.color)
         ctx.fillPath()
         ctx.restoreGState()
     }
@@ -162,7 +184,6 @@ func bigEndianUInt32(_ value: UInt32) -> Data {
     return Data(bytes: &be, count: 4)
 }
 
-// Apple ICNS PNG icon type codes
 let entries: [(String, Int)] = [
     ("icp4", 16),
     ("icp5", 32),
@@ -205,4 +226,12 @@ icns.append(body)
 
 try FileManager.default.createDirectory(at: outputURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 try icns.write(to: outputURL, options: [.atomic])
-print("Generated ICNS icon at \(outputURL.path) (\(icns.count) bytes)")
+
+if let p1024 = preview1024Path, let data = pngCache[1024] {
+    try data.write(to: URL(fileURLWithPath: p1024), options: [.atomic])
+}
+if let p64 = preview64Path, let data = pngCache[64] {
+    try data.write(to: URL(fileURLWithPath: p64), options: [.atomic])
+}
+
+print("Generated SideClick v2.0 organic utility ICNS at \(outputURL.path) (\(icns.count) bytes)")

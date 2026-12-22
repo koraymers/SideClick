@@ -527,7 +527,8 @@ struct GeneralSettingsView: View {
 
     private func colorSwatchButton(_ option: AppAccentColor) -> some View {
         let isSelected = (theme.accentColor == option)
-        let color = option.swiftUIColor
+        let color = option.swiftUIColor(isDark: tokens.isDark)
+        let checkColor = option.onAccentColor(isDark: tokens.isDark)
 
         return Button {
             appState.updateTheme { $0.accentColor = option }
@@ -540,21 +541,21 @@ struct GeneralSettingsView: View {
                     if isSelected {
                         Image(systemName: "checkmark")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(checkColor)
                     }
                 }
                 .accessibilityHidden(true)
 
                 Text(option.title)
                     .font(.caption.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(tokens.textPrimary)
                     .lineLimit(1)
 
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(isSelected ? color.opacity(0.18) : tokens.surfaceControl)
+            .background(isSelected ? color.opacity(tokens.isDark ? 0.16 : 0.08) : tokens.surfaceControl)
             .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)

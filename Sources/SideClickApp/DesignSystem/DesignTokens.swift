@@ -1,15 +1,23 @@
+import AppKit
 import SideClickCore
 import SwiftUI
 
-/// `building-components` tasarım belirteçleri (Design Tokens) mimarisi:
-/// Renk, yüzey, köşe yarıçapı ve boşluk katmanlarını tema, renk şeması ve yüksek kontrasttan semantik olarak çözer.
+/// SideClick v2.0 Studio tasarım belirteçleri (Design Tokens).
+/// Light + Dark WCAG 2.1 AA (>= 4.5:1) doğrulanmış palet ve macOS 13+ uyumlu Motion token'ları.
 public struct SideClickTokens: Sendable {
     public let accent: Color
+    public let accentText: Color
+    public let onAccent: Color
     public let accentSoft: Color
     public let accentBorder: Color
     public let accentGlow: Color
 
+    public let textPrimary: Color
+    public let textSecondary: Color
+    public let textMuted: Color
+
     public let surfaceCanvas: Color
+    public let surfaceRail: Color
     public let surfaceCard: Color
     public let surfaceCardElevated: Color
     public let surfaceControl: Color
@@ -18,31 +26,87 @@ public struct SideClickTokens: Sendable {
     public let borderStrong: Color
 
     public let statusPositive: Color
+    public let statusPositiveText: Color
     public let statusWarning: Color
+    public let statusWarningText: Color
     public let statusDanger: Color
+    public let statusDangerText: Color
 
     public let isDark: Bool
     public let usesFrostedGlass: Bool
     public let isHighContrast: Bool
 
     public enum Radius {
-        public static let sm: CGFloat = 7
-        public static let md: CGFloat = 10
-        public static let lg: CGFloat = 14
-        public static let xl: CGFloat = 18
+        public static let xs: CGFloat = 6
+        public static let sm: CGFloat = 8
+        public static let md: CGFloat = 12
+        public static let lg: CGFloat = 16
+        public static let xl: CGFloat = 20
+        public static let pill: CGFloat = 999
     }
 
     public enum Space {
-        public static let xs: CGFloat = 6
-        public static let sm: CGFloat = 10
-        public static let md: CGFloat = 14
-        public static let lg: CGFloat = 18
+        public static let xxs: CGFloat = 4
+        public static let xs: CGFloat = 8
+        public static let sm: CGFloat = 12
+        public static let md: CGFloat = 16
+        public static let lg: CGFloat = 20
+        public static let xl: CGFloat = 24
+        public static let xxl: CGFloat = 32
+    }
+
+    /// Phase 2 Motion & Micro-Interaction tokens — strictly macOS 13+ API-safe
+    /// (`.timingCurve` and `.spring(response:dampingFraction: 1.0)` only; zero bounce, zero ease-in).
+    public enum Motion {
+        public static let snappyDuration: Double = 0.14
+        public static let snappyExitDuration: Double = 0.12
+        public static let gentleDuration: Double = 0.22
+        public static let gentleExitDuration: Double = 0.15
+        public static let drawerDuration: Double = 0.26
+        public static let drawerExitDuration: Double = 0.18
+        public static let popoverDuration: Double = 0.20
+        public static let popoverExitDuration: Double = 0.14
+        public static let wheelOpenDuration: Double = 0.16
+        public static let wheelSliceHoverDuration: Double = 0.12
+        public static let hotspotPulseDuration: Double = 0.26
+        public static let osdEnterDuration: Double = 0.16
+        public static let osdExitDuration: Double = 0.12
+
+        public static let snappy = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: snappyDuration)
+        public static let snappyExit = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: snappyExitDuration)
+        public static let gentle = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: gentleDuration)
+        public static let gentleExit = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: gentleExitDuration)
+        public static let drawer = Animation.timingCurve(0.32, 0.72, 0.0, 1.0, duration: drawerDuration)
+        public static let drawerExit = Animation.timingCurve(0.32, 0.72, 0.0, 1.0, duration: drawerExitDuration)
+        public static let popover = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: popoverDuration)
+        public static let popoverExit = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: popoverExitDuration)
+        public static let wheelOpen = Animation.spring(response: 0.18, dampingFraction: 1.0)
+        public static let wheelSliceHover = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: wheelSliceHoverDuration)
+        public static let hotspotPulse = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: hotspotPulseDuration)
+        public static let osdEnter = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: osdEnterDuration)
+        public static let osdExit = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: osdExitDuration)
+        public static let tabIndicator = Animation.spring(response: 0.22, dampingFraction: 1.0)
+
+        /// Single guardrail helper honoring macOS Reduce Motion.
+        public static func resolve(
+            _ animation: Animation,
+            reduceMotion: Bool,
+            opacityFallback: Double? = nil
+        ) -> Animation? {
+            if !reduceMotion {
+                return animation
+            }
+            if let opacityFallback {
+                return .easeOut(duration: opacityFallback)
+            }
+            return nil
+        }
     }
 
     /// Single source of truth for displaying SideClick version and build number across all views.
     public static var formattedAppVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "25"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "26"
         return "v\(short) (\(build))"
     }
 
@@ -53,60 +117,85 @@ public struct SideClickTokens: Sendable {
     ) -> SideClickTokens {
         let dark = (colorScheme == .dark)
         let highContrast = (contrast == .increased)
-        let frosted = theme.surfaceStyle.usesFrostedBlur
-        let intensity = ConfigStore.clampFinite(theme.glassIntensity, to: 0.2...1.0, default: 0.65)
-        let accent = theme.accentColor.swiftUIColor
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let frosted = theme.surfaceStyle.usesFrostedBlur && !reduceTransparency
+        let accent = theme.accentColor.swiftUIColor(isDark: dark)
+        let accentText = theme.accentColor.elevatedTextColor(isDark: dark)
+        let onAccent = theme.accentColor.onAccentColor(isDark: dark)
 
-        let cardAlpha: Double
-        if frosted {
-            let base = dark ? (0.10 + intensity * 0.14) : (0.48 + intensity * 0.26)
-            cardAlpha = min(1.0, highContrast ? base + 0.14 : base)
-        } else {
-            cardAlpha = dark ? (highContrast ? 0.18 : 0.12) : (highContrast ? 0.09 : 0.05)
-        }
+        let surfaceCanvas = dark
+            ? Color(red: 0x11 / 255.0, green: 0x12 / 255.0, blue: 0x16 / 255.0)
+            : Color(red: 0xF4 / 255.0, green: 0xF5 / 255.0, blue: 0xF8 / 255.0)
+        let surfaceRail = dark
+            ? Color(red: 0x14 / 255.0, green: 0x16 / 255.0, blue: 0x1B / 255.0)
+            : Color(red: 0xF4 / 255.0, green: 0xF5 / 255.0, blue: 0xF8 / 255.0)
+        let surfaceCard = dark
+            ? Color(red: 0x1B / 255.0, green: 0x1D / 255.0, blue: 0x24 / 255.0)
+            : Color.white
+        let surfaceElevated = dark
+            ? Color(red: 0x23 / 255.0, green: 0x26 / 255.0, blue: 0x2F / 255.0)
+            : Color.white
+        let surfaceControl = dark
+            ? Color(red: 0x26 / 255.0, green: 0x29 / 255.0, blue: 0x34 / 255.0)
+            : Color(red: 0xEE / 255.0, green: 0xF0 / 255.0, blue: 0xF5 / 255.0)
 
-        let elevatedAlpha: Double = frosted
-            ? min(1.0, (dark ? (0.15 + intensity * 0.16) : (0.62 + intensity * 0.24)) + (highContrast ? 0.12 : 0))
-            : (dark ? (highContrast ? 0.24 : 0.17) : (highContrast ? 0.12 : 0.08))
+        let textPrimary = dark
+            ? Color(red: 0xF2 / 255.0, green: 0xF3 / 255.0, blue: 0xF7 / 255.0)
+            : Color(red: 0x14 / 255.0, green: 0x16 / 255.0, blue: 0x1B / 255.0)
+        let textSecondary = dark
+            ? Color(red: 0xB2 / 255.0, green: 0xB7 / 255.0, blue: 0xC4 / 255.0)
+            : Color(red: 0x4B / 255.0, green: 0x52 / 255.0, blue: 0x60 / 255.0)
+        let textMuted = dark
+            ? Color(red: 0x8F / 255.0, green: 0x96 / 255.0, blue: 0xA6 / 255.0)
+            : Color(red: 0x5E / 255.0, green: 0x65 / 255.0, blue: 0x75 / 255.0)
 
-        let subtleBorderAlpha = dark
-            ? (highContrast ? 0.28 : 0.11)
-            : (highContrast ? 0.24 : 0.09)
-        let strongBorderAlpha = dark
-            ? (highContrast ? 0.42 : 0.20)
-            : (highContrast ? 0.36 : 0.16)
+        let subtleAlpha: Double = highContrast ? 0.22 : 0.08
+        let strongAlpha: Double = highContrast ? 0.34 : 0.16
 
-        // Adaptive WCAG-conscious semantic hues (darker in Light Mode, vibrant in Dark Mode)
         let positive = dark
-            ? Color(red: 0.24, green: 0.84, blue: 0.50)
-            : Color(red: 0.08, green: 0.52, blue: 0.27)
+            ? Color(red: 0x4A / 255.0, green: 0xDE / 255.0, blue: 0x80 / 255.0)
+            : Color(red: 0x15 / 255.0, green: 0x7A / 255.0, blue: 0x46 / 255.0)
+        let positiveText = dark
+            ? positive
+            : Color(red: 0x11 / 255.0, green: 0x66 / 255.0, blue: 0x3A / 255.0)
+
         let warning = dark
-            ? Color(red: 1.0, green: 0.66, blue: 0.20)
-            : Color(red: 0.70, green: 0.38, blue: 0.0)
+            ? Color(red: 0xF5 / 255.0, green: 0xB8 / 255.0, blue: 0x41 / 255.0)
+            : Color(red: 0x9A / 255.0, green: 0x5B / 255.0, blue: 0x00 / 255.0)
+        let warningText = dark
+            ? warning
+            : Color(red: 0x80 / 255.0, green: 0x4B / 255.0, blue: 0x00 / 255.0)
+
         let danger = dark
-            ? Color(red: 0.96, green: 0.36, blue: 0.34)
-            : Color(red: 0.78, green: 0.14, blue: 0.14)
+            ? Color(red: 0xF8 / 255.0, green: 0x71 / 255.0, blue: 0x71 / 255.0)
+            : Color(red: 0xC8 / 255.0, green: 0x28 / 255.0, blue: 0x2B / 255.0)
+        let dangerText = dark
+            ? Color(red: 0xFC / 255.0, green: 0xA5 / 255.0, blue: 0xA5 / 255.0)
+            : Color(red: 0xB0 / 255.0, green: 0x20 / 255.0, blue: 0x24 / 255.0)
 
         return SideClickTokens(
             accent: accent,
-            accentSoft: accent.opacity(dark ? (highContrast ? 0.28 : 0.20) : (highContrast ? 0.20 : 0.14)),
-            accentBorder: accent.opacity(dark ? (highContrast ? 0.78 : 0.55) : (highContrast ? 0.68 : 0.42)),
-            accentGlow: accent.opacity(dark ? 0.45 : 0.30),
-            surfaceCanvas: frosted
-                ? (dark ? Color.black.opacity(0.18) : Color.white.opacity(0.22))
-                : Color(nsColor: .windowBackgroundColor),
-            surfaceCard: frosted
-                ? (dark ? Color.white.opacity(cardAlpha * 0.55) : Color.white.opacity(cardAlpha))
-                : Color.secondary.opacity(cardAlpha),
-            surfaceCardElevated: frosted
-                ? (dark ? Color.white.opacity(elevatedAlpha * 0.65) : Color.white.opacity(elevatedAlpha))
-                : Color.secondary.opacity(elevatedAlpha),
-            surfaceControl: dark ? Color.white.opacity(highContrast ? 0.14 : 0.08) : Color.black.opacity(highContrast ? 0.09 : 0.05),
-            borderSubtle: dark ? Color.white.opacity(subtleBorderAlpha) : Color.black.opacity(subtleBorderAlpha),
-            borderStrong: dark ? Color.white.opacity(strongBorderAlpha) : Color.black.opacity(strongBorderAlpha),
+            accentText: accentText,
+            onAccent: onAccent,
+            accentSoft: accent.opacity(dark ? (highContrast ? 0.24 : 0.16) : (highContrast ? 0.14 : 0.08)),
+            accentBorder: accent.opacity(dark ? (highContrast ? 0.72 : 0.45) : (highContrast ? 0.56 : 0.34)),
+            accentGlow: accent.opacity(dark ? 0.30 : 0.20),
+            textPrimary: textPrimary,
+            textSecondary: textSecondary,
+            textMuted: textMuted,
+            surfaceCanvas: frosted ? surfaceCanvas.opacity(0.92) : surfaceCanvas,
+            surfaceRail: frosted ? surfaceRail.opacity(0.92) : surfaceRail,
+            surfaceCard: frosted ? surfaceCard.opacity(dark ? 0.92 : 0.96) : surfaceCard,
+            surfaceCardElevated: frosted ? surfaceElevated.opacity(dark ? 0.96 : 0.98) : surfaceElevated,
+            surfaceControl: surfaceControl,
+            borderSubtle: dark ? Color.white.opacity(subtleAlpha) : Color.black.opacity(subtleAlpha),
+            borderStrong: dark ? Color.white.opacity(strongAlpha) : Color.black.opacity(strongAlpha),
             statusPositive: positive,
+            statusPositiveText: positiveText,
             statusWarning: warning,
+            statusWarningText: warningText,
             statusDanger: danger,
+            statusDangerText: dangerText,
             isDark: dark,
             usesFrostedGlass: frosted,
             isHighContrast: highContrast

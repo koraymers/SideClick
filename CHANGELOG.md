@@ -2,6 +2,26 @@
 
 All notable changes to **SideClick** are documented in this file.
 
+## [2.0.0] - 2026-12-22
+
+### Added
+- **Studio v2.0 UI/UX Redesign (Light & Dark, WCAG 2.1 AA):** Rebuilt the entire interface from scratch with zero `Form {}` views around 6 calm workspaces (**Buttons**, **Point & Scroll**, **App Wheel**, **Automations**, **Focus & Shield**, **Settings**) and a 212 pt flat sidebar rail featuring the bottom device status pill and global Pause toggle.
+  - **Buttons:** Sculpted ergonomic mouse hero canvas with Light/Dark shading, floating callout cards, inline radio Customize Popover, and a 320 pt Slide-In App Picker Drawer.
+  - **Point & Scroll:** Two-column layout pairing pointing and scrolling controls with tickless sliders, `Natural | Classic` segmented selector, inline Live Scroll Test, and collapsed Advanced section.
+  - **App Wheel:** Interactive donut wheel preview paired with grouped controls, quick Test Wheel, and Reset Defaults.
+  - **Automations:** `Gestures | Macros` segmented workspace featuring the Studio Violet `HOLD` pill, four floating direction cards via popover, and a clean macro list.
+  - **Focus & Shield:** Stacked cards for Hover to Focus, deletable App Exceptions, and the Protection Indicator Shield with three visual preview tiles.
+  - **Settings & Onboarding:** Appearance switcher (`Auto | Light | Dark`), 8 accent swatches defaulting to **Studio Violet** (`#6D4AFF` Light / `#8B6EFF` Dark), equal-height Connected Mice and Permissions cards, Startup & Diagnostics, and a calm 3-step studio Onboarding modal.
+  - **8-Language Localization:** Added full Studio v2.0 workspace and control translations across English, Turkish, Spanish, Simplified Chinese, German, French, Italian, and Russian (`Strings+StudioV2.swift`).
+- **Phase 2 Motion System:** Introduced named `SideClickTokens.Motion` timing and spring tokens (macOS 13+ compatible) with subtle 120–160 ms ease-out transitions across the OSD HUD, Gesture Compass HUD, and App Wheel overlays, honoring both **Reduce Motion** and **Reduce Transparency**.
+- **Organic Utility App Icon:** Redesigned the application icon in `Resources/generate_icon.swift` with a matte obsidian-slate macOS superellipse squircle, soft-white sculpted mouse silhouette, and Studio Violet side buttons.
+
+### Security & Quality
+- **Security Hardening:** Hardened `LaunchyWheelCodec.swift` against `file://` NUL bytes and `..` path traversal, added a 256 KiB cap on streaming log line buffers in `ProtectionOverrideService.swift`, and updated `SECURITY_AUDIT.md` (8/8 checks passing).
+- **Permissions & Verification:** Integrated `PermissionFlow` v3.1.0 & `SystemSettingsKit` and expanded the `SideClickVerify` regression suite to **206/206** passing checks.
+
+---
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

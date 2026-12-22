@@ -66,8 +66,8 @@ public final class GestureCompassHUDController {
             activePanel.alphaValue = 0.0
             activePanel.orderFrontRegardless()
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.12
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                context.duration = SideClickTokens.Motion.wheelOpenDuration
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1.0, 0.32, 1.0)
                 activePanel.animator().alphaValue = 1.0
             }
         }
@@ -135,8 +135,8 @@ public final class GestureCompassHUDController {
         }
 
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.14
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            context.duration = SideClickTokens.Motion.osdExitDuration
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1.0, 0.32, 1.0)
             activePanel.animator().alphaValue = 0.0
         }, completionHandler: { [weak self, weak activePanel] in
             Task { @MainActor in

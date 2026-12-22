@@ -4,7 +4,21 @@ import SwiftUI
 
 public extension AppAccentColor {
     var swiftUIColor: Color {
-        let c = rgbComponents
+        swiftUIColor(isDark: true)
+    }
+
+    func swiftUIColor(isDark: Bool) -> Color {
+        let c = rgbComponents(isDark: isDark)
+        return Color(red: c.red, green: c.green, blue: c.blue)
+    }
+
+    func onAccentColor(isDark: Bool) -> Color {
+        let c = onAccentRGB(isDark: isDark)
+        return Color(red: c.red, green: c.green, blue: c.blue)
+    }
+
+    func elevatedTextColor(isDark: Bool) -> Color {
+        let c = elevatedTextRGB(isDark: isDark)
         return Color(red: c.red, green: c.green, blue: c.blue)
     }
 }
@@ -34,7 +48,7 @@ struct VisualEffectBlurView: NSViewRepresentable {
         view.material = material
         view.blendingMode = blendingMode
         view.state = isActive ? .active : .inactive
-        view.isEmphasized = true
+        view.isEmphasized = false
         view.appearance = appearanceName.flatMap { NSAppearance(named: $0) }
         return view
     }
@@ -47,23 +61,19 @@ struct VisualEffectBlurView: NSViewRepresentable {
     }
 }
 
-/// Tema ayarlarına göre blurlu buzlu cam veya klasik macOS pencere arka planı uygular.
+/// SideClick v2.0 Studio arka planı: Sakin, nötr ve Reduce Transparency uyumlu.
+/// Dekoratif parıltı veya radyal vurgu gradyanı içermez.
 struct FrostedWindowBackground: View {
     let theme: ThemeConfig
     @Environment(\.colorScheme) private var colorScheme
-
-    private var accentColor: Color {
-        theme.accentColor.swiftUIColor
-    }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var blurMaterial: NSVisualEffectView.Material {
         switch theme.surfaceStyle {
-        case .frostedGlass:
+        case .frostedGlass, .frostedLight:
             return .underWindowBackground
         case .frostedDark:
             return .hudWindow
-        case .frostedLight:
-            return .underWindowBackground
         case .classicSystem:
             return .windowBackground
         }
@@ -81,8 +91,13 @@ struct FrostedWindowBackground: View {
     }
 
     var body: some View {
+        let isDark = (colorScheme == .dark)
+        let studioCanvas = isDark
+            ? Color(red: 0x11 / 255.0, green: 0x12 / 255.0, blue: 0x16 / 255.0)
+            : Color(red: 0xF4 / 255.0, green: 0xF5 / 255.0, blue: 0xF8 / 255.0)
+
         ZStack {
-            if theme.surfaceStyle.usesFrostedBlur && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            if theme.surfaceStyle.usesFrostedBlur && !reduceTransparency && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
                 let intensity = ConfigStore.clampFinite(theme.glassIntensity, to: 0.2...1.0, default: 0.65)
                 VisualEffectBlurView(
                     material: blurMaterial,
@@ -90,66 +105,30 @@ struct FrostedWindowBackground: View {
                     isActive: true,
                     appearanceName: blurAppearanceName
                 )
-
-                // Kontrastı bozmadan buzlu cam katmanı (light/dark uyumlu)
-                let baseTint: Color = (colorScheme == .dark)
-                    ? Color.black.opacity(0.18 + (1.0 - intensity) * 0.25)
-                    : Color.white.opacity(0.28 + (1.0 - intensity) * 0.30)
-                baseTint
-
-                // Seçili vurgu renginden çok hafif ortam yansıması (Glassmorphism light source)
-                RadialGradient(
-                    colors: [
-                        accentColor.opacity(colorScheme == .dark ? 0.14 : 0.10),
-                        Color.clear
-                    ],
-                    center: .topLeading,
-                    startRadius: 20,
-                    endRadius: 520
-                )
+                studioCanvas.opacity(0.68 + intensity * 0.26)
             } else {
-                Color(nsColor: .windowBackgroundColor)
+                studioCanvas
             }
         }
         .ignoresSafeArea()
     }
 }
 
-/// Frosted glass kart kenarlığı ve hafif derinlik için yardımcı görünüm düzenleyici.
+/// Frosted/Studio kart kenarlığı ve sessiz yüzey katmanı için yardımcı düzenleyici.
 struct FrostedCardModifier: ViewModifier {
     let theme: ThemeConfig
     let isHighlighted: Bool
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let accent = theme.accentColor.swiftUIColor
-        let fillColor: Color = {
-            if !theme.surfaceStyle.usesFrostedBlur {
-                return isHighlighted ? accent.opacity(0.12) : Color(nsColor: .controlBackgroundColor)
-            }
-            if isHighlighted {
-                return accent.opacity(colorScheme == .dark ? 0.20 : 0.14)
-            }
-            return colorScheme == .dark
-                ? Color.white.opacity(0.065)
-                : Color.white.opacity(0.55)
-        }()
-
-        let borderColor: Color = {
-            if isHighlighted {
-                return accent.opacity(0.65)
-            }
-            return colorScheme == .dark
-                ? Color.white.opacity(0.14)
-                : Color.black.opacity(0.09)
-        }()
-
+        let tokens = SideClickTokens.resolve(theme: theme, colorScheme: colorScheme, contrast: contrast)
         content
-            .background(fillColor)
-            .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
+            .background(isHighlighted ? tokens.accentSoft : tokens.surfaceCard)
+            .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: isHighlighted ? 1.5 : 1)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
+                    .strokeBorder(isHighlighted ? tokens.accentBorder : tokens.borderSubtle, lineWidth: isHighlighted ? 1.5 : 1)
             }
     }
 }

@@ -104,7 +104,9 @@ public struct RadialWheelView: View {
                 if let idx = viewModel.selectedIndex, !viewModel.entries.isEmpty {
                     selectedSliceHighlight(index: idx, total: viewModel.entries.count)
                         .animation(
-                            (!reduceMotion && viewModel.config.animateSelectionChanges) ? .easeOut(duration: 0.11) : nil,
+                            viewModel.config.animateSelectionChanges
+                                ? SideClickTokens.Motion.resolve(SideClickTokens.Motion.wheelSliceHover, reduceMotion: reduceMotion)
+                                : nil,
                             value: viewModel.selectedIndex
                         )
                 }

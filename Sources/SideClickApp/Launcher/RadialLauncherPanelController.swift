@@ -184,10 +184,10 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
         }
 
         if !shouldInstantShow {
-            let fadeDuration = config.animationSpeed.durationSeconds
+            let fadeDuration = min(config.animationSpeed.durationSeconds, SideClickTokens.Motion.wheelOpenDuration + 0.08)
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = fadeDuration
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1.0, 0.32, 1.0)
                 activePanel.animator().alphaValue = 1.0
             }
         }

@@ -122,17 +122,24 @@ public enum LaunchyWheelCodec {
 
     private static func convertLaunchyEntry(_ entry: LaunchyEntry) -> RadialWheelItem? {
         let trimmedURL = entry.url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let parsed = URL(string: trimmedURL),
+        guard !trimmedURL.contains("\0"),
+              let parsed = URL(string: trimmedURL),
               parsed.isFileURL else {
             return nil
         }
 
         let hadTrailingSlash = trimmedURL.hasSuffix("/")
-        var cleanPath = parsed.path
+        let rawPath = parsed.path
+        guard rawPath.hasPrefix("/"),
+              !rawPath.contains("\0"),
+              !rawPath.split(separator: "/").contains("..") else {
+            return nil
+        }
+        var cleanPath = (rawPath as NSString).standardizingPath
         if cleanPath.count > 1 && cleanPath.hasSuffix("/") {
             cleanPath.removeLast()
         }
-        guard !cleanPath.isEmpty else { return nil }
+        guard !cleanPath.isEmpty, cleanPath.hasPrefix("/") else { return nil }
 
         let bundleId = entry.appData?.bundleId?.trimmingCharacters(in: .whitespacesAndNewlines)
         let nonEmptyBundleId = (bundleId?.isEmpty == false) ? bundleId : nil

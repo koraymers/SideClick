@@ -85,7 +85,7 @@ brew upgrade --cask sideclick
 
 ### Direct DMG Installer
 
-1. Download the latest `SideClick-1.1.3.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest) (see [CHANGELOG.md](CHANGELOG.md) for release notes).
+1. Download the latest `SideClick-2.0.0.dmg` from [GitHub Releases](https://github.com/koraymers/SideClick/releases/latest) (see [CHANGELOG.md](CHANGELOG.md) for release notes).
 2. Open the DMG and drag **SideClick.app** into **Applications**.
 3. Launch **SideClick** — the guided onboarding wizard walks you through minimum macOS permissions step by step (it's skipped automatically once permissions are already granted).
 4. Closing the window with the red button keeps SideClick running quietly in the **Menu Bar** (it only appears in the Dock while a window is open).

@@ -22,21 +22,22 @@ public final class OSDHudController {
         let panelWidth = max(230, min(520, fittingSize.width + 8))
         let panelHeight = max(54, min(104, fittingSize.height + 8))
 
+        let wasVisible = panel?.isVisible == true && (panel?.alphaValue ?? 0) > 0.05
         let activePanel = ensurePanel(size: NSSize(width: panelWidth, height: panelHeight))
         activePanel.contentView = hostingView
         activePanel.setContentSize(NSSize(width: panelWidth, height: panelHeight))
         positionBottomCenter(activePanel, size: NSSize(width: panelWidth, height: panelHeight))
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if reduceMotion {
+        if reduceMotion || wasVisible {
             activePanel.alphaValue = 1.0
             activePanel.orderFrontRegardless()
         } else {
             activePanel.alphaValue = 0.0
             activePanel.orderFrontRegardless()
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.14
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                context.duration = SideClickTokens.Motion.osdEnterDuration
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1.0, 0.32, 1.0)
                 activePanel.animator().alphaValue = 1.0
             }
         }
@@ -76,8 +77,8 @@ public final class OSDHudController {
         }
 
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.22
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            context.duration = SideClickTokens.Motion.osdExitDuration
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1.0, 0.32, 1.0)
             activePanel.animator().alphaValue = 0.0
         }, completionHandler: { [weak activePanel] in
             Task { @MainActor in
@@ -197,18 +198,19 @@ private struct OSDHudPillView: View {
         .padding(.vertical, 10)
         .background {
             ZStack {
-                VisualEffectBlurView(
-                    material: .hudWindow,
-                    blendingMode: .behindWindow,
-                    isActive: true,
-                    appearanceName: blurAppearanceName
-                )
-                Capsule()
-                    .fill(
-                        colorScheme == .dark
-                            ? Color.black.opacity(tokens.isHighContrast ? 0.50 : 0.28)
-                            : Color.white.opacity(tokens.isHighContrast ? 0.72 : 0.45)
+                if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency && theme.surfaceStyle.usesFrostedBlur {
+                    VisualEffectBlurView(
+                        material: .hudWindow,
+                        blendingMode: .behindWindow,
+                        isActive: true,
+                        appearanceName: blurAppearanceName
                     )
+                    Capsule()
+                        .fill(tokens.surfaceCardElevated.opacity(colorScheme == .dark ? 0.72 : 0.82))
+                } else {
+                    Capsule()
+                        .fill(tokens.surfaceCardElevated)
+                }
             }
             .clipShape(Capsule())
         }

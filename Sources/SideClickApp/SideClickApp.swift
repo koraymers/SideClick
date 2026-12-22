@@ -16,6 +16,9 @@ struct SideClickApp: App {
     @StateObject private var permissionStatusStore: PermissionFlowStatusStore
 
     init() {
+        #if DEBUG
+        StudioPreviewRenderer.runIfRequested()
+        #endif
         SideClickPermissionFlowBridge.registerOptionalStatusProviders()
         _permissionStatusStore = StateObject(
             wrappedValue: PermissionFlowStatusStore(panes: [.accessibility, .inputMonitoring])
@@ -27,14 +30,14 @@ struct SideClickApp: App {
             RootContentView()
                 .environmentObject(appState)
                 .environmentObject(permissionStatusStore)
-                .tint(appState.config.theme.accentColor.swiftUIColor)
+                .tint(appState.config.theme.accentColor.swiftUIColor(isDark: true))
                 .preferredColorScheme(appState.config.theme.preferredColorScheme)
                 .background(FrostedWindowBackground(theme: appState.config.theme))
                 .background(WindowCenteringView(usesFrostedGlass: appState.config.theme.surfaceStyle.usesFrostedBlur))
                 .id(appState.languageRenderToken)
-                .frame(minWidth: 800, minHeight: 560)
+                .frame(minWidth: 880, minHeight: 600)
         }
-        .defaultSize(width: 880, height: 610)
+        .defaultSize(width: 1040, height: 700)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .appTermination) {
@@ -76,7 +79,10 @@ private struct RootContentView: View {
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: appState.showOnboarding)
+        .animation(
+            SideClickTokens.Motion.resolve(SideClickTokens.Motion.gentle, reduceMotion: reduceMotion, opacityFallback: 0.15),
+            value: appState.showOnboarding
+        )
         .onAppear {
             appState.registerOpenWindowHandler { windowID in
                 openWindow(id: windowID)
