@@ -1,8 +1,11 @@
+import PermissionFlow
+import PermissionFlowStatusStore
 import SideClickCore
 import SwiftUI
 
 struct PermissionsView: View {
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var permissionStatusStore: PermissionFlowStatusStore
 
     var body: some View {
         ScrollView {
@@ -18,26 +21,24 @@ struct PermissionsView: View {
                 permissionCard(
                     title: L10n.text(.permissionsAccessibilityCardTitle),
                     description: L10n.text(.permissionsAccessibilityCardDesc),
-                    granted: appState.permissionStatus.minimumGranted,
+                    granted: appState.permissionStatus.minimumGranted || permissionStatusStore.state(for: .accessibility) == .granted,
                     requestAction: {
-                        PermissionManager.promptForMinimumAccessibility()
-                        PermissionManager.openAccessibilitySettings()
+                        SideClickPermissionFlowBridge.shared.requestAccessibility()
                     },
                     openSettingsAction: {
-                        PermissionManager.openAccessibilitySettings()
+                        SideClickPermissionFlowBridge.shared.openAccessibilitySettings()
                     }
                 )
 
                 permissionCard(
                     title: L10n.text(.permissionsInputCardTitle),
                     description: L10n.text(.permissionsInputCardDesc),
-                    granted: appState.permissionStatus.inputMonitoringGranted || appState.permissionStatus.canCreateEventTap,
+                    granted: appState.permissionStatus.inputMonitoringGranted || appState.permissionStatus.canCreateEventTap || permissionStatusStore.state(for: .inputMonitoring) == .granted,
                     requestAction: {
-                        PermissionManager.promptForInputMonitoring()
-                        PermissionManager.openInputMonitoringSettings()
+                        SideClickPermissionFlowBridge.shared.requestInputMonitoring()
                     },
                     openSettingsAction: {
-                        PermissionManager.openInputMonitoringSettings()
+                        SideClickPermissionFlowBridge.shared.openInputMonitoringSettings()
                     }
                 )
 
@@ -75,6 +76,7 @@ struct PermissionsView: View {
 
                     Button {
                         appState.refreshPermissions()
+                        permissionStatusStore.refresh()
                     } label: {
                         Label(L10n.text(.refreshStatus), systemImage: "arrow.clockwise")
                     }
@@ -109,6 +111,7 @@ struct PermissionsView: View {
         }
         .onAppear {
             appState.refreshPermissions()
+            permissionStatusStore.refresh()
             appState.permissionCoordinator.isPermissionsViewOpen = true
             appState.permissionCoordinator.refreshStatus()
         }

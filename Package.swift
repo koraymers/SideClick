@@ -17,14 +17,26 @@ let package = Package(
             targets: ["SideClickApp"]
         )
     ],
+    dependencies: [
+        .package(url: "https://github.com/jaywcjlove/PermissionFlow.git", from: "3.1.0")
+    ],
     targets: [
         .target(
             name: "SideClickCore",
+            dependencies: [
+                .product(name: "SystemSettingsKit", package: "PermissionFlow")
+            ],
             path: "Sources/SideClickCore"
         ),
         .executableTarget(
             name: "SideClickApp",
-            dependencies: ["SideClickCore"],
+            dependencies: [
+                "SideClickCore",
+                .product(name: "PermissionFlow", package: "PermissionFlow"),
+                .product(name: "PermissionFlowInputMonitoringStatus", package: "PermissionFlow"),
+                .product(name: "PermissionFlowStatusStore", package: "PermissionFlow"),
+                .product(name: "SystemSettingsKit", package: "PermissionFlow")
+            ],
             path: "Sources/SideClickApp"
         ),
         .executableTarget(

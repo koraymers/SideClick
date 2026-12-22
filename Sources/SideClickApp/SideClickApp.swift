@@ -1,4 +1,6 @@
 import AppKit
+import PermissionFlow
+import PermissionFlowStatusStore
 import SideClickCore
 import SwiftUI
 
@@ -11,11 +13,20 @@ public enum SideClickWindowID {
 struct SideClickApp: App {
     @NSApplicationDelegateAdaptor(SideClickAppDelegate.self) private var appDelegate
     @StateObject private var appState = AppState()
+    @StateObject private var permissionStatusStore: PermissionFlowStatusStore
+
+    init() {
+        SideClickPermissionFlowBridge.registerOptionalStatusProviders()
+        _permissionStatusStore = StateObject(
+            wrappedValue: PermissionFlowStatusStore(panes: [.accessibility, .inputMonitoring])
+        )
+    }
 
     var body: some Scene {
         Window(L10n.text(.appName), id: SideClickWindowID.settings) {
             RootContentView()
                 .environmentObject(appState)
+                .environmentObject(permissionStatusStore)
                 .tint(appState.config.theme.accentColor.swiftUIColor)
                 .preferredColorScheme(appState.config.theme.preferredColorScheme)
                 .background(FrostedWindowBackground(theme: appState.config.theme))

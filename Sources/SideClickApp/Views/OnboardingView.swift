@@ -1,3 +1,5 @@
+import PermissionFlow
+import PermissionFlowStatusStore
 import SideClickCore
 import SwiftUI
 
@@ -22,6 +24,7 @@ private enum PermissionPopupStep: Int, CaseIterable, Identifiable {
 /// yanındaki 'Çıkış Yap' butonu uygulamayı Activity Monitor'de kalmayacak şekilde tamamen kapatır.
 struct OnboardingView: View {
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var permissionStatusStore: PermissionFlowStatusStore
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var showPermissionPopup: Bool = false
 
@@ -116,9 +119,11 @@ struct OnboardingView: View {
         .sheet(isPresented: $showPermissionPopup) {
             PermissionSetupPopup(isPresented: $showPermissionPopup)
                 .environmentObject(appState)
+                .environmentObject(permissionStatusStore)
         }
         .onAppear {
             appState.refreshPermissions()
+            permissionStatusStore.refresh()
         }
     }
 
@@ -157,6 +162,7 @@ struct OnboardingView: View {
 /// ve sonunda "How should it feel?" preset seçimi + canlı Fare Testi sunan kurulum penceresi.
 private struct PermissionSetupPopup: View {
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var permissionStatusStore: PermissionFlowStatusStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -198,6 +204,7 @@ private struct PermissionSetupPopup: View {
         .frame(width: 680, height: 600)
         .onAppear {
             appState.refreshPermissions()
+            permissionStatusStore.refresh()
             captureInitialSnapshotIfNeeded()
             if appState.permissionStatus.allGranted {
                 step = .celebration
@@ -361,8 +368,7 @@ private struct PermissionSetupPopup: View {
 
                 HStack(spacing: 10) {
                     Button {
-                        PermissionManager.promptForMinimumAccessibility()
-                        PermissionManager.openAccessibilitySettings()
+                        SideClickPermissionFlowBridge.shared.requestAccessibility()
                     } label: {
                         Label(L10n.text(.onboardingOpenAccessibilitySettings), systemImage: "gearshape.fill")
                     }
@@ -378,6 +384,7 @@ private struct PermissionSetupPopup: View {
 
                     Button {
                         appState.refreshPermissions()
+                        permissionStatusStore.refresh()
                     } label: {
                         Label(L10n.text(.refreshStatus), systemImage: "arrow.clockwise")
                     }
@@ -442,8 +449,7 @@ private struct PermissionSetupPopup: View {
 
                 HStack(spacing: 10) {
                     Button {
-                        PermissionManager.promptForInputMonitoring()
-                        PermissionManager.openInputMonitoringSettings()
+                        SideClickPermissionFlowBridge.shared.requestInputMonitoring()
                     } label: {
                         Label(L10n.text(.onboardingOpenInputMonitoringSettings), systemImage: "gearshape.fill")
                     }
@@ -459,6 +465,7 @@ private struct PermissionSetupPopup: View {
 
                     Button {
                         appState.refreshPermissions()
+                        permissionStatusStore.refresh()
                     } label: {
                         Label(L10n.text(.refreshStatus), systemImage: "arrow.clockwise")
                     }

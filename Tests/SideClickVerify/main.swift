@@ -164,6 +164,16 @@ do {
         !postOnly.shouldPresentOnboarding(hasCompletedOnboarding: false),
         "PermissionStatus: shouldPresentOnboarding skips onboarding when granted or already completed"
     )
+    check(
+        PermissionManager.accessibilityDestination.anchor == "Privacy_Accessibility" &&
+        PermissionManager.inputMonitoringDestination.anchor == "Privacy_ListenEvent" &&
+        PermissionManager.filesAndFoldersDestination.anchor == "Privacy_FilesAndFolders" &&
+        PermissionManager.automationDestination.anchor == "Privacy_Automation" &&
+        PermissionCoordinator.accessibilitySettingsURL == PermissionManager.accessibilityDestination.url &&
+        PermissionCoordinator.downloadsSettingsURL == PermissionManager.filesAndFoldersDestination.url &&
+        PermissionCoordinator.automationSettingsURL == PermissionManager.automationDestination.url,
+        "PermissionFlow / SystemSettingsKit: typed destinations resolve to exact Privacy & Security anchors"
+    )
 
     let allMods: ModifierFlags = [.control, .option, .shift, .command]
     check(allMods.displaySymbols == "⌃⌥⇧⌘" && allMods.specificityCount == 4, "ModifierFlags displaySymbols & specificityCount")

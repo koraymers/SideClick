@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import SystemSettingsKit
 
 /// Erişilebilirlik, Post-Event, Giriş İzleme ve canlı CGEventTap oluşturabilme durumlarını tutar.
 public struct PermissionStatus: Equatable, Sendable {
@@ -82,12 +83,26 @@ public enum PermissionManager {
         CGRequestListenEventAccess()
     }
 
+    /// Typed `SystemSettingsKit` destinations for SideClick's required and Just-in-Time privacy panes.
+    public static let accessibilityDestination = SystemSettingsDestination.privacy(anchor: .privacyAccessibility)
+    public static let inputMonitoringDestination = SystemSettingsDestination.privacy(anchor: .privacyListenEvent)
+    public static let filesAndFoldersDestination = SystemSettingsDestination.privacy(anchor: .privacyFilesAndFolders)
+    public static let automationDestination = SystemSettingsDestination.privacy(anchor: .privacyAutomation)
+
     public static func openAccessibilitySettings() {
-        openSystemSettings(anchor: "Privacy_Accessibility")
+        openDestination(accessibilityDestination)
     }
 
     public static func openInputMonitoringSettings() {
-        openSystemSettings(anchor: "Privacy_ListenEvent")
+        openDestination(inputMonitoringDestination)
+    }
+
+    public static func openFilesAndFoldersSettings() {
+        openDestination(filesAndFoldersDestination)
+    }
+
+    public static func openAutomationSettings() {
+        openDestination(automationDestination)
     }
 
     /// Kullanıcı Giriş İzleme listesinde SideClick'i göremezse .app paketini Finder'da vurgular.
@@ -121,10 +136,7 @@ public enum PermissionManager {
         return true
     }
 
-    private static func openSystemSettings(anchor: String) {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") else {
-            return
-        }
-        NSWorkspace.shared.open(url)
+    private static func openDestination(_ destination: SystemSettingsDestination) {
+        NSWorkspace.shared.open(destination.url)
     }
 }

@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
 VERSION="${VERSION:-1.2.0}"
-BUILD_NUMBER="${BUILD_NUMBER:-23}"
+BUILD_NUMBER="${BUILD_NUMBER:-24}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
@@ -51,6 +51,14 @@ fi
 if [[ -f "${ROOT_DIR}/Resources/logitech-logo.png" ]]; then
     cp "${ROOT_DIR}/Resources/logitech-logo.png" "${RESOURCES_DIR}/logitech-logo.png"
 fi
+
+# SPM kaynak paketlerini kopyala (orn. PermissionFlow_PermissionFlow.bundle)
+BUILD_OUT_DIR="$(dirname "${BIN_PATH}")"
+for bundle in "${BUILD_OUT_DIR}"/*.bundle; do
+    if [[ -d "${bundle}" ]]; then
+        cp -R "${bundle}" "${RESOURCES_DIR}/"
+    fi
+done
 
 # Uygulama ikonu uret (.icns)
 echo "==> Uygulama ikonu (AppIcon.icns) uretiliyor..."

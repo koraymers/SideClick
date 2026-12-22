@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import SystemSettingsKit
 
 /// Least-privilege permissions managed by SideClick.
 /// Only `.accessibility` is required at first launch; `.downloads` and `.automation`
@@ -136,9 +137,9 @@ public final class PermissionCoordinator: ObservableObject {
     public nonisolated static let minimumPollingIntervalNanoseconds: UInt64 = 50_000_000
     public nonisolated static let maximumPollingIntervalNanoseconds: UInt64 = 1_000_000_000
 
-    public nonisolated static let accessibilitySettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-    public nonisolated static let downloadsSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!
-    public nonisolated static let automationSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
+    public nonisolated static let accessibilitySettingsURL = SystemSettingsDestination.privacy(anchor: .privacyAccessibility).url
+    public nonisolated static let downloadsSettingsURL = SystemSettingsDestination.privacy(anchor: .privacyFilesAndFolders).url
+    public nonisolated static let automationSettingsURL = SystemSettingsDestination.privacy(anchor: .privacyAutomation).url
 
     /// Permissions allowed to be prompted during first launch.
     public nonisolated static let firstLaunchAllowedPermissions: [JustInTimePermissionKind] = [.accessibility]
