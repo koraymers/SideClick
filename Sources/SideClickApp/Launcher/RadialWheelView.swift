@@ -37,6 +37,8 @@ public final class RadialWheelViewModel: ObservableObject {
 public struct RadialWheelView: View {
     @ObservedObject var viewModel: RadialWheelViewModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public static let canvasPadding: CGFloat = 38.0
 
@@ -64,8 +66,16 @@ public struct RadialWheelView: View {
         diameter + (Self.canvasPadding * 2.0)
     }
 
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(
+            theme: viewModel.theme,
+            colorScheme: colorScheme,
+            contrast: contrast
+        )
+    }
+
     private var accentColor: Color {
-        viewModel.theme.accentColor.swiftUIColor
+        tokens.accent
     }
 
     private var selectedEntry: RadialResolvedEntry? {
@@ -94,7 +104,7 @@ public struct RadialWheelView: View {
                 if let idx = viewModel.selectedIndex, !viewModel.entries.isEmpty {
                     selectedSliceHighlight(index: idx, total: viewModel.entries.count)
                         .animation(
-                            viewModel.config.animateSelectionChanges ? .easeOut(duration: 0.11) : nil,
+                            (!reduceMotion && viewModel.config.animateSelectionChanges) ? .easeOut(duration: 0.11) : nil,
                             value: viewModel.selectedIndex
                         )
                 }
@@ -121,6 +131,13 @@ public struct RadialWheelView: View {
                                 viewModel.onSelectEntry?(idx)
                             }
                         }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(entry.item.displayName)
+                        .accessibilityValue(statusBadgeText(for: entry))
+                        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
+                        .accessibilityAction {
+                            viewModel.onSelectEntry?(idx)
+                        }
                 }
 
                 // 3. Merkez delik etiketi (Seçili öğe adı veya İptal / Mod göstergesi)
@@ -129,6 +146,12 @@ public struct RadialWheelView: View {
                         .frame(width: (innerRadius * 2.0) - 10, height: (innerRadius * 2.0) - 10)
                         .contentShape(Circle())
                         .onTapGesture {
+                            viewModel.onCancel?()
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(selectedEntry?.item.displayName ?? L10n.text(.wheelCenterCancelHint))
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction {
                             viewModel.onCancel?()
                         }
                 }
@@ -183,7 +206,7 @@ public struct RadialWheelView: View {
     @ViewBuilder
     private func sliceIconView(entry: RadialResolvedEntry, index: Int, isSelected: Bool) -> some View {
         let iconDim = CGFloat(viewModel.config.iconSize)
-        let scale: CGFloat = isSelected ? 1.15 : 1.0
+        let scale: CGFloat = (!reduceMotion && isSelected) ? 1.15 : 1.0
         let opacity: Double = !entry.isInstalled ? 0.42 : (entry.isHidden ? 0.58 : 1.0)
 
         VStack(spacing: 3) {
@@ -196,6 +219,7 @@ public struct RadialWheelView: View {
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
                         .frame(width: iconDim, height: iconDim)
+                        .shadow(color: Color.black.opacity(tokens.isDark ? 0.35 : 0.16), radius: 3, x: 0, y: 1)
                 } else {
                     Image(systemName: fallbackSymbol(for: entry.item.kind))
                         .font(.system(size: iconDim * 0.62, weight: .semibold))
@@ -205,14 +229,16 @@ public struct RadialWheelView: View {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .fill(Color.primary.opacity(0.10))
                         )
+                        .accessibilityHidden(true)
                 }
 
                 if !entry.isInstalled {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(tokens.statusWarning)
                         .padding(2)
                         .background(Circle().fill(Color.black.opacity(0.75)))
+                        .accessibilityHidden(true)
                 }
             }
             .opacity(opacity)
@@ -221,31 +247,42 @@ public struct RadialWheelView: View {
             // Pano/İndirilenler modunda veya kullanıcı açık bıraktıysa kısa etiket göster
             if viewModel.config.showAppNames || viewModel.activeSourceMode == .clipboard || viewModel.activeSourceMode == .downloads {
                 Text(entry.item.displayName)
-                    .font(.system(size: 9.5, weight: isSelected ? .bold : .medium, design: .rounded))
+                    .font(.system(size: 11, weight: isSelected ? .bold : .medium, design: .rounded))
                     .foregroundStyle(isSelected ? .primary : .secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .frame(maxWidth: max(58, iconDim + 22))
+                    .frame(maxWidth: max(64, iconDim + 24))
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
                     .background(
                         Capsule()
-                            .fill(colorScheme == .dark ? Color.black.opacity(0.48) : Color.white.opacity(0.70))
+                            .fill(colorScheme == .dark ? Color.black.opacity(0.55) : Color.white.opacity(0.78))
                     )
             }
 
-            // Çalışan / gizli durum noktası
+            // Çalışan (dolu daire) / gizli (boş halkalı daire) durum noktası
             if viewModel.config.showRunningDots && viewModel.activeSourceMode != .clipboard && viewModel.activeSourceMode != .downloads {
                 if entry.isRunning {
-                    Circle()
-                        .fill(entry.isHidden ? Color.orange : Color(red: 0.22, green: 0.84, blue: 0.46))
-                        .frame(width: 5.5, height: 5.5)
+                    if entry.isHidden {
+                        Circle()
+                            .strokeBorder(tokens.statusWarning, lineWidth: 1.5)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                    } else {
+                        Circle()
+                            .fill(tokens.statusPositive)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                    }
                 } else {
-                    Color.clear.frame(width: 5.5, height: 5.5)
+                    Color.clear.frame(width: 6, height: 6)
                 }
             }
         }
-        .animation(viewModel.config.animateSelectionChanges ? .easeOut(duration: 0.10) : nil, value: isSelected)
+        .animation(
+            (!reduceMotion && viewModel.config.animateSelectionChanges) ? .easeOut(duration: 0.10) : nil,
+            value: isSelected
+        )
     }
 
     @ViewBuilder
@@ -262,14 +299,16 @@ public struct RadialWheelView: View {
                 .font(.system(size: iconDim * 0.44, weight: .semibold))
                 .foregroundStyle(isSelected ? accentColor : .primary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityHidden(true)
 
             Text("\(index + 1)")
-                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .monospacedDigit()
                 .foregroundStyle(.white)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 5)
                 .padding(.vertical, 1)
-                .background(Capsule().fill(accentColor.opacity(0.9)))
-                .offset(x: 3, y: -3)
+                .background(Capsule().fill(accentColor.opacity(0.92)))
+                .offset(x: 4, y: -4)
         }
         .frame(width: iconDim * 0.92, height: iconDim * 0.92)
     }
@@ -280,16 +319,16 @@ public struct RadialWheelView: View {
             if let entry = selectedEntry {
                 if let clip = entry.clipboardEntry {
                     Text(clip.previewText)
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(.primary)
                         .lineLimit(4)
                         .multilineTextAlignment(.center)
-                        .minimumScaleFactor(0.82)
+                        .minimumScaleFactor(0.9)
 
                     Text(viewModel.dynamicModesConfig.clipboardAutoPaste
                          ? L10n.text(.wheelClipboardCenterBadge)
                          : L10n.text(.wheelClipboardCopyOnlyBadge))
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(accentColor)
                         .lineLimit(1)
                 } else {
@@ -298,10 +337,11 @@ public struct RadialWheelView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.88)
 
                     Text(statusBadgeText(for: entry))
-                        .font(.system(size: 9.5, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
                         .foregroundStyle(statusBadgeColor(for: entry))
                         .lineLimit(1)
                 }
@@ -309,9 +349,10 @@ public struct RadialWheelView: View {
                 Image(systemName: viewModel.activeSourceMode.sfSymbolName)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(accentColor)
+                    .accessibilityHidden(true)
 
                 Text(L10n.text(.wheelCenterCancelHint))
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
@@ -334,6 +375,7 @@ public struct RadialWheelView: View {
             Image(systemName: viewModel.activeSourceMode.sfSymbolName)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text(emptyStateText)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
@@ -369,23 +411,25 @@ public struct RadialWheelView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: viewModel.activeSourceMode.sfSymbolName)
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(accentColor)
+                        .accessibilityHidden(true)
                     Text(viewModel.activeSourceMode.title)
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.primary)
                 }
             }
             .buttonStyle(.plain)
 
             Text("•")
-                .font(.system(size: 9))
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
 
             Text(viewModel.activeSourceMode == .downloads
                  ? L10n.text(.wheelDownloadsDragHint)
                  : L10n.text(.wheelKeyboardLegend))
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -431,9 +475,9 @@ public struct RadialWheelView: View {
     }
 
     private func statusBadgeColor(for entry: RadialResolvedEntry) -> Color {
-        if !entry.isInstalled { return .orange }
-        if entry.isHidden { return .orange }
-        if entry.isRunning { return Color(red: 0.22, green: 0.84, blue: 0.46) }
+        if !entry.isInstalled { return tokens.statusWarning }
+        if entry.isHidden { return tokens.statusWarning }
+        if entry.isRunning { return tokens.statusPositive }
         return .secondary
     }
 }

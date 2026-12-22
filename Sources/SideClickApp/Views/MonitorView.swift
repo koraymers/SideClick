@@ -3,6 +3,9 @@ import SwiftUI
 
 struct MonitorView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
     let isStandaloneWindow: Bool
 
     init(isStandaloneWindow: Bool = false) {
@@ -13,17 +16,25 @@ struct MonitorView: View {
         appState.currentEffectivePolicy
     }
 
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(
+            theme: appState.config.theme,
+            colorScheme: colorScheme,
+            contrast: contrast
+        )
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             topStatusBar
 
             Divider()
 
-            VStack(spacing: 14) {
+            VStack(spacing: SideClickTokens.Space.md) {
                 waveformCard
                 eventLogCard
             }
-            .padding(16)
+            .padding(SideClickTokens.Space.md)
         }
         .onAppear {
             appState.registerMonitorObserver()
@@ -34,34 +45,35 @@ struct MonitorView: View {
     }
 
     private var topStatusBar: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(L10n.text(.monitorActiveApp))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(appState.frontmostApp.appName)
-                        .font(.callout.weight(.semibold))
-                    if let matched = policy.matchedExceptionName {
-                        Text("\(L10n.text(.monitorExceptionPrefix)) \(matched)")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.18))
-                            .foregroundStyle(.orange)
-                            .clipShape(Capsule())
-                    }
-                }
-
-                HStack(spacing: 10) {
-                    policyPill(L10n.text(.exceptionsMiniSmooth), active: policy.smoothScrollEnabled)
-                    policyPill(L10n.text(.exceptionsMiniReverse), active: policy.reverseScrollEnabled)
-                    policyPill(L10n.text(.exceptionsMiniButtons), active: policy.buttonRemappingEnabled)
+        let statusInfo = VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(L10n.text(.monitorActiveApp))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(appState.frontmostApp.appName)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                    .help(appState.frontmostApp.appName)
+                if let matched = policy.matchedExceptionName {
+                    Text("\(L10n.text(.monitorExceptionPrefix)) \(matched)")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(tokens.statusWarning.opacity(0.18))
+                        .foregroundStyle(tokens.statusWarning)
+                        .clipShape(Capsule())
+                        .lineLimit(1)
                 }
             }
 
-            Spacer()
+            HStack(spacing: 12) {
+                policyPill(L10n.text(.exceptionsMiniSmooth), active: policy.smoothScrollEnabled)
+                policyPill(L10n.text(.exceptionsMiniReverse), active: policy.reverseScrollEnabled)
+                policyPill(L10n.text(.exceptionsMiniButtons), active: policy.buttonRemappingEnabled)
+            }
+        }
 
+        let controls = HStack(spacing: 8) {
             if appState.frontmostApp.bundleIdentifier != nil &&
                 appState.frontmostApp.bundleIdentifier != Bundle.main.bundleIdentifier {
                 Button {
@@ -69,6 +81,7 @@ struct MonitorView: View {
                 } label: {
                     Label(L10n.text(.monitorAddException), systemImage: "plus.app")
                 }
+                .buttonStyle(.bordered)
                 .controlSize(.small)
             }
 
@@ -80,6 +93,7 @@ struct MonitorView: View {
                     systemImage: appState.isMonitorPaused ? "play.fill" : "pause.fill"
                 )
             }
+            .buttonStyle(.bordered)
             .controlSize(.small)
 
             Button {
@@ -87,7 +101,20 @@ struct MonitorView: View {
             } label: {
                 Label(L10n.text(.monitorClear), systemImage: "trash")
             }
+            .buttonStyle(.bordered)
             .controlSize(.small)
+        }
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                statusInfo
+                Spacer(minLength: 8)
+                controls
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                statusInfo
+                controls
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -96,35 +123,42 @@ struct MonitorView: View {
 
     private func policyPill(_ title: String, active: Bool) -> some View {
         HStack(spacing: 4) {
-            Circle()
-                .fill(active ? Color.green : Color.secondary.opacity(0.4))
-                .frame(width: 6, height: 6)
+            Image(systemName: active ? "checkmark.circle.fill" : "minus.circle")
+                .font(.caption)
+                .foregroundStyle(active ? tokens.statusPositive : .secondary)
+                .accessibilityHidden(true)
             Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.caption)
+                .foregroundStyle(active ? .primary : .secondary)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+        .accessibilityValue(active ? L10n.text(.active) : L10n.text(.paused))
     }
 
     private var waveformCard: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label(L10n.text(.monitorWaveformTitle), systemImage: "waveform.path.ecg")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    HStack(spacing: 12) {
-                        legendDot(color: .orange, label: L10n.text(.monitorLegendRaw))
-                        legendDot(color: .cyan, label: L10n.text(.monitorLegendSmooth))
-                    }
-                    .font(.caption)
+        SCSectionCard(tokens: tokens) {
+            HStack {
+                Label(L10n.text(.monitorWaveformTitle), systemImage: "waveform.path.ecg")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                HStack(spacing: 12) {
+                    legendDot(color: tokens.statusWarning, label: L10n.text(.monitorLegendRaw))
+                    legendDot(color: tokens.accent, label: L10n.text(.monitorLegendSmooth))
                 }
-
-                ScrollWaveformCanvas(samples: appState.scrollSamples)
-                    .frame(height: isStandaloneWindow ? 150 : 125)
-                    .background(Color.black.opacity(0.06))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                .font(.caption)
             }
-            .padding(4)
+        } content: {
+            ScrollWaveformCanvas(
+                samples: appState.scrollSamples,
+                rawColor: tokens.statusWarning,
+                smoothColor: tokens.accent
+            )
+            .frame(height: isStandaloneWindow ? 150 : 125)
+            .background(Color.black.opacity(tokens.isDark ? 0.22 : 0.05))
+            .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous))
+            .accessibilityLabel(L10n.text(.monitorWaveformTitle))
+            .accessibilityValue(L10n.recordsCount(appState.scrollSamples.count))
         }
     }
 
@@ -133,90 +167,94 @@ struct MonitorView: View {
             Circle()
                 .fill(color)
                 .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
             Text(label)
                 .foregroundStyle(.secondary)
         }
     }
 
     private var eventLogCard: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label(L10n.text(.monitorEventsTitle), systemImage: "list.bullet.rectangle")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text(L10n.recordsCount(appState.monitorEntries.count))
+        SCSectionCard(tokens: tokens) {
+            HStack {
+                Label(L10n.text(.monitorEventsTitle), systemImage: "list.bullet.rectangle")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(L10n.recordsCount(appState.monitorEntries.count))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        } content: {
+            if appState.monitorEntries.isEmpty {
+                VStack(spacing: 6) {
+                    Text(L10n.text(.monitorEmptyPrompt))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Text(L10n.text(.monitorEmptySubprompt))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, 24)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(appState.monitorEntries) { entry in
+                            HStack(spacing: 10) {
+                                Text(entry.kind.title)
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .frame(minWidth: 84, alignment: .center)
+                                    .background(badgeColor(for: entry.kind).opacity(0.16))
+                                    .foregroundStyle(badgeColor(for: entry.kind))
+                                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
 
-                if appState.monitorEntries.isEmpty {
-                    VStack(spacing: 6) {
-                        Text(L10n.text(.monitorEmptyPrompt))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        Text(L10n.text(.monitorEmptySubprompt))
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.vertical, 24)
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 4) {
-                            ForEach(appState.monitorEntries) { entry in
-                                HStack(spacing: 10) {
-                                    Text(entry.kind.title)
-                                        .font(.caption2.weight(.semibold))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(badgeColor(for: entry.kind).opacity(0.16))
-                                        .foregroundStyle(badgeColor(for: entry.kind))
-                                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                                        .frame(width: 68, alignment: .center)
+                                Text(entry.summary)
+                                    .font(.caption.monospacedDigit().weight(.medium))
+                                    .lineLimit(1)
+                                    .help(entry.summary)
 
-                                    Text(entry.summary)
-                                        .font(.caption.weight(.medium))
-                                        .lineLimit(1)
+                                Text(entry.detail)
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .help(entry.detail)
 
-                                    Text(entry.detail)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                                Spacer()
 
-                                    Spacer()
-
-                                    Text(entry.appName)
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
-                                        .lineLimit(1)
-                                }
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 3)
+                                Text(entry.appName)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .help(entry.appName)
                             }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .accessibilityElement(children: .combine)
                         }
                     }
                 }
             }
-            .padding(4)
         }
         .frame(maxHeight: .infinity)
     }
 
     private func badgeColor(for kind: MouseMonitorEntry.Kind) -> Color {
         switch kind {
-        case .buttonMatched: return .blue
-        case .buttonPassThrough: return .gray
-        case .scrollRaw: return .orange
+        case .buttonMatched: return tokens.accent
+        case .buttonPassThrough: return .secondary
+        case .scrollRaw: return tokens.statusWarning
         case .scrollSmooth: return .cyan
         case .internalControl: return .purple
-        case .autoRaise: return .green
+        case .autoRaise: return tokens.statusPositive
         }
     }
 }
 
 private struct ScrollWaveformCanvas: View {
     let samples: [ScrollMonitorSample]
+    let rawColor: Color
+    let smoothColor: Color
 
     var body: some View {
         Canvas { context, size in
@@ -247,7 +285,7 @@ private struct ScrollWaveformCanvas: View {
                     var bar = Path()
                     bar.move(to: CGPoint(x: x, y: midY))
                     bar.addLine(to: CGPoint(x: x, y: rawY))
-                    context.stroke(bar, with: .color(.orange.opacity(0.85)), lineWidth: 2.5)
+                    context.stroke(bar, with: .color(rawColor.opacity(0.85)), lineWidth: 2.5)
                 }
 
                 let smoothCombined = abs(sample.smoothDeltaY) >= abs(sample.smoothDeltaX) ? sample.smoothDeltaY : sample.smoothDeltaX
@@ -265,7 +303,7 @@ private struct ScrollWaveformCanvas: View {
 
             context.stroke(
                 smoothPath,
-                with: .color(.cyan),
+                with: .color(smoothColor),
                 style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
             )
         }

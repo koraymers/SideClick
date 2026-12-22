@@ -6,15 +6,23 @@ import SwiftUI
 /// Kullanıcıdan etkileşimli olarak klavyedeki tüm tuşları, F1–F20 fonksiyon tuşlarını ve
 /// Mac üst sıra medya/ses/parlaklık tuşlarını (F1–F12) yakalayan + hızlı F1–F12 seçici sunan bileşen.
 struct ShortcutRecorderView: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Binding var keyCombo: KeyCombo?
     var onSystemActionCaptured: ((SystemAction) -> Void)?
 
     @State private var isRecording = false
 
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(theme: appState.config.theme, colorScheme: colorScheme, contrast: contrast)
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             ShortcutKeyCaptureRepresentable(
                 isRecording: $isRecording,
+                currentComboTitle: keyCombo?.displayTitle,
                 onCapture: { captured in
                     isRecording = false
                     switch captured {
@@ -25,30 +33,36 @@ struct ShortcutRecorderView: View {
                     }
                 }
             )
-            .frame(width: 210, height: 32)
+            .frame(minWidth: 210, minHeight: 32)
             .overlay {
-                RoundedRectangle(cornerRadius: 7)
-                    .stroke(isRecording ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: isRecording ? 2 : 1)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                    .strokeBorder(isRecording ? tokens.accent : tokens.borderStrong, lineWidth: isRecording ? 2 : 1)
             }
             .overlay {
                 HStack(spacing: 6) {
                     if isRecording {
                         Circle()
-                            .fill(Color.red)
+                            .fill(tokens.statusDanger)
                             .frame(width: 7, height: 7)
                         Text(L10n.text(.recorderPressKeyHint))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     } else if let combo = keyCombo {
                         Text(combo.displayTitle)
-                            .font(.system(.body, design: .rounded).weight(.semibold))
+                            .font(.system(.body, design: .monospaced).weight(.semibold))
+                            .lineLimit(1)
+                            .help(combo.displayTitle)
                     } else {
                         Text(L10n.text(.recorderClickToRecord))
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
+                .padding(.horizontal, 10)
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
 
             // Hızlı F1–F12 ve özel tuş seçici (tek başına Esc veya Fn'siz doğrudan F1–F12 atamak için)
@@ -88,6 +102,7 @@ struct ShortcutRecorderView: View {
                 }
                 .buttonStyle(.plain)
                 .help(L10n.text(.recorderClearTooltip))
+                .accessibilityLabel(L10n.text(.recorderClearTooltip))
             }
         }
     }
@@ -95,10 +110,12 @@ struct ShortcutRecorderView: View {
 
 private struct ShortcutKeyCaptureRepresentable: NSViewRepresentable {
     @Binding var isRecording: Bool
+    var currentComboTitle: String?
     let onCapture: (CapturedShortcut) -> Void
 
     func makeNSView(context: Context) -> KeyCaptureNSView {
         let view = KeyCaptureNSView()
+        view.currentComboTitle = currentComboTitle
         view.onRecordingChanged = { active in
             DispatchQueue.main.async {
                 isRecording = active
@@ -113,6 +130,7 @@ private struct ShortcutKeyCaptureRepresentable: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: KeyCaptureNSView, context: Context) {
+        nsView.currentComboTitle = currentComboTitle
         if !isRecording && nsView.isRecording {
             nsView.stopRecording()
         }
@@ -122,12 +140,31 @@ private struct ShortcutKeyCaptureRepresentable: NSViewRepresentable {
 private final class KeyCaptureNSView: NSView {
     var onRecordingChanged: ((Bool) -> Void)?
     var onShortcutCaptured: ((CapturedShortcut) -> Void)?
+    var currentComboTitle: String?
     private(set) var isRecording = false
 
     private let captureSession = ShortcutCaptureSession()
     nonisolated(unsafe) private var focusObservers: [NSObjectProtocol] = []
 
     override var acceptsFirstResponder: Bool { true }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { L10n.text(.editorKeyboardShortcut) }
+    override func accessibilityValue() -> Any? {
+        if isRecording {
+            return L10n.text(.recorderPressKeyHint)
+        }
+        return currentComboTitle ?? L10n.text(.recorderClickToRecord)
+    }
+    override func accessibilityPerformPress() -> Bool {
+        if isRecording {
+            stopRecording()
+        } else {
+            startRecording()
+        }
+        return true
+    }
 
     deinit {
         for observer in focusObservers {
@@ -237,6 +274,11 @@ private final class KeyCaptureNSView: NSView {
 
     override func keyDown(with event: NSEvent) {
         guard isRecording else {
+            let code = Int(event.keyCode)
+            if code == kVK_Space || code == kVK_Return {
+                startRecording()
+                return
+            }
             super.keyDown(with: event)
             return
         }

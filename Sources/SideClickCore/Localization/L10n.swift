@@ -236,6 +236,9 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case editorListeningPressButton
     case editorDetectHint
     case editorConflictWarning
+    case editorReplaceConflictingShortcut
+    case overrideActionMenuTitle
+    case openLoginItemsButton
     case editorSectionAction
     case editorActionKind
     case editorKindKeyCombo

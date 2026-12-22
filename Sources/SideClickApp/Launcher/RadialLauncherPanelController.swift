@@ -198,8 +198,28 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
         installEventMonitors()
         if !wasAlreadyOpen {
             performHapticFeedback()
+            announceAccessibility("\(L10n.text(.wheelHeaderTitle)), \(effectiveSource.title)")
         }
         updateSelectionFromMouseLocation(NSEvent.mouseLocation)
+    }
+
+    private func announceAccessibility(_ message: String) {
+        guard !message.isEmpty else { return }
+        NSAccessibility.post(
+            element: NSApp as Any,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: message,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue
+            ]
+        )
+    }
+
+    private func announceSelectedEntryIfAvailable() {
+        guard let idx = viewModel.selectedIndex,
+              idx >= 0,
+              idx < viewModel.entries.count else { return }
+        announceAccessibility(viewModel.entries[idx].item.displayName)
     }
 
     /// Canlı Pano / İndirilenler listesi güncellendiğinde açık olan tekerleği tazeler.
@@ -342,6 +362,7 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
         viewModel.selectedIndex = nil
         updateSelectionFromMouseLocation(NSEvent.mouseLocation)
         performHapticFeedback()
+        announceAccessibility(nextMode.title)
         onWheelModeChanged?(nextMode)
     }
 
@@ -432,7 +453,7 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
         }
 
         lastTrackedCursorLocation = NSEvent.mouseLocation
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 1.0 / 20.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.isOpen, !self.isFileDragInProgress else { return }
                 let loc = NSEvent.mouseLocation
@@ -612,6 +633,7 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
             viewModel.selectedIndex = idx
             if idx != nil {
                 performHapticFeedback()
+                announceSelectedEntryIfAvailable()
             }
         }
     }
@@ -671,6 +693,7 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
                 count: viewModel.entries.count
             )
             performHapticFeedback()
+            announceSelectedEntryIfAvailable()
             return true
 
         case kVK_LeftArrow, kVK_UpArrow:
@@ -681,6 +704,7 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
                 count: viewModel.entries.count
             )
             performHapticFeedback()
+            announceSelectedEntryIfAvailable()
             return true
 
         default:
@@ -711,6 +735,7 @@ public final class RadialLauncherPanelController: NSObject, NSDraggingSource {
             ) {
                 viewModel.selectedIndex = matchIdx
                 performHapticFeedback()
+                announceSelectedEntryIfAvailable()
                 return true
             }
         }

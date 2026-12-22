@@ -18,8 +18,7 @@ struct LogitechBrandBadge: View {
         }
         // SwiftPM geliştirme çalıştırmasında kaynak klasörü yedeği
         let fallbackPaths = [
-            "Resources/logitech-logo.png",
-            "/Users/koray/.gemini/antigravity/scratch/SideClick/Resources/logitech-logo.png"
+            "Resources/logitech-logo.png"
         ]
         for path in fallbackPaths {
             if FileManager.default.fileExists(atPath: path),
@@ -55,6 +54,7 @@ struct LogitechBrandBadge: View {
             Capsule(style: .continuous)
                 .stroke(Color.black.opacity(0.10), lineWidth: 0.8)
         }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(MouseHardwareUIStrings.text(.logitechDetectedAccessibilityLabel))
     }
 }

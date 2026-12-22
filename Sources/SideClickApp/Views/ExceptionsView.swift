@@ -4,10 +4,22 @@ import SwiftUI
 
 struct ExceptionsView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
     @State private var editingException: AppException?
+    @State private var exceptionPendingDelete: AppException?
 
     private var exceptions: ExceptionConfig {
         appState.config.exceptions
+    }
+
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(
+            theme: appState.config.theme,
+            colorScheme: colorScheme,
+            contrast: contrast
+        )
     }
 
     var body: some View {
@@ -37,6 +49,24 @@ struct ExceptionsView: View {
             ExceptionDetailSheet(exception: app)
                 .environmentObject(appState)
         }
+        .confirmationDialog(
+            exceptionPendingDelete.map { "\(L10n.text(.delete)) \($0.appName)" } ?? L10n.text(.delete),
+            isPresented: Binding(
+                get: { exceptionPendingDelete != nil },
+                set: { if !$0 { exceptionPendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(L10n.text(.delete), role: .destructive) {
+                if let app = exceptionPendingDelete {
+                    appState.deleteException(id: app.id)
+                }
+                exceptionPendingDelete = nil
+            }
+            Button(L10n.text(.cancel), role: .cancel) {
+                exceptionPendingDelete = nil
+            }
+        }
     }
 
     private var modeHeaderBar: some View {
@@ -45,7 +75,7 @@ struct ExceptionsView: View {
                 Text(L10n.text(.exceptionsModeLabel))
                     .font(.headline)
                 Spacer()
-                Picker("", selection: Binding(
+                Picker(L10n.text(.exceptionsModeLabel), selection: Binding(
                     get: { exceptions.mode },
                     set: { appState.setExceptionMode($0) }
                 )) {
@@ -56,6 +86,7 @@ struct ExceptionsView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(maxWidth: 360)
+                .accessibilityLabel(L10n.text(.exceptionsModeLabel))
             }
 
             Text(exceptions.mode.description)
@@ -92,59 +123,33 @@ struct ExceptionsView: View {
     }
 
     private func exceptionRow(_ app: AppException) -> some View {
-        HStack(spacing: 12) {
-            appIcon(for: app)
-                .frame(width: 28, height: 28)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(app.appName)
-                        .font(.body.weight(.medium))
-                        .lineLimit(1)
-                    if app.customStep != nil || app.customSpeed != nil || app.customDuration != nil {
-                        Text(L10n.text(.exceptionsCustomSpeedBadge))
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.15))
-                            .foregroundStyle(Color.accentColor)
-                            .clipShape(Capsule())
-                    }
-                }
-                Text(app.bundleIdentifier)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        let togglesGroup = HStack(spacing: 12) {
+            miniToggle(appName: app.appName, title: L10n.text(.exceptionsMiniSmooth), isOn: app.smoothScrollEnabled) { newValue in
+                var updated = app
+                updated.smoothScrollEnabled = newValue
+                appState.upsertException(updated)
             }
 
-            Spacer()
-
-            HStack(spacing: 14) {
-                miniToggle(title: L10n.text(.exceptionsMiniSmooth), isOn: app.smoothScrollEnabled) { newValue in
-                    var updated = app
-                    updated.smoothScrollEnabled = newValue
-                    appState.upsertException(updated)
-                }
-
-                miniToggle(title: L10n.text(.exceptionsMiniReverse), isOn: app.reverseScrollEnabled) { newValue in
-                    var updated = app
-                    updated.reverseScrollEnabled = newValue
-                    appState.upsertException(updated)
-                }
-
-                miniToggle(title: L10n.text(.exceptionsMiniButtons), isOn: app.buttonRemappingEnabled) { newValue in
-                    var updated = app
-                    updated.buttonRemappingEnabled = newValue
-                    appState.upsertException(updated)
-                }
-
-                miniToggle(title: L10n.text(.exceptionsMiniAutoFocus), isOn: app.hoverToFocusEnabled) { newValue in
-                    var updated = app
-                    updated.hoverToFocusEnabled = newValue
-                    appState.upsertException(updated)
-                }
+            miniToggle(appName: app.appName, title: L10n.text(.exceptionsMiniReverse), isOn: app.reverseScrollEnabled) { newValue in
+                var updated = app
+                updated.reverseScrollEnabled = newValue
+                appState.upsertException(updated)
             }
 
+            miniToggle(appName: app.appName, title: L10n.text(.exceptionsMiniButtons), isOn: app.buttonRemappingEnabled) { newValue in
+                var updated = app
+                updated.buttonRemappingEnabled = newValue
+                appState.upsertException(updated)
+            }
+
+            miniToggle(appName: app.appName, title: L10n.text(.exceptionsMiniAutoFocus), isOn: app.hoverToFocusEnabled) { newValue in
+                var updated = app
+                updated.hoverToFocusEnabled = newValue
+                appState.upsertException(updated)
+            }
+        }
+
+        let actionsGroup = HStack(spacing: 6) {
             Button {
                 editingException = app
             } label: {
@@ -156,15 +161,32 @@ struct ExceptionsView: View {
             .accessibilityLabel("\(L10n.text(.edit)) \(app.appName)")
 
             Button(role: .destructive) {
-                appState.deleteException(id: app.id)
+                exceptionPendingDelete = app
             } label: {
                 Label(L10n.text(.delete), systemImage: "trash")
             }
             .buttonStyle(.bordered)
-            .tint(.red)
+            .tint(tokens.statusDanger)
             .controlSize(.small)
             .help(L10n.text(.delete))
             .accessibilityLabel("\(L10n.text(.delete)) \(app.appName)")
+        }
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                appIdentityHeader(app)
+                Spacer(minLength: 8)
+                togglesGroup
+                actionsGroup
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    appIdentityHeader(app)
+                    Spacer()
+                    actionsGroup
+                }
+                togglesGroup
+            }
         }
         .contextMenu {
             Button {
@@ -174,19 +196,50 @@ struct ExceptionsView: View {
             }
             Divider()
             Button(role: .destructive) {
-                appState.deleteException(id: app.id)
+                exceptionPendingDelete = app
             } label: {
                 Label(L10n.text(.delete), systemImage: "trash")
             }
         }
     }
 
-    private func miniToggle(title: String, isOn: Bool, onChange: @escaping @MainActor (Bool) -> Void) -> some View {
+    private func appIdentityHeader(_ app: AppException) -> some View {
+        HStack(spacing: 10) {
+            appIcon(for: app)
+                .frame(width: 28, height: 28)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(app.appName)
+                        .font(.body.weight(.medium))
+                        .lineLimit(1)
+                        .help(app.appName)
+                    if app.customStep != nil || app.customSpeed != nil || app.customDuration != nil {
+                        Text(L10n.text(.exceptionsCustomSpeedBadge))
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(tokens.accentSoft)
+                            .foregroundStyle(tokens.accent)
+                            .clipShape(Capsule())
+                    }
+                }
+                Text(app.bundleIdentifier)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(app.bundleIdentifier)
+            }
+        }
+    }
+
+    private func miniToggle(appName: String, title: String, isOn: Bool, onChange: @escaping @MainActor (Bool) -> Void) -> some View {
         VStack(spacing: 2) {
             Text(title)
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
-            Toggle("", isOn: Binding(get: { isOn }, set: { newValue in
+            Toggle("\(appName), \(title)", isOn: Binding(get: { isOn }, set: { newValue in
                 Task { @MainActor in
                     onChange(newValue)
                 }
@@ -194,6 +247,7 @@ struct ExceptionsView: View {
             .labelsHidden()
             .toggleStyle(.switch)
             .controlSize(.mini)
+            .accessibilityLabel("\(appName), \(title)")
         }
     }
 
@@ -249,7 +303,7 @@ struct ExceptionsView: View {
             Spacer()
 
             Text(L10n.appsCount(exceptions.apps.count))
-                .font(.caption)
+                .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16)
@@ -307,14 +361,29 @@ private struct ExceptionDetailSheet: View {
 
                     if useCustomScrollPhysics {
                         let safeStep = ConfigStore.clampFinite(step, to: 10.0...100.0, default: 35.0)
-                        LabeledContent("\(L10n.text(.scrollStep)): \(Int(safeStep.rounded())) px") {
+                        LabeledContent {
                             Slider(value: $step, in: 10...100, step: 1)
+                                .accessibilityLabel(L10n.text(.scrollStep))
+                                .accessibilityValue("\(Int(safeStep.rounded())) px")
+                        } label: {
+                            Text("\(L10n.text(.scrollStep)): \(Int(safeStep.rounded())) px")
+                                .monospacedDigit()
                         }
-                        LabeledContent(String(format: "%@: %.1fx", L10n.text(.scrollSpeed), speed)) {
+                        LabeledContent {
                             Slider(value: $speed, in: 1.0...10.0, step: 0.2)
+                                .accessibilityLabel(L10n.text(.scrollSpeed))
+                                .accessibilityValue(speed.formatted(.number.precision(.fractionLength(1))) + "×")
+                        } label: {
+                            Text("\(L10n.text(.scrollSpeed)): \(speed.formatted(.number.precision(.fractionLength(1))))×")
+                                .monospacedDigit()
                         }
-                        LabeledContent(String(format: "%@: %.1f", L10n.text(.scrollDuration), duration)) {
+                        LabeledContent {
                             Slider(value: $duration, in: 0.5...5.0, step: 0.1)
+                                .accessibilityLabel(L10n.text(.scrollDuration))
+                                .accessibilityValue(duration.formatted(.number.precision(.fractionLength(1))))
+                        } label: {
+                            Text("\(L10n.text(.scrollDuration)): \(duration.formatted(.number.precision(.fractionLength(1))))")
+                                .monospacedDigit()
                         }
                     }
                 }
@@ -351,6 +420,6 @@ private struct ExceptionDetailSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 480, height: 390)
+        .frame(minWidth: 480, idealWidth: 520, minHeight: 400)
     }
 }

@@ -6,13 +6,20 @@ import SwiftUI
 struct HoverToFocusSettingsView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    @State private var excludedPendingDelete: String?
 
     private var hoverConfig: HoverToFocusConfig {
         appState.config.hoverToFocus
     }
 
     private var tokens: SideClickTokens {
-        SideClickTokens.resolve(theme: appState.config.theme, colorScheme: colorScheme)
+        SideClickTokens.resolve(
+            theme: appState.config.theme,
+            colorScheme: colorScheme,
+            contrast: contrast
+        )
     }
 
     var body: some View {
@@ -22,6 +29,24 @@ struct HoverToFocusSettingsView: View {
                 protectionsAndExclusionsCard
             }
             .padding(SideClickTokens.Space.lg)
+        }
+        .confirmationDialog(
+            excludedPendingDelete.map { "\(L10n.text(.delete)) \($0)" } ?? L10n.text(.delete),
+            isPresented: Binding(
+                get: { excludedPendingDelete != nil },
+                set: { if !$0 { excludedPendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(L10n.text(.delete), role: .destructive) {
+                if let bundleID = excludedPendingDelete {
+                    appState.removeHoverExcludedApp(bundleIdentifier: bundleID)
+                }
+                excludedPendingDelete = nil
+            }
+            Button(L10n.text(.cancel), role: .cancel) {
+                excludedPendingDelete = nil
+            }
         }
     }
 
@@ -87,6 +112,8 @@ struct HoverToFocusSettingsView: View {
                             in: Double(HoverToFocusConfig.minDelayMs)...Double(HoverToFocusConfig.maxDelayMs)
                         )
                         .tint(tokens.accent)
+                        .accessibilityLabel(L10n.text(.hoverFocusDelayLabel))
+                        .accessibilityValue("\(hoverConfig.delayMs) ms")
                     }
                 }
 
@@ -103,7 +130,7 @@ struct HoverToFocusSettingsView: View {
 
                     Spacer()
 
-                    Toggle("", isOn: Binding(
+                    Toggle(L10n.text(.hoverFocusRaiseWindowToggle), isOn: Binding(
                         get: { hoverConfig.raiseWindow },
                         set: { val in
                             appState.updateHoverToFocus { $0.raiseWindow = val }
@@ -111,6 +138,7 @@ struct HoverToFocusSettingsView: View {
                     ))
                     .toggleStyle(.switch)
                     .labelsHidden()
+                    .accessibilityLabel(L10n.text(.hoverFocusRaiseWindowToggle))
                 }
             }
             .opacity(hoverConfig.enabled ? 1.0 : 0.65)
@@ -129,6 +157,7 @@ struct HoverToFocusSettingsView: View {
                     Image(systemName: iconName)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(isSelected ? tokens.accent : .secondary)
+                        .accessibilityHidden(true)
                     Text(mode.title)
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.primary)
@@ -136,6 +165,7 @@ struct HoverToFocusSettingsView: View {
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(tokens.accent)
+                            .accessibilityHidden(true)
                     }
                 }
 
@@ -146,17 +176,20 @@ struct HoverToFocusSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(12)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? tokens.accent.opacity(0.14) : tokens.surfaceControl)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                    .fill(isSelected ? tokens.accentSoft : tokens.surfaceControl)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                     .stroke(isSelected ? tokens.accent.opacity(0.65) : tokens.borderSubtle, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(mode.title), \(mode.modeDescription)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: - 2. Akıllı Korumalar & Hariç Tutulan Uygulamalar
@@ -198,8 +231,9 @@ struct HoverToFocusSettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "checkmark.shield.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(tokens.statusPositive)
                         .font(.callout)
+                        .accessibilityHidden(true)
                     Text(L10n.text(.hoverFocusSafetyNote))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -257,21 +291,27 @@ struct HoverToFocusSettingsView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(appName)
                     .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .help(appName)
                 Text(bundleID)
-                    .font(.caption2.monospaced())
+                    .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(bundleID)
             }
 
             Spacer()
 
             Button(role: .destructive) {
-                appState.removeHoverExcludedApp(bundleIdentifier: bundleID)
+                excludedPendingDelete = bundleID
             } label: {
                 Text(L10n.text(.delete))
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
+            .buttonStyle(.bordered)
+            .tint(tokens.statusDanger)
             .controlSize(.small)
+            .accessibilityLabel("\(L10n.text(.delete)) \(appName)")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)

@@ -25,8 +25,13 @@ private enum PermissionPopupStep: Int, CaseIterable, Identifiable {
 struct OnboardingView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var permissionStatusStore: PermissionFlowStatusStore
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var showPermissionPopup: Bool = false
+
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(theme: appState.config.theme, colorScheme: colorScheme, contrast: contrast)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,10 +39,10 @@ struct OnboardingView: View {
                 Spacer(minLength: 10)
 
                 ZStack {
-                    RoundedRectangle(cornerRadius: 24)
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
                         .fill(
                             LinearGradient(
-                                colors: [Color.accentColor.opacity(0.24), Color.green.opacity(0.16)],
+                                colors: [tokens.accent.opacity(0.24), tokens.statusPositive.opacity(0.16)],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
@@ -46,7 +51,7 @@ struct OnboardingView: View {
 
                     Image(systemName: "computermouse.fill")
                         .font(.system(size: 40))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(tokens.accent)
                         .accessibilityHidden(true)
                 }
 
@@ -87,7 +92,7 @@ struct OnboardingView: View {
             Divider()
 
             HStack {
-                Button(role: .destructive) {
+                Button {
                     appState.shutdownAndQuit()
                 } label: {
                     Label(L10n.text(.quitApp), systemImage: "power")
@@ -105,10 +110,12 @@ struct OnboardingView: View {
                         Text(L10n.text(.onboardingStartSetup))
                             .fontWeight(.semibold)
                         Image(systemName: "arrow.right")
+                            .accessibilityHidden(true)
                     }
                     .padding(.horizontal, 8)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(tokens.accent)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
             }
@@ -135,7 +142,7 @@ struct OnboardingView: View {
         return HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(emphasized ? .title3 : .callout)
-                .foregroundStyle(.green)
+                .foregroundStyle(tokens.statusPositive)
                 .frame(width: 24)
                 .accessibilityHidden(true)
 
@@ -148,12 +155,12 @@ struct OnboardingView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, emphasized ? 14 : 11)
-        .background(Color.green.opacity(emphasized ? 0.16 : 0.09))
+        .background(tokens.statusPositive.opacity(emphasized ? 0.16 : 0.09))
+        .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 11)
-                .stroke(Color.green.opacity(strokeOpacity), lineWidth: emphasized ? 1.5 : 1)
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                .strokeBorder(tokens.statusPositive.opacity(strokeOpacity), lineWidth: emphasized ? 1.5 : 1)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 11))
         .accessibilityElement(children: .combine)
     }
 }
@@ -172,6 +179,10 @@ private struct PermissionSetupPopup: View {
     @State private var selectedFeelPreset: OnboardingFeelPreset = .setUpLater
     @State private var initialScrollSnapshot: ScrollConfig?
     @State private var initialMappingsSnapshot: [ButtonMapping]?
+
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(theme: appState.config.theme, colorScheme: colorScheme, contrast: contrast)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -201,7 +212,7 @@ private struct PermissionSetupPopup: View {
             Divider()
             popupFooter
         }
-        .frame(width: 680, height: 600)
+        .frame(minWidth: 680, idealWidth: 740, minHeight: 590)
         .onAppear {
             appState.refreshPermissions()
             permissionStatusStore.refresh()
@@ -286,12 +297,20 @@ private struct PermissionSetupPopup: View {
                             .font(.caption.weight(item == step ? .semibold : .regular))
                             .foregroundStyle(item.rawValue <= step.rawValue ? .primary : .secondary)
                     }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(item == step ? .isSelected : [])
+                    .accessibilityValue(
+                        item.rawValue < step.rawValue
+                            ? L10n.text(.onboardingStatusGranted)
+                            : (item == step ? L10n.text(.active) : L10n.text(.onboardingStatusWaiting))
+                    )
                     if item != .celebration {
                         Rectangle()
-                            .fill(item.rawValue < step.rawValue ? Color.green : Color.secondary.opacity(0.25))
+                            .fill(item.rawValue < step.rawValue ? tokens.statusPositive : Color.secondary.opacity(0.25))
                             .frame(height: 2)
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, 10)
+                            .accessibilityHidden(true)
                     }
                 }
             }
@@ -305,15 +324,15 @@ private struct PermissionSetupPopup: View {
         let done = item.rawValue < step.rawValue
         return ZStack {
             Circle()
-                .fill(done ? Color.green : (item == step ? Color.accentColor : Color.secondary.opacity(0.2)))
+                .fill(done ? tokens.statusPositive : (item == step ? tokens.accent : Color.secondary.opacity(0.2)))
                 .frame(width: 22, height: 22)
             if done {
                 Image(systemName: "checkmark")
-                    .font(.caption2.weight(.bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
             } else {
                 Text("\(item.rawValue + 1)")
-                    .font(.caption2.weight(.bold))
+                    .font(.caption.weight(.bold).monospacedDigit())
                     .foregroundStyle(item == step ? .white : .secondary)
             }
         }
@@ -366,29 +385,13 @@ private struct PermissionSetupPopup: View {
                     .padding(4)
                 }
 
-                HStack(spacing: 10) {
-                    Button {
-                        SideClickPermissionFlowBridge.shared.requestAccessibility()
-                    } label: {
-                        Label(L10n.text(.onboardingOpenAccessibilitySettings), systemImage: "gearshape.fill")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        accessibilityButtons(granted: granted)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-
-                    Button {
-                        PermissionManager.revealAppInFinder()
-                    } label: {
-                        Label(L10n.text(.onboardingRevealAppInFinder), systemImage: "folder")
+                    VStack(alignment: .leading, spacing: 8) {
+                        accessibilityButtons(granted: granted)
                     }
-                    .controlSize(.large)
-
-                    Button {
-                        appState.refreshPermissions()
-                        permissionStatusStore.refresh()
-                    } label: {
-                        Label(L10n.text(.refreshStatus), systemImage: "arrow.clockwise")
-                    }
-                    .controlSize(.large)
                 }
 
                 if granted {
@@ -447,29 +450,13 @@ private struct PermissionSetupPopup: View {
                     .padding(4)
                 }
 
-                HStack(spacing: 10) {
-                    Button {
-                        SideClickPermissionFlowBridge.shared.requestInputMonitoring()
-                    } label: {
-                        Label(L10n.text(.onboardingOpenInputMonitoringSettings), systemImage: "gearshape.fill")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        inputMonitoringButtons(granted: inputGranted || engineWorks)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-
-                    Button {
-                        PermissionManager.revealAppInFinder()
-                    } label: {
-                        Label(L10n.text(.onboardingRevealAppInFinder), systemImage: "folder")
+                    VStack(alignment: .leading, spacing: 8) {
+                        inputMonitoringButtons(granted: inputGranted || engineWorks)
                     }
-                    .controlSize(.large)
-
-                    Button {
-                        appState.refreshPermissions()
-                        permissionStatusStore.refresh()
-                    } label: {
-                        Label(L10n.text(.refreshStatus), systemImage: "arrow.clockwise")
-                    }
-                    .controlSize(.large)
                 }
 
                 if inputGranted {
@@ -490,61 +477,134 @@ private struct PermissionSetupPopup: View {
     // MARK: - Popup Adım 3: Ready + "How should it feel?" + Live Mouse Test
 
     private var celebrationAndFeelStepView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // Header: Ready badge + "How should it feel?"
-                HStack(alignment: .top, spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(Color.green.opacity(0.16))
-                            .frame(width: 46, height: 46)
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 24))
-                            .foregroundStyle(.green)
-                            .accessibilityHidden(true)
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            Text(OnboardingStrings.text(.feelStepTitle))
-                                .font(.title2.weight(.bold))
-
-                            celebrationPill(L10n.text(.onboardingPillReady))
-                        }
-
-                        Text(OnboardingStrings.text(.feelStepSubtitle))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+        VStack(alignment: .leading, spacing: 14) {
+            // Header: Ready badge + "How should it feel?"
+            HStack(alignment: .top, spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(tokens.statusPositive.opacity(0.16))
+                        .frame(width: 46, height: 46)
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 24))
+                        .foregroundStyle(tokens.statusPositive)
+                        .accessibilityHidden(true)
                 }
 
-                // 3-card feel preset picker
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(OnboardingFeelPreset.allCases) { preset in
-                        feelPresetCard(preset)
-                    }
-                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(OnboardingStrings.text(.feelStepTitle))
+                            .font(.title2.weight(.bold))
 
-                // Embedded interactive Mouse Test area
-                OnboardingMouseTestView()
-                    .environmentObject(appState)
+                        celebrationPill(L10n.text(.onboardingPillReady))
+                    }
+
+                    Text(OnboardingStrings.text(.feelStepSubtitle))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(20)
+
+            // 3-card feel preset picker
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(OnboardingFeelPreset.allCases) { preset in
+                    feelPresetCard(preset)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+            // Embedded interactive Mouse Test area (sole vertical scroll surface)
+            OnboardingMouseTestView()
+                .environmentObject(appState)
         }
+        .padding(20)
         .onAppear {
             captureInitialSnapshotIfNeeded()
             appState.startEngineIfPermitted()
         }
     }
 
+    @ViewBuilder
+    private func accessibilityButtons(granted: Bool) -> some View {
+        if granted {
+            Button {
+                SideClickPermissionFlowBridge.shared.requestAccessibility()
+            } label: {
+                Label(L10n.text(.onboardingOpenAccessibilitySettings), systemImage: "gearshape.fill")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+        } else {
+            Button {
+                SideClickPermissionFlowBridge.shared.requestAccessibility()
+            } label: {
+                Label(L10n.text(.onboardingOpenAccessibilitySettings), systemImage: "gearshape.fill")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(tokens.accent)
+            .controlSize(.large)
+        }
+
+        Button {
+            PermissionManager.revealAppInFinder()
+        } label: {
+            Label(L10n.text(.onboardingRevealAppInFinder), systemImage: "folder")
+        }
+        .controlSize(.large)
+
+        Button {
+            appState.refreshPermissions()
+            permissionStatusStore.refresh()
+        } label: {
+            Label(L10n.text(.refreshStatus), systemImage: "arrow.clockwise")
+        }
+        .controlSize(.large)
+    }
+
+    @ViewBuilder
+    private func inputMonitoringButtons(granted: Bool) -> some View {
+        if granted {
+            Button {
+                SideClickPermissionFlowBridge.shared.requestInputMonitoring()
+            } label: {
+                Label(L10n.text(.onboardingOpenInputMonitoringSettings), systemImage: "gearshape.fill")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+        } else {
+            Button {
+                SideClickPermissionFlowBridge.shared.requestInputMonitoring()
+            } label: {
+                Label(L10n.text(.onboardingOpenInputMonitoringSettings), systemImage: "gearshape.fill")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(tokens.accent)
+            .controlSize(.large)
+        }
+
+        Button {
+            PermissionManager.revealAppInFinder()
+        } label: {
+            Label(L10n.text(.onboardingRevealAppInFinder), systemImage: "folder")
+        }
+        .controlSize(.large)
+
+        Button {
+            appState.refreshPermissions()
+            permissionStatusStore.refresh()
+        } label: {
+            Label(L10n.text(.refreshStatus), systemImage: "arrow.clockwise")
+        }
+        .controlSize(.large)
+    }
+
     private func feelPresetCard(_ preset: OnboardingFeelPreset) -> some View {
         let isSelected = (selectedFeelPreset == preset)
         let cardFill: Color = isSelected
-            ? Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.12)
+            ? tokens.accent.opacity(colorScheme == .dark ? 0.22 : 0.12)
             : Color(nsColor: .controlBackgroundColor).opacity(colorScheme == .dark ? 0.55 : 0.85)
         let borderColor: Color = isSelected
-            ? Color.accentColor
+            ? tokens.accent
             : Color(nsColor: .separatorColor).opacity(contrast == .increased ? 0.9 : 0.6)
         let borderWidth: CGFloat = isSelected
             ? (contrast == .increased ? 2.5 : 1.75)
@@ -557,29 +617,29 @@ private struct PermissionSetupPopup: View {
                 HStack(spacing: 6) {
                     Image(systemName: preset.sfSymbolName)
                         .font(.title3)
-                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(isSelected ? tokens.accent : Color.secondary)
                         .accessibilityHidden(true)
 
                     Spacer()
 
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .font(.callout)
-                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.5))
+                        .foregroundStyle(isSelected ? tokens.accent : Color.secondary.opacity(0.5))
                         .accessibilityHidden(true)
                 }
 
                 Text(preset.title)
                     .font(.headline)
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Text(preset.badge)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(isSelected ? tokens.accent : Color.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(
-                        (isSelected ? Color.accentColor : Color.secondary)
+                        (isSelected ? tokens.accent : Color.secondary)
                             .opacity(colorScheme == .dark ? 0.20 : 0.12)
                     )
                     .clipShape(Capsule())
@@ -593,18 +653,18 @@ private struct PermissionSetupPopup: View {
                 Spacer(minLength: 0)
             }
             .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 138, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 138, maxHeight: .infinity, alignment: .topLeading)
             .background(cardFill)
+            .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(borderColor, lineWidth: borderWidth)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: borderWidth)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(preset.title). \(preset.subtitle)")
+        .accessibilityLabel("\(preset.title), \(preset.badge). \(preset.subtitle)")
         .accessibilityValue(isSelected ? OnboardingStrings.text(.presetSelectedAccessibilityValue) : "")
         .accessibilityHint(OnboardingStrings.text(.presetCardAccessibilityHint))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
@@ -617,14 +677,14 @@ private struct PermissionSetupPopup: View {
         return HStack(alignment: .top, spacing: 12) {
             Image(systemName: "checkmark.shield.fill")
                 .font(.title3)
-                .foregroundStyle(.green)
+                .foregroundStyle(tokens.statusPositive)
                 .padding(.top, 2)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(L10n.text(.onboardingWhyWeNeedThis))
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(tokens.statusPositive)
                 Text(message)
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.primary)
@@ -633,27 +693,29 @@ private struct PermissionSetupPopup: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.green.opacity(0.14))
+        .background(tokens.statusPositive.opacity(0.14))
+        .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.green.opacity(strokeOpacity), lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                .strokeBorder(tokens.statusPositive.opacity(strokeOpacity), lineWidth: 1.5)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
     }
 
     private func statusPill(granted: Bool) -> some View {
-        HStack(spacing: 6) {
+        let color = granted ? tokens.statusPositive : tokens.statusWarning
+        return HStack(spacing: 6) {
             Image(systemName: granted ? "checkmark.circle.fill" : "clock.fill")
-                .font(.caption2)
+                .font(.caption)
+                .foregroundStyle(color)
                 .accessibilityHidden(true)
             Text(L10n.text(granted ? .onboardingStatusGranted : .onboardingStatusWaiting))
                 .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background((granted ? Color.green : Color.orange).opacity(0.14))
-        .foregroundStyle(granted ? .green : .orange)
+        .background(color.opacity(0.14))
         .clipShape(Capsule())
         .accessibilityElement(children: .combine)
     }
@@ -661,14 +723,14 @@ private struct PermissionSetupPopup: View {
     private func celebrationPill(_ text: String) -> some View {
         HStack(spacing: 5) {
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(tokens.statusPositive)
                 .accessibilityHidden(true)
             Text(text)
                 .font(.caption.weight(.medium))
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        .background(Color.green.opacity(0.12))
+        .background(tokens.statusPositive.opacity(0.12))
         .clipShape(Capsule())
         .accessibilityElement(children: .combine)
     }
@@ -677,7 +739,7 @@ private struct PermissionSetupPopup: View {
         HStack {
             switch step {
             case .accessibility:
-                Button(role: .destructive) {
+                Button {
                     appState.shutdownAndQuit()
                 } label: {
                     Label(L10n.text(.quitApp), systemImage: "power")
@@ -709,45 +771,60 @@ private struct PermissionSetupPopup: View {
 
             switch step {
             case .accessibility:
-                Button {
-                    if reduceMotion {
-                        step = .inputMonitoring
-                    } else {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            step = .inputMonitoring
+                if appState.permissionStatus.minimumGranted {
+                    Button {
+                        if reduceMotion { step = .inputMonitoring }
+                        else { withAnimation(.easeInOut(duration: 0.2)) { step = .inputMonitoring } }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(L10n.text(.next))
+                            Image(systemName: "arrow.right").accessibilityHidden(true)
                         }
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(L10n.text(.next))
-                        Image(systemName: "arrow.right")
+                    .buttonStyle(.borderedProminent)
+                    .tint(tokens.accent)
+                    .controlSize(.large)
+                } else {
+                    Button { } label: {
+                        HStack(spacing: 6) {
+                            Text(L10n.text(.next))
+                            Image(systemName: "arrow.right").accessibilityHidden(true)
+                        }
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .disabled(true)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(!appState.permissionStatus.minimumGranted)
 
             case .inputMonitoring:
-                Button {
-                    appState.startEngineIfPermitted()
-                    if reduceMotion {
-                        step = .celebration
-                    } else {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            step = .celebration
+                let canContinue = appState.permissionStatus.minimumGranted || appState.permissionStatus.canCreateEventTap
+                if canContinue {
+                    Button {
+                        appState.startEngineIfPermitted()
+                        if reduceMotion { step = .celebration }
+                        else { withAnimation(.easeInOut(duration: 0.25)) { step = .celebration } }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(appState.permissionStatus.inputMonitoringGranted
+                                 ? L10n.text(.next)
+                                 : L10n.text(.onboardingSkipOptionalInput))
+                            Image(systemName: "arrow.right").accessibilityHidden(true)
                         }
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(appState.permissionStatus.inputMonitoringGranted
-                             ? L10n.text(.next)
-                             : L10n.text(.onboardingSkipOptionalInput))
-                        Image(systemName: "arrow.right")
+                    .buttonStyle(.borderedProminent)
+                    .tint(tokens.accent)
+                    .controlSize(.large)
+                } else {
+                    Button { } label: {
+                        HStack(spacing: 6) {
+                            Text(L10n.text(.onboardingSkipOptionalInput))
+                            Image(systemName: "arrow.right").accessibilityHidden(true)
+                        }
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .disabled(true)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(!appState.permissionStatus.allGranted)
 
             case .celebration:
                 Button {
@@ -784,7 +861,12 @@ private struct OnboardingMouseTestView: View {
     @State private var lastScrollDirectionUp: Bool?
     @State private var lastObservedButton: Int?
     @State private var scrollActivityPulse: Bool = false
+    @State private var pulseDeadline: Date = .distantPast
     @State private var pulseResetTask: Task<Void, Never>?
+
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(theme: appState.config.theme, colorScheme: colorScheme, contrast: contrast)
+    }
 
     private let previewButtons: [Int] = [3, 4, 2]
 
@@ -816,7 +898,8 @@ private struct OnboardingMouseTestView: View {
 
                 HStack(spacing: 5) {
                     Image(systemName: smoothEnabled ? "waveform.path" : "dial.low")
-                        .font(.caption2)
+                        .font(.caption)
+                        .foregroundStyle(smoothEnabled ? tokens.accent : Color.secondary)
                         .accessibilityHidden(true)
                     Text(
                         smoothEnabled
@@ -824,11 +907,11 @@ private struct OnboardingMouseTestView: View {
                             : OnboardingStrings.text(.mouseTestClassicActive)
                     )
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
-                .background((smoothEnabled ? Color.accentColor : Color.secondary).opacity(0.15))
-                .foregroundStyle(smoothEnabled ? Color.accentColor : Color.secondary)
+                .background((smoothEnabled ? tokens.accent : Color.secondary).opacity(0.15))
                 .clipShape(Capsule())
             }
 
@@ -847,11 +930,11 @@ private struct OnboardingMouseTestView: View {
         }
         .padding(14)
         .background(cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(nsColor: .separatorColor).opacity(borderOpacity), lineWidth: contrast == .increased ? 1.5 : 1)
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(borderOpacity), lineWidth: contrast == .increased ? 1.5 : 1)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(OnboardingStrings.text(.mouseTestAreaAccessibilityLabel))
         .onAppear {
@@ -885,7 +968,7 @@ private struct OnboardingMouseTestView: View {
                 ForEach(1...14, id: \.self) { index in
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(index % 2 == 0 ? Color.accentColor.opacity(0.7) : Color.secondary.opacity(0.45))
+                            .fill(index % 2 == 0 ? tokens.accent.opacity(0.7) : Color.secondary.opacity(0.45))
                             .frame(width: 6, height: 6)
                             .accessibilityHidden(true)
 
@@ -896,14 +979,14 @@ private struct OnboardingMouseTestView: View {
                         Spacer()
 
                         Text(String(format: "%02d", index))
-                            .font(.caption2.monospacedDigit())
+                            .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(index % 2 == 0 ? Color.accentColor.opacity(0.06) : Color.clear)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(index % 2 == 0 ? tokens.accent.opacity(0.06) : Color.clear)
                     )
                 }
             }
@@ -912,14 +995,14 @@ private struct OnboardingMouseTestView: View {
         .frame(maxWidth: .infinity)
         .frame(height: 118)
         .background(insetFill)
+        .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 9)
-                .stroke(
-                    scrollActivityPulse ? Color.accentColor.opacity(0.75) : Color(nsColor: .separatorColor).opacity(0.45),
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                .strokeBorder(
+                    scrollActivityPulse ? tokens.accent.opacity(0.75) : Color(nsColor: .separatorColor).opacity(0.45),
                     lineWidth: scrollActivityPulse ? 1.5 : 1
                 )
         }
-        .clipShape(RoundedRectangle(cornerRadius: 9))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: scrollActivityPulse)
     }
 
@@ -938,7 +1021,7 @@ private struct OnboardingMouseTestView: View {
             HStack(spacing: 6) {
                 if let up = lastScrollDirectionUp, scrollActivityPulse {
                     Image(systemName: up ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(tokens.accent)
                         .accessibilityHidden(true)
                     Text(
                         up
@@ -947,16 +1030,17 @@ private struct OnboardingMouseTestView: View {
                     )
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 } else if let summary = activeButtonSummary {
                     Image(systemName: "hand.tap.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(tokens.statusPositive)
                         .accessibilityHidden(true)
                     Text("\(OnboardingStrings.text(.mouseTestLastButtonLabel)): \(summary)")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .truncationMode(.tail)
+                        .help(summary)
                 } else {
                     Image(systemName: "cursorarrow.click.2")
                         .foregroundStyle(.secondary)
@@ -969,7 +1053,7 @@ private struct OnboardingMouseTestView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 235, alignment: .topLeading)
+        .frame(minWidth: 220, maxWidth: 290, alignment: .topLeading)
     }
 
     private func buttonActivityPill(buttonNumber: Int) -> some View {
@@ -978,8 +1062,8 @@ private struct OnboardingMouseTestView: View {
 
         return HStack(spacing: 6) {
             Image(systemName: isPressed ? "record.circle.fill" : "circle")
-                .font(.caption2)
-                .foregroundStyle(isPressed ? Color.accentColor : Color.secondary)
+                .font(.caption)
+                .foregroundStyle(isPressed ? tokens.accent : Color.secondary)
                 .accessibilityHidden(true)
 
             Text(title)
@@ -990,30 +1074,39 @@ private struct OnboardingMouseTestView: View {
             Spacer()
 
             Text(MouseButtonLabel.shortBadge(for: buttonNumber))
-                .font(.caption2.monospacedDigit().weight(.medium))
-                .foregroundStyle(isPressed ? Color.accentColor : Color.secondary)
+                .font(.caption.monospacedDigit().weight(.medium))
+                .foregroundStyle(isPressed ? tokens.accent : Color.secondary)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(isPressed ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.08))
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isPressed ? tokens.accent.opacity(0.16) : tokens.surfaceControl)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(isPressed ? Color.accentColor.opacity(0.7) : Color.clear, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(isPressed ? tokens.accent.opacity(0.7) : Color.clear, lineWidth: 1)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isPressed)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(isPressed ? L10n.text(.active) : "")
+        .accessibilityAddTraits(.updatesFrequently)
     }
 
     private func triggerScrollPulse() {
         scrollActivityPulse = true
-        pulseResetTask?.cancel()
+        pulseDeadline = Date().addingTimeInterval(0.9)
+        guard pulseResetTask == nil else { return }
         pulseResetTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(900))
-            guard !Task.isCancelled else { return }
-            scrollActivityPulse = false
+            while !Task.isCancelled {
+                let remaining = pulseDeadline.timeIntervalSinceNow
+                if remaining <= 0 {
+                    scrollActivityPulse = false
+                    pulseResetTask = nil
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(Int((remaining * 1000).rounded(.up))))
+            }
         }
     }
 }

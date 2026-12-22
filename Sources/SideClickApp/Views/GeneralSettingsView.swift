@@ -1,9 +1,13 @@
 import AppKit
+import ServiceManagement
 import SideClickCore
 import SwiftUI
 
 struct GeneralSettingsView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showResetConfirmation = false
 
     // Birleştirilmiş Hakkında & İletişim (Mail üzerinden geri bildirim) durumu
@@ -20,10 +24,12 @@ struct GeneralSettingsView: View {
         appState.config.theme
     }
 
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(theme: theme, colorScheme: colorScheme, contrast: contrast)
+    }
+
     private var appVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.3"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "16"
-        return "\(short) (\(build))"
+        SideClickTokens.formattedAppVersion
     }
 
     var body: some View {
@@ -58,6 +64,8 @@ struct GeneralSettingsView: View {
                                 in: 0.2...1.0,
                                 step: 0.05
                             )
+                            .accessibilityLabel(L10n.text(.themeGlassIntensityLabel))
+                            .accessibilityValue("\(Int((safeGlassIntensity * 100).rounded()))%")
                         }
                     }
 
@@ -66,7 +74,7 @@ struct GeneralSettingsView: View {
                             .font(.callout.weight(.medium))
 
                         LazyVGrid(
-                            columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
+                            columns: [GridItem(.adaptive(minimum: 120), spacing: 10)],
                             spacing: 10
                         ) {
                             ForEach(AppAccentColor.allCases) { colorOption in
@@ -91,43 +99,24 @@ struct GeneralSettingsView: View {
                 // 2. Hızlı Kontroller: Global Duraklatma Kısayolu ve Buzlu Cam Mini HUD
                 Section(L10n.text(.hudSectionTitle)) {
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .center, spacing: 10) {
-                            Text(L10n.text(.pauseHotkeyLabel))
-                                .font(.callout.weight(.medium))
-
-                            Spacer()
-
-                            ShortcutRecorderView(
-                                keyCombo: Binding(
-                                    get: { appState.config.pauseHotkey },
-                                    set: { newCombo in
-                                        guard let newCombo else {
-                                            pauseHotkeyValidationError = nil
-                                            appState.setPauseHotkey(nil)
-                                            return
-                                        }
-                                        if appState.setPauseHotkey(newCombo) {
-                                            pauseHotkeyValidationError = nil
-                                        } else {
-                                            pauseHotkeyValidationError = L10n.text(.pauseHotkeyRequiresModifier)
-                                        }
-                                    }
-                                ),
-                                onSystemActionCaptured: nil
-                            )
-
-                            Button(L10n.text(.pauseHotkeyResetDefault)) {
-                                pauseHotkeyValidationError = nil
-                                appState.setPauseHotkey(AppConfig.defaultPauseHotkey)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .center, spacing: 10) {
+                                Text(L10n.text(.pauseHotkeyLabel))
+                                    .font(.callout.weight(.medium))
+                                Spacer()
+                                pauseHotkeyControls
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(L10n.text(.pauseHotkeyLabel))
+                                    .font(.callout.weight(.medium))
+                                pauseHotkeyControls
+                            }
                         }
 
                         if let errorText = pauseHotkeyValidationError {
                             Label(errorText, systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(tokens.statusWarning)
                         }
 
                         Text(L10n.text(.pauseHotkeyDesc))
@@ -188,16 +177,23 @@ struct GeneralSettingsView: View {
                     ))
 
                     if let error = appState.launchAtLogin.lastError {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.orange)
+                        HStack(spacing: 8) {
+                            Label(error, systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(tokens.statusWarning)
+                            Spacer()
+                            Button(L10n.text(.openLoginItemsButton)) {
+                                SMAppService.openSystemSettingsLoginItems()
+                            }
+                            .controlSize(.small)
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(L10n.text(.generalMenuBarIconLabel))
                             Spacer()
-                            Picker("", selection: Binding(
+                            Picker(L10n.text(.generalMenuBarIconLabel), selection: Binding(
                                 get: { !appState.config.hideMenuBarIcon },
                                 set: { shouldShow in appState.setHideMenuBarIcon(!shouldShow) }
                             )) {
@@ -206,7 +202,8 @@ struct GeneralSettingsView: View {
                             }
                             .pickerStyle(.segmented)
                             .labelsHidden()
-                            .frame(width: 200)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .accessibilityLabel(L10n.text(.generalMenuBarIconLabel))
                         }
                         Text(L10n.text(.generalHideMenuBarIconDesc))
                             .font(.caption)
@@ -242,12 +239,12 @@ struct GeneralSettingsView: View {
                                      : L10n.text(.updateCheckButton))
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                         .disabled(appState.isCheckingForUpdates)
 
                         Spacer()
 
-                        Text("v\(appVersion)")
+                        Text(appVersion)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -265,29 +262,15 @@ struct GeneralSettingsView: View {
 
                 // 5. Yedekleme ve Sıfırlama (US-12.1: Tam & Seçici .sideclick.json Yedekleme)
                 Section(L10n.text(.generalSectionBackup)) {
-                    HStack(spacing: 12) {
-                        Menu {
-                            ForEach(BackupExportScope.allCases) { scope in
-                                Button(scope.title) {
-                                    appState.exportBackupWithPanel(scope: scope)
-                                }
-                            }
-                        } label: {
-                            Label(BackupStrings.text(.exportFullBackup), systemImage: "square.and.arrow.up")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            backupTransferControls
+                            Spacer()
+                            backupResetControl
                         }
-
-                        Button {
-                            appState.importBackupWithPanel()
-                        } label: {
-                            Label(BackupStrings.text(.importBackup), systemImage: "square.and.arrow.down")
-                        }
-
-                        Spacer()
-
-                        Button(role: .destructive) {
-                            showResetConfirmation = true
-                        } label: {
-                            Label(L10n.text(.generalResetAll), systemImage: "arrow.counterclockwise")
+                        VStack(alignment: .leading, spacing: 8) {
+                            backupTransferControls
+                            backupResetControl
                         }
                     }
 
@@ -307,7 +290,7 @@ struct GeneralSettingsView: View {
                     if let statusMessage = appState.statusMessage {
                         Text(statusMessage)
                             .font(.caption)
-                            .foregroundStyle(theme.accentColor.swiftUIColor)
+                            .foregroundStyle(tokens.accent)
                     }
                 }
 
@@ -323,12 +306,13 @@ struct GeneralSettingsView: View {
                     HStack(spacing: 12) {
                         ZStack {
                             Circle()
-                                .fill(theme.accentColor.swiftUIColor.opacity(0.18))
+                                .fill(tokens.accentSoft)
                                 .frame(width: 36, height: 36)
                             Image(systemName: "envelope.fill")
                                 .font(.callout)
-                                .foregroundStyle(theme.accentColor.swiftUIColor)
+                                .foregroundStyle(tokens.accent)
                         }
+                        .accessibilityHidden(true)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(DeveloperContact.developerName)
@@ -355,7 +339,7 @@ struct GeneralSettingsView: View {
                         } label: {
                             Label(L10n.text(.contactEmailMeButton), systemImage: "paperplane.fill")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                         .controlSize(.small)
                     }
                     .padding(.vertical, 4)
@@ -386,20 +370,22 @@ struct GeneralSettingsView: View {
                                 .scrollContentBackground(.hidden)
                                 .padding(8)
                                 .frame(minHeight: 96)
-                                .background(Color.secondary.opacity(0.08))
+                                .background(tokens.surfaceControl)
+                                .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous))
                                 .overlay {
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                                        .strokeBorder(tokens.borderStrong, lineWidth: 1)
                                 }
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .accessibilityLabel(L10n.text(.contactMessagePlaceholder))
 
                             if feedbackMessage.isEmpty {
                                 Text(L10n.text(.contactMessagePlaceholder))
                                     .font(.body)
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(.secondary)
                                     .padding(.horizontal, 13)
                                     .padding(.vertical, 10)
                                     .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
                             }
                         }
 
@@ -410,7 +396,7 @@ struct GeneralSettingsView: View {
                             if let contactNoticeText {
                                 Label(contactNoticeText, systemImage: "checkmark.circle.fill")
                                     .font(.caption)
-                                    .foregroundStyle(.green)
+                                    .foregroundStyle(tokens.statusPositive)
                             }
 
                             Spacer()
@@ -421,7 +407,8 @@ struct GeneralSettingsView: View {
                                 Label(L10n.text(.contactSendViaMailButton), systemImage: "envelope.badge.fill")
                             }
                             .buttonStyle(.borderedProminent)
-                            .controlSize(.regular)
+                            .tint(tokens.accent)
+                            .controlSize(.small)
                         }
                     }
                     .padding(.vertical, 4)
@@ -430,18 +417,16 @@ struct GeneralSettingsView: View {
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
-            .onAppear {
-                if appState.scrollToAboutContactToken > 0 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                        withAnimation {
-                            proxy.scrollTo(Self.aboutContactSectionID, anchor: .bottom)
-                        }
-                    }
-                }
-            }
-            .onChange(of: appState.scrollToAboutContactToken) { _ in
-                withAnimation {
+            .task(id: appState.scrollToAboutContactToken) {
+                guard appState.scrollToAboutContactToken > 0 else { return }
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled else { return }
+                if reduceMotion {
                     proxy.scrollTo(Self.aboutContactSectionID, anchor: .bottom)
+                } else {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        proxy.scrollTo(Self.aboutContactSectionID, anchor: .bottom)
+                    }
                 }
             }
         }
@@ -479,6 +464,67 @@ struct GeneralSettingsView: View {
         contactNoticeText = L10n.text(.contactEmailCopied)
     }
 
+    private var pauseHotkeyControls: some View {
+        HStack(spacing: 8) {
+            ShortcutRecorderView(
+                keyCombo: Binding(
+                    get: { appState.config.pauseHotkey },
+                    set: { newCombo in
+                        guard let newCombo else {
+                            pauseHotkeyValidationError = nil
+                            appState.setPauseHotkey(nil)
+                            return
+                        }
+                        if appState.setPauseHotkey(newCombo) {
+                            pauseHotkeyValidationError = nil
+                        } else {
+                            pauseHotkeyValidationError = L10n.text(.pauseHotkeyRequiresModifier)
+                        }
+                    }
+                ),
+                onSystemActionCaptured: nil
+            )
+
+            Button(L10n.text(.pauseHotkeyResetDefault)) {
+                pauseHotkeyValidationError = nil
+                appState.setPauseHotkey(AppConfig.defaultPauseHotkey)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+    }
+
+    private var backupTransferControls: some View {
+        HStack(spacing: 10) {
+            Menu {
+                ForEach(BackupExportScope.allCases) { scope in
+                    Button(scope.title) {
+                        appState.exportBackupWithPanel(scope: scope)
+                    }
+                }
+            } label: {
+                Label(BackupStrings.text(.exportFullBackup), systemImage: "square.and.arrow.up")
+            }
+            .controlSize(.small)
+
+            Button {
+                appState.importBackupWithPanel()
+            } label: {
+                Label(BackupStrings.text(.importBackup), systemImage: "square.and.arrow.down")
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private var backupResetControl: some View {
+        Button(role: .destructive) {
+            showResetConfirmation = true
+        } label: {
+            Label(L10n.text(.generalResetAll), systemImage: "arrow.counterclockwise")
+        }
+        .controlSize(.small)
+    }
+
     private func colorSwatchButton(_ option: AppAccentColor) -> some View {
         let isSelected = (theme.accentColor == option)
         let color = option.swiftUIColor
@@ -497,6 +543,7 @@ struct GeneralSettingsView: View {
                             .foregroundStyle(.white)
                     }
                 }
+                .accessibilityHidden(true)
 
                 Text(option.title)
                     .font(.caption.weight(isSelected ? .semibold : .regular))
@@ -507,14 +554,15 @@ struct GeneralSettingsView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(isSelected ? color.opacity(0.18) : Color.secondary.opacity(0.08))
+            .background(isSelected ? color.opacity(0.18) : tokens.surfaceControl)
+            .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 9)
-                    .stroke(isSelected ? color : Color.secondary.opacity(0.22), lineWidth: isSelected ? 1.5 : 1)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                    .strokeBorder(isSelected ? color : tokens.borderSubtle, lineWidth: isSelected ? 1.5 : 1)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

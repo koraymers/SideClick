@@ -38,16 +38,21 @@ struct VisualMouseMapView: View {
                     HStack(spacing: 8) {
                         Text(L10n.text(.mouseMapTitle))
                             .font(.headline)
-                        SCKbdCap(
-                            text: "\(activeShortcutsCount)",
-                            tokens: tokens,
-                            isActive: isHighlighted
-                        )
+                        Text("\(activeShortcutsCount)")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(isHighlighted ? tokens.accent : .secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(isHighlighted ? tokens.accentSoft : tokens.surfaceControl))
+                            .overlay {
+                                Capsule().strokeBorder(isHighlighted ? tokens.accentBorder : tokens.borderSubtle, lineWidth: 1)
+                            }
                     }
                     Text(L10n.text(.mouseMapSubtitle))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                        .help(L10n.text(.mouseMapSubtitle))
                 }
 
                 Spacer(minLength: 8)
@@ -59,7 +64,7 @@ struct VisualMouseMapView: View {
                         tokens: tokens,
                         pulse: true
                     )
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
                 } else {
                     SCStatusPill(
                         title: L10n.text(.mouseMapPressToTestHint),
@@ -68,7 +73,7 @@ struct VisualMouseMapView: View {
                     )
                 }
             }
-            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.8), value: activePressedButtons)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: activePressedButtons)
         } content: {
             VStack(spacing: 14) {
                 // Algılanan fare donanımı & Hazır Şablonlar üst kontrol şeridi
@@ -81,18 +86,22 @@ struct VisualMouseMapView: View {
                                 Image(systemName: "computermouse.fill")
                                     .font(.caption)
                                     .foregroundStyle(tokens.accent)
+                                    .accessibilityHidden(true)
                             }
                             Text(mouse.productName)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
+                                .help(mouse.productName)
                             Text("•")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
                             Text(MouseHardwareUIStrings.extraButtonsSummary(extraCount: mouse.extraButtonCount))
                                 .font(.caption.weight(.medium).monospacedDigit())
                                 .foregroundStyle(tokens.accent)
                                 .lineLimit(1)
+                                .help(MouseHardwareUIStrings.extraButtonsSummary(extraCount: mouse.extraButtonCount))
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
@@ -100,7 +109,7 @@ struct VisualMouseMapView: View {
                             Capsule().fill(tokens.surfaceControl)
                         )
                         .overlay {
-                            Capsule().stroke(tokens.borderSubtle, lineWidth: 1)
+                            Capsule().strokeBorder(tokens.borderSubtle, lineWidth: 1)
                         }
 
                         Button {
@@ -111,15 +120,18 @@ struct VisualMouseMapView: View {
                         }
                         .buttonStyle(.borderless)
                         .help(MouseHardwareUIStrings.text(.rescanMouseButton))
+                        .accessibilityLabel(MouseHardwareUIStrings.text(.rescanMouseButton))
                     } else {
                         HStack(spacing: 6) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.caption)
                                 .foregroundStyle(tokens.statusWarning)
+                                .accessibilityHidden(true)
                             Text(MouseHardwareUIStrings.text(.noMouseDetectedTitle))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                                .help(MouseHardwareUIStrings.text(.noMouseDetectedTitle))
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
@@ -144,8 +156,9 @@ struct VisualMouseMapView: View {
                                 .font(.callout.weight(.medium))
                                 .foregroundStyle(tokens.accent)
                             Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(tokens.accent)
+                                .accessibilityHidden(true)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
@@ -227,28 +240,28 @@ struct VisualMouseMapView: View {
                     Label(L10n.text(.mappingsAddNew), systemImage: "plus.circle.fill")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .tint(tokens.accent)
                 .controlSize(.regular)
 
                 // Ekstra Fare Tuşları (Button 5...31) — bağlı farede 5'ten fazla tuş varsa veya canlı basılıyorsa gösterilir
                 if detectedMouse != nil && !model.extraButtons.isEmpty {
-                    Divider()
-                        .opacity(0.5)
-
-                    HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(L10n.text(.mouseMapExtraButtonsTitle))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
 
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(model.extraButtons) { extra in
-                                    extraButtonChip(extra)
-                                }
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 110), spacing: 8)],
+                            alignment: .leading,
+                            spacing: 8
+                        ) {
+                            ForEach(model.extraButtons) { extra in
+                                extraButtonChip(extra)
                             }
                         }
                     }
+                    .padding(.top, 2)
                 }
             }
         }
@@ -355,15 +368,15 @@ struct VisualMouseMapView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     Text("L")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
                         .frame(width: 44, height: 64, alignment: .center)
                     Rectangle()
                         .fill(tokens.borderSubtle)
                         .frame(width: 1, height: 74)
                     Text("R")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
                         .frame(width: 44, height: 64, alignment: .center)
                 }
                 .padding(.top, 8)
@@ -377,7 +390,6 @@ struct VisualMouseMapView: View {
                 // Alt gövde: Logitech fare algılandıysa resmi marka rozeti, aksi halde ince çizgi
                 if detectedMouse?.isLogitech == true {
                     LogitechBrandBadge(compact: true)
-                        .scaleEffect(0.78)
                         .padding(.bottom, 14)
                 } else {
                     Capsule()
@@ -388,6 +400,7 @@ struct VisualMouseMapView: View {
             }
             .frame(width: 112, height: 184)
             .allowsHitTesting(false)
+            .accessibilityHidden(true)
 
             // Orta Tekerlek / M3 Hotspot (button 2 — bağlı farede varsa)
             if model.showsMiddleButton {
@@ -415,7 +428,7 @@ struct VisualMouseMapView: View {
                                 }
                             }
                         }
-                        .shadow(color: isM3Pressed ? tokens.accent : .clear, radius: isM3Pressed ? 12 : 0)
+                        .shadow(color: isM3Pressed ? tokens.accentGlow : .clear, radius: isM3Pressed ? 12 : 0)
                         .scaleEffect(isM3Pressed ? 1.14 : (hoveredButton == 2 ? 1.06 : 1.0))
                 }
                 .offset(x: 0, y: -48)
@@ -438,7 +451,7 @@ struct VisualMouseMapView: View {
                                     lineWidth: isM5Pressed ? 2.2 : 1.2
                                 )
                         }
-                        .shadow(color: isM5Pressed ? tokens.accent : .clear, radius: isM5Pressed ? 12 : 0)
+                        .shadow(color: isM5Pressed ? tokens.accentGlow : .clear, radius: isM5Pressed ? 12 : 0)
                         .scaleEffect(isM5Pressed ? 1.18 : (hoveredButton == 4 ? 1.08 : 1.0))
                 }
                 .offset(x: -57, y: -18)
@@ -461,13 +474,13 @@ struct VisualMouseMapView: View {
                                     lineWidth: isM4Pressed ? 2.2 : 1.2
                                 )
                         }
-                        .shadow(color: isM4Pressed ? tokens.accent : .clear, radius: isM4Pressed ? 12 : 0)
+                        .shadow(color: isM4Pressed ? tokens.accentGlow : .clear, radius: isM4Pressed ? 12 : 0)
                         .scaleEffect(isM4Pressed ? 1.18 : (hoveredButton == 3 ? 1.08 : 1.0))
                 }
                 .offset(x: -57, y: 20)
             }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.2, dampingFraction: 0.65), value: activePressedButtons)
+        .animation(reduceMotion ? nil : .spring(response: 0.18, dampingFraction: 1.0), value: activePressedButtons)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoveredButton)
     }
 
@@ -495,6 +508,7 @@ struct VisualMouseMapView: View {
         } label: {
             visual()
                 .padding(4)
+                .frame(minWidth: 24, minHeight: 36)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -531,10 +545,11 @@ struct VisualMouseMapView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .help(shortButtonName(for: state.buttonNumber))
 
                     if state.additionalVariantsCount > 0 {
                         Text("+\(state.additionalVariantsCount)")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(tokens.accent)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
@@ -551,18 +566,22 @@ struct VisualMouseMapView: View {
                         Image(systemName: mapping.action.sfSymbolName)
                             .font(.caption)
                             .foregroundStyle(isPressed ? tokens.accent : (mapping.isEnabled ? tokens.accent : .secondary))
+                            .accessibilityHidden(true)
                         Text(mapping.action.displayTitle)
                             .font(.callout.weight(.semibold))
                             .foregroundStyle(mapping.isEnabled ? .primary : .secondary)
                             .lineLimit(1)
+                            .help(mapping.action.displayTitle)
                     } else {
                         Image(systemName: "plus.circle.dashed")
                             .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         Text(L10n.text(.mouseMapClickToBind))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .help(L10n.text(.mouseMapClickToBind))
                     }
 
                     if alignment == .leading { Spacer(minLength: 0) }
@@ -570,25 +589,26 @@ struct VisualMouseMapView: View {
 
                 if let note = state.primaryMapping?.note, !note.isEmpty {
                     Text(note)
-                        .font(.caption2)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .help(note)
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity)
             .background {
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
                     .fill(
                         isPressed
-                            ? tokens.accentSoft.opacity(1.3)
+                            ? tokens.accent.opacity(tokens.isDark ? 0.30 : 0.22)
                             : (isHovered ? tokens.surfaceCardElevated : tokens.surfaceControl)
                     )
             }
             .overlay {
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                    .stroke(
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
+                    .strokeBorder(
                         isPressed
                             ? tokens.accent
                             : (isHovered ? tokens.accentBorder : tokens.borderSubtle),
@@ -597,7 +617,9 @@ struct VisualMouseMapView: View {
             }
             .shadow(color: isPressed ? tokens.accentGlow : .clear, radius: isPressed ? 10 : 0)
             .scaleEffect(isPressed ? 1.02 : 1.0)
-            .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isPressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
+            .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering in
@@ -619,19 +641,24 @@ struct VisualMouseMapView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(state.isActive ? .primary : .secondary)
                     .lineLimit(1)
+                    .help(state.primaryMapping?.action.displayTitle ?? L10n.text(.mouseMapClickToBind))
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
                     .fill(isPressed ? tokens.accentSoft : tokens.surfaceControl)
             )
             .overlay {
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                    .stroke(isPressed ? tokens.accent : tokens.borderSubtle, lineWidth: isPressed ? 1.5 : 1)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
+                    .strokeBorder(isPressed ? tokens.accent : tokens.borderSubtle, lineWidth: isPressed ? 1.5 : 1)
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isPressed)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(MouseButtonLabel.title(for: state.buttonNumber))
+        .accessibilityValue(state.primaryMapping?.action.displayTitle ?? L10n.text(.mouseMapUnassigned))
+        .accessibilityHint(L10n.text(.mouseMapClickToBind))
     }
 
     private func shortButtonName(for buttonNumber: Int) -> String {

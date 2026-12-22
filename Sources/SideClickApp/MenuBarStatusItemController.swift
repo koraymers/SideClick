@@ -113,26 +113,32 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
 
         if let button = item.button {
             let symbolName: String
+            let stateText: String
             if !permissionStatus.minimumGranted || tapHealthStatus.requiresAttention {
                 symbolName = "exclamationmark.triangle"
+                stateText = L10n.text(.permissionRequired)
             } else if config.isPaused || tapState != .running {
                 symbolName = "computermouse"
+                stateText = L10n.text(.paused)
             } else {
                 symbolName = "computermouse.fill"
+                stateText = L10n.text(.active)
             }
+            let fullDescription = "\(L10n.text(.appName)) — \(stateText)"
             let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
             let baseImage = NSImage(
                 systemSymbolName: symbolName,
-                accessibilityDescription: L10n.text(.appName)
+                accessibilityDescription: fullDescription
             ) ?? NSImage(
                 systemSymbolName: "cursorarrow.click.2",
-                accessibilityDescription: L10n.text(.appName)
+                accessibilityDescription: fullDescription
             )
             let image = baseImage?.withSymbolConfiguration(symbolConfig) ?? baseImage
             image?.isTemplate = true
             button.image = image
-            button.title = image == nil ? "SC" : ""
-            button.toolTip = L10n.text(.appName)
+            button.title = image == nil ? L10n.text(.appName) : ""
+            button.toolTip = fullDescription
+            button.setAccessibilityLabel(fullDescription)
         }
     }
 
@@ -168,9 +174,15 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
 
         if appState.tapHealthStatus.requiresAttention {
             let alertItem = makeItem(
-                title: "⚠️ \(CoreResilienceStrings.text(.whatHappenedLabel))",
+                title: CoreResilienceStrings.text(.whatHappenedLabel),
                 action: #selector(showTapHealthExplanationAction)
             )
+            let warningImage = NSImage(
+                systemSymbolName: "exclamationmark.triangle",
+                accessibilityDescription: CoreResilienceStrings.text(.whatHappenedLabel)
+            )
+            warningImage?.isTemplate = true
+            alertItem.image = warningImage
             menu.addItem(alertItem)
         }
 

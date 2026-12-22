@@ -3,16 +3,28 @@ import SwiftUI
 
 struct PointerSettingsView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
     @State private var showAdvanced: Bool = false
+    @State private var showResetConfirm: Bool = false
 
     private var pointer: PointerConfig {
         appState.config.pointer
     }
 
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(
+            theme: appState.config.theme,
+            colorScheme: colorScheme,
+            contrast: contrast
+        )
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
+            VStack(alignment: .leading, spacing: SideClickTokens.Space.lg) {
+                HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(PointerStrings.text(.pointerHeaderTitle))
                             .font(.title2.weight(.semibold))
@@ -22,53 +34,84 @@ struct PointerSettingsView: View {
                     }
                     Spacer()
                     Button {
-                        appState.resetPointerToDefaults()
+                        showResetConfirm = true
                     } label: {
                         Label(PointerStrings.text(.resetToDefaultsTitle), systemImage: "arrow.counterclockwise")
                     }
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .accessibilityHint(PointerStrings.text(.resetToDefaultsAccessibilityHint))
                 }
 
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Toggle(PointerStrings.text(.pointerEnableToggle), isOn: Binding(
-                            get: { pointer.isEnabled },
-                            set: { val in appState.updatePointer { $0.isEnabled = val } }
-                        ))
-
-                        Divider()
-
+                SCSectionCard(tokens: tokens, highlighted: pointer.isEnabled) {
+                    Toggle(PointerStrings.text(.pointerEnableToggle), isOn: Binding(
+                        get: { pointer.isEnabled },
+                        set: { val in appState.updatePointer { $0.isEnabled = val } }
+                    ))
+                    .font(.headline)
+                } content: {
+                    VStack(alignment: .leading, spacing: 10) {
                         Text(PointerStrings.text(.presetsSectionTitle))
                             .font(.callout.weight(.medium))
-                        HStack(spacing: 10) {
+
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 150), spacing: 10)],
+                            spacing: 10
+                        ) {
                             ForEach(PointerPreset.allCases) { preset in
+                                let isSelected = (pointer.preset == preset)
                                 Button {
                                     appState.applyPointerPreset(preset)
                                 } label: {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(preset.localizedTitle())
-                                            .font(.callout.weight(.semibold))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack(spacing: 6) {
+                                            Text(preset.localizedTitle())
+                                                .font(.callout.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Spacer()
+                                            if isSelected {
+                                                Image(systemName: "checkmark.circle.fill")
+                                                    .font(.caption)
+                                                    .foregroundStyle(tokens.accent)
+                                                    .accessibilityHidden(true)
+                                            }
+                                        }
                                         Text(preset.localizedDescription())
-                                            .font(.caption2)
+                                            .font(.caption)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
                                     }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(8)
-                                    .background(pointer.preset == preset ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.08))
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
+                                    .padding(10)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                                            .fill(isSelected ? tokens.accentSoft : tokens.surfaceControl)
+                                    )
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                                            .strokeBorder(
+                                                isSelected ? tokens.accent : tokens.borderSubtle,
+                                                lineWidth: isSelected ? 1.5 : 1
+                                            )
+                                    }
                                 }
                                 .buttonStyle(.plain)
+                                .help("\(preset.localizedTitle()) — \(preset.localizedDescription())")
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel("\(preset.localizedTitle()), \(preset.localizedDescription())")
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
                             }
                         }
                     }
-                    .padding(6)
                 }
 
-                GroupBox {
+                SCSectionCard(tokens: tokens, highlighted: pointer.sniperModeEnabled) {
+                    Text(PointerStrings.text(.precisionModeSectionTitle))
+                        .font(.headline)
+                } content: {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(PointerStrings.text(.precisionModeSectionTitle))
-                            .font(.headline)
                         Toggle(PointerStrings.text(.precisionModeToggle), isOn: Binding(
                             get: { pointer.sniperModeEnabled },
                             set: { val in appState.updatePointer { $0.sniperModeEnabled = val } }
@@ -82,7 +125,7 @@ struct PointerSettingsView: View {
                                 Text(PointerStrings.text(.slowdownAmountLabel))
                                 Spacer()
                                 Text("\(pointer.sniperReductionPercent)%")
-                                    .monospacedDigit()
+                                    .font(.callout.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                             Slider(
@@ -93,65 +136,87 @@ struct PointerSettingsView: View {
                                 in: 30...70,
                                 step: 5
                             )
+                            .tint(tokens.accent)
+                            .accessibilityLabel(PointerStrings.text(.slowdownAmountLabel))
+                            .accessibilityValue(PointerStrings.slowdownSummary(reductionPercent: pointer.sniperReductionPercent))
+                            .accessibilityHint(PointerStrings.text(.slowdownAmountAccessibilityHint))
                         }
                     }
-                    .padding(6)
                 }
 
-                DisclosureGroup(QuickWinsStrings.text(.advancedDisclosureHeader), isExpanded: $showAdvanced) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text(PointerStrings.text(.pointerSpeedLabel))
-                            Spacer()
-                            Text(String(format: "%.2fx", pointer.speedMultiplier))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        Slider(
-                            value: Binding(
-                                get: { pointer.speedMultiplier },
-                                set: { val in appState.updatePointer { $0.speedMultiplier = val } }
-                            ),
-                            in: 0.25...3.0,
-                            step: 0.05
-                        )
-
-                        Toggle(PointerStrings.text(.disableAccelerationToggle), isOn: Binding(
-                            get: { pointer.disableAcceleration },
-                            set: { val in appState.updatePointer { $0.disableAcceleration = val } }
-                        ))
-                        Text(PointerStrings.text(.disableAccelerationDesc))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        if !pointer.disableAcceleration {
+                SCSectionCard(tokens: tokens) {
+                    DisclosureGroup(QuickWinsStrings.text(.advancedDisclosureHeader), isExpanded: $showAdvanced) {
+                        VStack(alignment: .leading, spacing: 12) {
                             HStack {
-                                Text(PointerStrings.text(.pointerAccelerationLabel))
+                                Text(PointerStrings.text(.pointerSpeedLabel))
                                 Spacer()
-                                Text(String(format: "%.2f", pointer.accelerationCurve))
-                                    .monospacedDigit()
+                                Text(pointer.speedMultiplier.formatted(.number.precision(.fractionLength(2))) + "×")
+                                    .font(.callout.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                             Slider(
                                 value: Binding(
-                                    get: { pointer.accelerationCurve },
-                                    set: { val in appState.updatePointer { $0.accelerationCurve = val } }
+                                    get: { pointer.speedMultiplier },
+                                    set: { val in appState.updatePointer { $0.speedMultiplier = val } }
                                 ),
-                                in: 0.0...3.0,
+                                in: 0.25...3.0,
                                 step: 0.05
                             )
+                            .tint(tokens.accent)
+                            .accessibilityLabel(PointerStrings.text(.pointerSpeedLabel))
+                            .accessibilityValue(pointer.speedMultiplier.formatted(.number.precision(.fractionLength(2))) + "×")
+                            .accessibilityHint(PointerStrings.text(.pointerSpeedAccessibilityHint))
+
+                            Toggle(PointerStrings.text(.disableAccelerationToggle), isOn: Binding(
+                                get: { pointer.disableAcceleration },
+                                set: { val in appState.updatePointer { $0.disableAcceleration = val } }
+                            ))
+                            Text(PointerStrings.text(.disableAccelerationDesc))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            if !pointer.disableAcceleration {
+                                HStack {
+                                    Text(PointerStrings.text(.pointerAccelerationLabel))
+                                    Spacer()
+                                    Text(pointer.accelerationCurve.formatted(.number.precision(.fractionLength(2))))
+                                        .font(.callout.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                Slider(
+                                    value: Binding(
+                                        get: { pointer.accelerationCurve },
+                                        set: { val in appState.updatePointer { $0.accelerationCurve = val } }
+                                    ),
+                                    in: 0.0...3.0,
+                                    step: 0.05
+                                )
+                                .tint(tokens.accent)
+                                .accessibilityLabel(PointerStrings.text(.pointerAccelerationLabel))
+                                .accessibilityValue(pointer.accelerationCurve.formatted(.number.precision(.fractionLength(2))))
+                                .accessibilityHint(PointerStrings.text(.pointerAccelerationAccessibilityHint))
+                            }
                         }
+                        .padding(.top, 8)
                     }
-                    .padding(.top, 8)
+                    .font(.headline)
                 }
-                .padding(12)
-                .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
 
                 Label(PointerStrings.text(.externalMouseOnlyNotice), systemImage: "computermouse")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(20)
+            .padding(SideClickTokens.Space.lg)
+        }
+        .confirmationDialog(
+            PointerStrings.text(.resetToDefaultsTitle),
+            isPresented: $showResetConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(PointerStrings.text(.resetToDefaultsTitle), role: .destructive) {
+                appState.resetPointerToDefaults()
+            }
+            Button(L10n.text(.cancel), role: .cancel) {}
         }
     }
 }

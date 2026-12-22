@@ -70,7 +70,7 @@ public enum Wheel2Strings: Sendable {
     private static func english(_ key: Wheel2StringKey) -> String {
         switch key {
         case .wheel2Title:
-            return "Ruota App 2.0"
+            return "App Wheel 2.0"
         case .wheel2Subtitle:
             return "Add actions, macros, Apple Shortcuts, web links, and grouped sub-wheels tailored to each app."
         case .wheel2EnableToggle:

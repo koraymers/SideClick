@@ -5,12 +5,40 @@ import SwiftUI
 struct SCSectionCard<Header: View, Content: View>: View {
     let tokens: SideClickTokens
     var highlighted: Bool = false
+    private let hasHeader: Bool
     @ViewBuilder let header: () -> Header
     @ViewBuilder let content: () -> Content
 
+    init(
+        tokens: SideClickTokens,
+        highlighted: Bool = false,
+        @ViewBuilder header: @escaping () -> Header,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.tokens = tokens
+        self.highlighted = highlighted
+        self.hasHeader = true
+        self.header = header
+        self.content = content
+    }
+
+    init(
+        tokens: SideClickTokens,
+        highlighted: Bool = false,
+        @ViewBuilder content: @escaping () -> Content
+    ) where Header == EmptyView {
+        self.tokens = tokens
+        self.highlighted = highlighted
+        self.hasHeader = false
+        self.header = { EmptyView() }
+        self.content = content
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: SideClickTokens.Space.md) {
-            header()
+            if hasHeader {
+                header()
+            }
             content()
         }
         .padding(SideClickTokens.Space.lg)
@@ -50,6 +78,7 @@ struct SCKbdCap: View {
     var body: some View {
         Text(text)
             .font(.system(.caption, design: .monospaced).weight(.bold))
+            .monospacedDigit()
             .foregroundStyle(isGlowing ? Color.white : (isActive ? tokens.accent : .secondary))
             .padding(.horizontal, 9)
             .padding(.vertical, 4)

@@ -21,12 +21,23 @@ private struct ProtectionIndicatorContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
+    @State private var showRestoreDefaultsConfirm: Bool = false
+    @State private var clientPendingDelete: ProtectionIndicatorClient?
+
     private var cfg: ProtectionIndicatorConfig {
         appState.config.protectionIndicator
     }
 
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(
+            theme: appState.config.theme,
+            colorScheme: colorScheme,
+            contrast: contrast
+        )
+    }
+
     private var accentColor: Color {
-        appState.config.theme.accentColor.swiftUIColor
+        tokens.accent
     }
 
     private var hasFullAccess: Bool {
@@ -39,7 +50,7 @@ private struct ProtectionIndicatorContentView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: SideClickTokens.Space.lg) {
                 headerBar
                 statusCard
                 indicatorPickerCard
@@ -48,10 +59,39 @@ private struct ProtectionIndicatorContentView: View {
                     trustedAppsCard
                 }
             }
-            .padding(20)
+            .padding(SideClickTokens.Space.lg)
         }
         .onAppear {
             runtime.refreshStatus(config: cfg)
+        }
+        .confirmationDialog(
+            ProtectionIndicatorStrings.text(.restoreMacOSDefaults),
+            isPresented: $showRestoreDefaultsConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(ProtectionIndicatorStrings.text(.restoreMacOSDefaults), role: .destructive) {
+                appState.restoreProtectionIndicatorDefaults()
+            }
+            Button(L10n.text(.cancel), role: .cancel) {}
+        }
+        .confirmationDialog(
+            clientPendingDelete.map { "\(ProtectionIndicatorStrings.text(.removeFromList)) \($0.displayName)" }
+                ?? ProtectionIndicatorStrings.text(.removeFromList),
+            isPresented: Binding(
+                get: { clientPendingDelete != nil },
+                set: { if !$0 { clientPendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(ProtectionIndicatorStrings.text(.removeFromList), role: .destructive) {
+                if let client = clientPendingDelete {
+                    appState.removeTrustedProtectionApp(id: client.id)
+                }
+                clientPendingDelete = nil
+            }
+            Button(L10n.text(.cancel), role: .cancel) {
+                clientPendingDelete = nil
+            }
         }
     }
 
@@ -72,7 +112,7 @@ private struct ProtectionIndicatorContentView: View {
                 HStack(spacing: 8) {
                     Text(ProtectionIndicatorStrings.text(.enableToggleTitle))
                         .font(.callout.weight(.medium))
-                    Toggle("", isOn: Binding(
+                    Toggle(ProtectionIndicatorStrings.text(.enableToggleTitle), isOn: Binding(
                         get: { cfg.isEnabled },
                         set: { enabled in
                             let update = {
@@ -94,10 +134,11 @@ private struct ProtectionIndicatorContentView: View {
 
                 if cfg.isEnabled {
                     Button {
-                        appState.restoreProtectionIndicatorDefaults()
+                        showRestoreDefaultsConfirm = true
                     } label: {
                         Label(ProtectionIndicatorStrings.text(.restoreMacOSDefaults), systemImage: "arrow.counterclockwise")
                     }
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                     .accessibilityLabel(ProtectionIndicatorStrings.text(.restoreMacOSDefaults))
                     .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
@@ -109,7 +150,7 @@ private struct ProtectionIndicatorContentView: View {
     // MARK: - Status Card
 
     private var statusCard: some View {
-        GroupBox {
+        SCSectionCard(tokens: tokens, highlighted: cfg.isEnabled && hasFullAccess && runtime.statusError == nil) {
             HStack(spacing: 12) {
                 statusIconView
 
@@ -129,15 +170,16 @@ private struct ProtectionIndicatorContentView: View {
                         runtime.requestMissingAccess(config: cfg)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(tokens.accent)
                     .controlSize(.small)
                 } else if shouldShowRetryButton {
                     Button(ProtectionIndicatorStrings.text(.statusErrorRetry)) {
                         runtime.retryIconChange(config: cfg)
                     }
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
             }
-            .padding(6)
         }
     }
 
@@ -163,18 +205,22 @@ private struct ProtectionIndicatorContentView: View {
             Image(systemName: "info.circle.fill")
                 .font(.title2)
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         } else if !cfg.isEnabled {
             Image(systemName: "eye.circle")
                 .font(.title2)
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         } else if !hasFullAccess || runtime.statusError != nil || runtime.hasGivenUpOnIcon {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.title2)
-                .foregroundStyle(.orange)
+                .foregroundStyle(tokens.statusWarning)
+                .accessibilityHidden(true)
         } else {
             Image(systemName: "checkmark.shield.fill")
                 .font(.title2)
-                .foregroundStyle(.green)
+                .foregroundStyle(tokens.statusPositive)
+                .accessibilityHidden(true)
         }
     }
 
@@ -216,11 +262,11 @@ private struct ProtectionIndicatorContentView: View {
     // MARK: - Visual Indicator Picker Card (Disbar-inspired)
 
     private var indicatorPickerCard: some View {
-        GroupBox {
+        SCSectionCard(tokens: tokens) {
+            Text(ProtectionIndicatorStrings.text(.indicatorSectionTitle))
+                .font(.headline)
+        } content: {
             VStack(alignment: .leading, spacing: 14) {
-                Text(ProtectionIndicatorStrings.text(.indicatorSectionTitle))
-                    .font(.headline)
-
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(ProtectionIndicatorChoice.allCases) { choice in
                         let selected = (cfg.indicator == choice)
@@ -240,10 +286,12 @@ private struct ProtectionIndicatorContentView: View {
                                 choice: choice,
                                 selected: selected,
                                 accentColor: accentColor,
+                                borderSubtle: tokens.borderSubtle,
                                 increasedContrast: contrast == .increased
                             )
                         }
                         .buttonStyle(.plain)
+                        .help(choice.localizedTitle())
                         .accessibilityLabel(choice.localizedTitle())
                         .accessibilityAddTraits(selected ? [.isSelected] : [])
                     }
@@ -264,7 +312,7 @@ private struct ProtectionIndicatorContentView: View {
                             }
                         }
                         Spacer()
-                        Picker("", selection: Binding(
+                        Picker(ProtectionIndicatorStrings.text(.showForLabel), selection: Binding(
                             get: { cfg.audience },
                             set: { newAudience in
                                 appState.updateProtectionIndicator { $0.audience = newAudience }
@@ -275,7 +323,8 @@ private struct ProtectionIndicatorContentView: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(maxWidth: 220)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel(ProtectionIndicatorStrings.text(.showForLabel))
                     }
 
                     Toggle(isOn: Binding(
@@ -299,7 +348,6 @@ private struct ProtectionIndicatorContentView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(6)
         }
         .opacity(runtime.isSystemAPIAvailable ? 1.0 : 0.72)
     }
@@ -307,21 +355,21 @@ private struct ProtectionIndicatorContentView: View {
     // MARK: - Per-File Access Card
 
     private var accessSectionCard: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(ProtectionIndicatorStrings.text(.accessSectionTitle))
-                        .font(.headline)
-                    Spacer()
-                    if runtime.isSystemAPIAvailable && !hasFullAccess {
-                        Button(ProtectionIndicatorStrings.text(.allowAccessButton)) {
-                            runtime.requestMissingAccess(config: cfg)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+        SCSectionCard(tokens: tokens) {
+            HStack {
+                Text(ProtectionIndicatorStrings.text(.accessSectionTitle))
+                    .font(.headline)
+                Spacer()
+                if runtime.isSystemAPIAvailable && !hasFullAccess {
+                    Button(ProtectionIndicatorStrings.text(.allowAccessButton)) {
+                        runtime.requestMissingAccess(config: cfg)
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: 10) {
                 accessRow(
                     title: ProtectionIndicatorStrings.text(.accessMenuBarSettings),
                     subtitle: ProtectionIndicatorStrings.text(.accessMenuBarSettingsDesc),
@@ -340,7 +388,6 @@ private struct ProtectionIndicatorContentView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(6)
         }
     }
 
@@ -348,24 +395,24 @@ private struct ProtectionIndicatorContentView: View {
         HStack(spacing: 12) {
             Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                 .font(.title3)
-                .foregroundStyle(granted ? .green : .orange)
+                .foregroundStyle(granted ? tokens.statusPositive : tokens.statusWarning)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.callout.weight(.medium))
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Text(granted
-                 ? ProtectionIndicatorStrings.text(.accessGranted)
-                 : ProtectionIndicatorStrings.text(.accessNeeded))
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background((granted ? Color.green : Color.orange).opacity(0.15))
-                .foregroundStyle(granted ? .green : .orange)
-                .clipShape(Capsule())
+            SCStatusPill(
+                title: granted
+                    ? ProtectionIndicatorStrings.text(.accessGranted)
+                    : ProtectionIndicatorStrings.text(.accessNeeded),
+                color: granted ? tokens.statusPositive : tokens.statusWarning,
+                tokens: tokens
+            )
         }
     }
 
@@ -395,40 +442,38 @@ private struct ProtectionIndicatorContentView: View {
     }
 
     private var trustedAppsCard: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(ProtectionIndicatorStrings.text(.trustedAppsHeader))
-                            .font(.headline)
-                        Text(ProtectionIndicatorStrings.text(.trustedAppsFooter))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        appState.addTrustedProtectionAppWithPanel()
-                    } label: {
-                        Label(ProtectionIndicatorStrings.text(.addAppButton), systemImage: "plus")
-                    }
-                    .controlSize(.small)
-                }
-
-                if listedClients.isEmpty {
-                    Text(ProtectionIndicatorStrings.text(.trustedAppsEmpty))
+        SCSectionCard(tokens: tokens) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ProtectionIndicatorStrings.text(.trustedAppsHeader))
+                        .font(.headline)
+                    Text(ProtectionIndicatorStrings.text(.trustedAppsFooter))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, 14)
-                } else {
-                    VStack(spacing: 8) {
-                        ForEach(listedClients) { client in
-                            trustedAppRow(client)
-                        }
+                }
+                Spacer()
+                Button {
+                    appState.addTrustedProtectionAppWithPanel()
+                } label: {
+                    Label(ProtectionIndicatorStrings.text(.addAppButton), systemImage: "plus")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        } content: {
+            if listedClients.isEmpty {
+                Text(ProtectionIndicatorStrings.text(.trustedAppsEmpty))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 14)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(listedClients) { client in
+                        trustedAppRow(client)
                     }
                 }
             }
-            .padding(6)
         }
         .opacity(controlsDisabled ? 0.78 : 1.0)
     }
@@ -445,18 +490,18 @@ private struct ProtectionIndicatorContentView: View {
                     .font(.callout.weight(.medium))
                 if isUsingNow {
                     Text(ProtectionIndicatorStrings.text(.usingNowStatus))
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .font(.caption)
+                        .foregroundStyle(tokens.statusWarning)
                 } else if client.lastUsed != nil {
                     Text(ProtectionIndicatorStrings.text(.lastUsedRecently))
-                        .font(.caption2)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
 
             Spacer()
 
-            Toggle("", isOn: Binding(
+            Toggle(client.displayName, isOn: Binding(
                 get: { isTrusted },
                 set: { value in appState.setTrustedProtectionApp(value, id: client.id) }
             ))
@@ -466,20 +511,20 @@ private struct ProtectionIndicatorContentView: View {
             .accessibilityLabel(client.displayName)
 
             Button(role: .destructive) {
-                appState.removeTrustedProtectionApp(id: client.id)
+                clientPendingDelete = client
             } label: {
                 Label(L10n.text(.delete), systemImage: "trash")
                     .font(.caption)
             }
             .buttonStyle(.bordered)
-            .tint(.red)
+            .tint(tokens.statusDanger)
             .controlSize(.small)
             .accessibilityLabel("\(ProtectionIndicatorStrings.text(.removeFromList)) \(client.displayName)")
         }
         .padding(.vertical, 4)
         .contextMenu {
             Button(role: .destructive) {
-                appState.removeTrustedProtectionApp(id: client.id)
+                clientPendingDelete = client
             } label: {
                 Label(ProtectionIndicatorStrings.text(.removeFromList), systemImage: "trash")
             }
@@ -507,6 +552,7 @@ private struct ProtectionIndicatorChoiceTile: View {
     let choice: ProtectionIndicatorChoice
     let selected: Bool
     let accentColor: Color
+    let borderSubtle: Color
     let increasedContrast: Bool
 
     var body: some View {
@@ -516,14 +562,15 @@ private struct ProtectionIndicatorChoiceTile: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .strokeBorder(
-                            selected ? accentColor : (increasedContrast ? Color.secondary.opacity(0.4) : Color.clear),
+                            selected ? accentColor : (increasedContrast ? Color.primary.opacity(0.45) : borderSubtle),
                             lineWidth: selected ? 2 : 1
                         )
                 }
             Text(choice.localizedTitle())
                 .font(.subheadline.weight(selected ? .semibold : .regular))
                 .foregroundStyle(selected ? .primary : .secondary)
-                .lineLimit(1)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())

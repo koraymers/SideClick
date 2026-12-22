@@ -9,6 +9,7 @@ struct ScrollSettingsView: View {
 
     @State private var isAdvancedExpanded: Bool = false
     @State private var isCustomPresetSelected: Bool = false
+    @State private var showResetConfirm: Bool = false
 
     private var scroll: ScrollConfig {
         appState.config.scroll
@@ -16,6 +17,10 @@ struct ScrollSettingsView: View {
 
     private var theme: ThemeConfig {
         appState.config.theme
+    }
+
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(theme: theme, colorScheme: colorScheme, contrast: contrast)
     }
 
     private var matchedPredefinedPreset: ScrollPreset? {
@@ -31,21 +36,11 @@ struct ScrollSettingsView: View {
     }
 
     private var readoutBadgeFill: Color {
-        if contrast == .increased {
-            return Color(nsColor: .controlBackgroundColor)
-        }
-        return colorScheme == .dark
-            ? Color.white.opacity(0.08)
-            : Color.black.opacity(0.05)
+        tokens.surfaceControl
     }
 
     private var readoutBadgeStroke: Color {
-        if contrast == .increased {
-            return Color(nsColor: .separatorColor).opacity(0.95)
-        }
-        return colorScheme == .dark
-            ? Color.white.opacity(0.14)
-            : Color.black.opacity(0.08)
+        tokens.borderSubtle
     }
 
     private func performAnimated(_ updates: () -> Void) {
@@ -180,12 +175,7 @@ struct ScrollSettingsView: View {
                     Spacer()
 
                     Button {
-                        performAnimated {
-                            isCustomPresetSelected = false
-                            isAdvancedExpanded = false
-                        }
-                        appState.resetScrollDefaults()
-                        appState.resetAdvancedScrollAndEdgeDefaults()
+                        showResetConfirm = true
                     } label: {
                         Label(
                             QuickWinsStrings.text(.resetToDefaultsTitle),
@@ -260,11 +250,25 @@ struct ScrollSettingsView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: isAdvancedExpanded)
         .onAppear {
             let isCustom = (matchedPredefinedPreset == nil)
             isCustomPresetSelected = isCustom
             isAdvancedExpanded = isCustom
+        }
+        .confirmationDialog(
+            QuickWinsStrings.text(.resetToDefaultsTitle),
+            isPresented: $showResetConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(QuickWinsStrings.text(.resetToDefaultsTitle), role: .destructive) {
+                performAnimated {
+                    isCustomPresetSelected = false
+                    isAdvancedExpanded = false
+                }
+                appState.resetScrollDefaults()
+                appState.resetAdvancedScrollAndEdgeDefaults()
+            }
+            Button(L10n.text(.cancel), role: .cancel) {}
         }
     }
 
@@ -324,7 +328,7 @@ struct ScrollSettingsView: View {
 
             advancedSliderRow(
                 title: L10n.text(.scrollSpeed),
-                readout: String(format: "%.1fx", safeSpeed),
+                readout: safeSpeed.formatted(.number.precision(.fractionLength(1))) + "×",
                 accessibilityValue: QuickWinsStrings.multiplierAccessibilityValue(safeSpeed),
                 accessibilityHint: QuickWinsStrings.text(.sliderSpeedAccessibilityHint),
                 value: Binding(
@@ -346,8 +350,8 @@ struct ScrollSettingsView: View {
 
             advancedSliderRow(
                 title: L10n.text(.scrollDuration),
-                readout: String(format: "%.1f", safeDuration),
-                accessibilityValue: String(format: "%.1f", safeDuration),
+                readout: safeDuration.formatted(.number.precision(.fractionLength(1))),
+                accessibilityValue: safeDuration.formatted(.number.precision(.fractionLength(1))),
                 accessibilityHint: QuickWinsStrings.text(.sliderDurationAccessibilityHint),
                 value: Binding(
                     get: { safeDuration },
@@ -377,7 +381,7 @@ struct ScrollSettingsView: View {
 
             advancedSliderRow(
                 title: L10n.text(.scrollDashMultiplier),
-                readout: String(format: "%.1fx", safeDashMultiplier),
+                readout: safeDashMultiplier.formatted(.number.precision(.fractionLength(1))) + "×",
                 accessibilityValue: QuickWinsStrings.multiplierAccessibilityValue(safeDashMultiplier),
                 accessibilityHint: QuickWinsStrings.text(.sliderDashMultiplierAccessibilityHint),
                 value: Binding(
@@ -472,17 +476,17 @@ struct ScrollSettingsView: View {
                     .lineLimit(1)
 
                 Text(preset.subtitle)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(readoutForegroundStyle)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
             .padding(10)
-            .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 82, alignment: .topLeading)
             .frostedCard(theme: theme, highlighted: isSelected)
             .overlay {
                 if contrast == .increased {
-                    RoundedRectangle(cornerRadius: 12)
+                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                         .stroke(
                             isSelected ? accent : Color(nsColor: .separatorColor),
                             lineWidth: isSelected ? 2 : 1.25
@@ -491,6 +495,7 @@ struct ScrollSettingsView: View {
             }
         }
         .buttonStyle(.plain)
+        .help("\(preset.title) — \(preset.subtitle)")
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(preset.title), \(preset.subtitle)")
         .accessibilityValue(isSelected ? QuickWinsStrings.text(.presetSelectedAccessibilityValue) : "")
@@ -534,17 +539,17 @@ struct ScrollSettingsView: View {
                     .lineLimit(1)
 
                 Text(subtitle)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(readoutForegroundStyle)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
             .padding(10)
-            .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 82, alignment: .topLeading)
             .frostedCard(theme: theme, highlighted: isSelected)
             .overlay {
                 if contrast == .increased {
-                    RoundedRectangle(cornerRadius: 12)
+                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                         .stroke(
                             isSelected ? accent : Color(nsColor: .separatorColor),
                             lineWidth: isSelected ? 2 : 1.25
@@ -553,6 +558,7 @@ struct ScrollSettingsView: View {
             }
         }
         .buttonStyle(.plain)
+        .help("\(title) — \(subtitle)")
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(subtitle)")
         .accessibilityValue(isSelected ? QuickWinsStrings.text(.presetSelectedAccessibilityValue) : "")

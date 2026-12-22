@@ -55,6 +55,7 @@ public final class GestureCompassHUDController {
         positionPanel(activePanel, anchorPoint: visibleState.anchorPoint)
 
         let wasShowing = isShowing
+        let previousSlotId = viewModel.state.activeSlotId
         isShowing = true
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -70,6 +71,10 @@ public final class GestureCompassHUDController {
                 activePanel.animator().alphaValue = 1.0
             }
         }
+
+        if !wasShowing || visibleState.activeSlotId != previousSlotId {
+            postAccessibilityAnnouncement(for: visibleState, theme: theme)
+        }
     }
 
     /// Updates the live compass selection, pointer vector, and optional motion trail.
@@ -80,6 +85,7 @@ public final class GestureCompassHUDController {
         }
 
         let previousAnchor = viewModel.state.anchorPoint
+        let previousSlotId = viewModel.state.activeSlotId
         viewModel.state = state
 
         if let activePanel = panel {
@@ -88,10 +94,28 @@ public final class GestureCompassHUDController {
             }
             if !isShowing {
                 show(state: state, theme: viewModel.theme)
+            } else if state.activeSlotId != previousSlotId, state.resolvedActiveTitle != nil {
+                postAccessibilityAnnouncement(for: state, theme: viewModel.theme)
             }
         } else {
             show(state: state, theme: viewModel.theme)
         }
+    }
+
+    private func postAccessibilityAnnouncement(for state: CompassHUDState, theme: ThemeConfig) {
+        let language = theme.languageOverride ?? AppLanguage.current
+        let text = CompassHUDStrings.accessibilitySelectionValue(
+            activeActionTitle: state.resolvedActiveTitle,
+            language: language
+        )
+        NSAccessibility.post(
+            element: NSApp as Any,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: text,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue
+            ]
+        )
     }
 
     /// Hides the Gesture Compass overlay without activating or shifting focus to any app.
@@ -221,8 +245,16 @@ public struct CompassHUDOverlayView: View {
         colorSchemeContrast == .increased
     }
 
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(
+            theme: theme,
+            colorScheme: colorScheme,
+            contrast: colorSchemeContrast
+        )
+    }
+
     private var accentColor: Color {
-        theme.accentColor.swiftUIColor
+        tokens.accent
     }
 
     private var activeSlot: CompassDirectionSlot? {
@@ -254,12 +286,15 @@ public struct CompassHUDOverlayView: View {
         ZStack {
             compassBackdrop
             directionalSlicesLayer
+                .animation(animation, value: activeSlot?.id)
             if state.showMotionTrail {
                 motionTrailLayer
             }
             pointerIndicatorLayer
             slotsContentLayer
+                .animation(animation, value: activeSlot?.id)
             centerDeadzoneView
+                .animation(animation, value: activeSlot?.id)
         }
         .frame(width: discDiameter, height: discDiameter)
         .shadow(
@@ -269,7 +304,6 @@ public struct CompassHUDOverlayView: View {
             y: 6
         )
         .padding(24)
-        .animation(animation, value: activeSlot?.id)
         .preferredColorScheme(theme.preferredColorScheme)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
@@ -293,8 +327,6 @@ public struct CompassHUDOverlayView: View {
                     isActive: true,
                     appearanceName: blurAppearanceName
                 )
-                Circle()
-                    .fill(.ultraThinMaterial)
                 Circle()
                     .fill(
                         colorScheme == .dark
@@ -449,13 +481,15 @@ public struct CompassHUDOverlayView: View {
                     .font(.system(size: isDense ? 13 : 15, weight: isSelected ? .bold : .semibold))
                     .foregroundStyle(isSelected ? accentColor : Color.primary)
                     .symbolRenderingMode(.hierarchical)
+                    .accessibilityHidden(true)
 
                 Text(slot.label)
-                    .font(.system(size: isDense ? 9.5 : 10.5, weight: isSelected ? .semibold : .medium, design: .rounded))
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium, design: .rounded))
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                     .truncationMode(.tail)
-                    .frame(maxWidth: isDense ? 54 : 68)
+                    .frame(maxWidth: isDense ? 60 : 72)
             }
             .scaleEffect(isSelected && !reduceMotion ? 1.07 : 1.0)
             .offset(x: offset.width, y: offset.height)
@@ -491,27 +525,28 @@ public struct CompassHUDOverlayView: View {
                         Image(systemName: symbol)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(accentColor)
+                            .accessibilityHidden(true)
                     }
                     Text(activeTitle)
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
                         .truncationMode(.tail)
                     Text(CompassHUDStrings.text(.releaseToTrigger, language: effectiveLanguage))
-                        .font(.system(size: 8.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.75)
                 } else {
                     Image(systemName: "dot.scope")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     Text(CompassHUDStrings.text(.moveFurtherToChoose, language: effectiveLanguage))
-                        .font(.system(size: 8.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
-                        .minimumScaleFactor(0.75)
                 }
             }
             .padding(.horizontal, 6)

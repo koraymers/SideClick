@@ -6,22 +6,40 @@ import SwiftUI
 struct PermissionsView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var permissionStatusStore: PermissionFlowStatusStore
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(theme: appState.config.theme, colorScheme: colorScheme, contrast: contrast)
+    }
+
+    private var accessibilityGranted: Bool {
+        appState.permissionStatus.minimumGranted || permissionStatusStore.state(for: .accessibility) == .granted
+    }
+
+    private var inputMonitoringGranted: Bool {
+        appState.permissionStatus.inputMonitoringGranted
+            || appState.permissionStatus.canCreateEventTap
+            || permissionStatusStore.state(for: .inputMonitoring) == .granted
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: SideClickTokens.Space.lg) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L10n.text(.permissionsHeaderTitle))
                         .font(.title2.weight(.semibold))
                     Text(L10n.text(.permissionsHeaderSubtitle))
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 permissionCard(
                     title: L10n.text(.permissionsAccessibilityCardTitle),
                     description: L10n.text(.permissionsAccessibilityCardDesc),
-                    granted: appState.permissionStatus.minimumGranted || permissionStatusStore.state(for: .accessibility) == .granted,
+                    granted: accessibilityGranted,
+                    isPrimaryCTA: !accessibilityGranted,
                     requestAction: {
                         SideClickPermissionFlowBridge.shared.requestAccessibility()
                     },
@@ -33,7 +51,8 @@ struct PermissionsView: View {
                 permissionCard(
                     title: L10n.text(.permissionsInputCardTitle),
                     description: L10n.text(.permissionsInputCardDesc),
-                    granted: appState.permissionStatus.inputMonitoringGranted || appState.permissionStatus.canCreateEventTap || permissionStatusStore.state(for: .inputMonitoring) == .granted,
+                    granted: inputMonitoringGranted,
+                    isPrimaryCTA: accessibilityGranted && !inputMonitoringGranted,
                     requestAction: {
                         SideClickPermissionFlowBridge.shared.requestInputMonitoring()
                     },
@@ -49,65 +68,50 @@ struct PermissionsView: View {
                 // Fn (🌐) Key Conflict Detection (US-0.3)
                 fnConflictCard
 
-                HStack(spacing: 10) {
-                    if appState.permissionStatus.minimumGranted {
-                        Label(L10n.text(.permissionsMinimumWorkingBanner), systemImage: "checkmark.seal.fill")
-                            .foregroundStyle(.green)
-                            .font(.callout.weight(.medium))
-                    } else {
-                        Label(L10n.text(.permissionsWaitingAutoRefresh), systemImage: "clock")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        statusBanner
+                        Spacer(minLength: 10)
+                        actionButtons
                     }
-
-                    Spacer()
-
-                    Button {
-                        PermissionManager.revealAppInFinder()
-                    } label: {
-                        Label(L10n.text(.onboardingRevealAppInFinder), systemImage: "folder")
-                    }
-
-                    Button {
-                        appState.reopenOnboarding()
-                    } label: {
-                        Label(L10n.text(.onboardingReopenButton), systemImage: "sparkles")
-                    }
-
-                    Button {
-                        appState.refreshPermissions()
-                        permissionStatusStore.refresh()
-                    } label: {
-                        Label(L10n.text(.refreshStatus), systemImage: "arrow.clockwise")
+                    VStack(alignment: .leading, spacing: 10) {
+                        statusBanner
+                        HStack(spacing: 8) {
+                            Spacer()
+                            actionButtons
+                        }
                     }
                 }
                 .padding(.top, 4)
 
                 if !PermissionManager.isRunningFromApplications {
-                    GroupBox {
+                    SCSectionCard(tokens: tokens) {
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: "folder.badge.questionmark")
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(tokens.statusWarning)
+                                .accessibilityHidden(true)
                             Text(L10n.text(.permissionsNotInApplicationsTip))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
 
-                GroupBox {
+                SCSectionCard(tokens: tokens) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(L10n.text(.permissionsRebuildTipTitle))
                             .font(.caption.weight(.semibold))
                         Text(L10n.text(.permissionsRebuildTipBody))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(20)
+            .padding(SideClickTokens.Space.lg)
         }
         .onAppear {
             appState.refreshPermissions()
@@ -120,13 +124,51 @@ struct PermissionsView: View {
         }
     }
 
+    @ViewBuilder
+    private var statusBanner: some View {
+        if appState.permissionStatus.minimumGranted {
+            Label(L10n.text(.permissionsMinimumWorkingBanner), systemImage: "checkmark.seal.fill")
+                .foregroundStyle(tokens.statusPositive)
+                .font(.callout.weight(.medium))
+        } else {
+            Label(L10n.text(.permissionsWaitingAutoRefresh), systemImage: "clock")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var actionButtons: some View {
+        HStack(spacing: 8) {
+            Button {
+                PermissionManager.revealAppInFinder()
+            } label: {
+                Label(L10n.text(.onboardingRevealAppInFinder), systemImage: "folder")
+            }
+
+            Button {
+                appState.reopenOnboarding()
+            } label: {
+                Label(L10n.text(.onboardingReopenButton), systemImage: "sparkles")
+            }
+
+            Button {
+                appState.refreshPermissions()
+                permissionStatusStore.refresh()
+            } label: {
+                Label(L10n.text(.refreshStatus), systemImage: "arrow.clockwise")
+            }
+        }
+    }
+
     private func justInTimePermissionCard(kind: JustInTimePermissionKind) -> some View {
         let state = appState.permissionCoordinator.states[kind] ?? .notRequested
-        return GroupBox {
+        let color: Color = state == .granted ? tokens.statusPositive : (state == .denied ? tokens.statusWarning : .secondary)
+        return SCSectionCard(tokens: tokens) {
             HStack(alignment: .center, spacing: 14) {
                 Image(systemName: state == .granted ? "checkmark.circle.fill" : (state == .denied ? "exclamationmark.triangle.fill" : "clock.badge.questionmark"))
                     .font(.title2)
-                    .foregroundStyle(state == .granted ? .green : (state == .denied ? .orange : .secondary))
+                    .foregroundStyle(color)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(kind.localizedTitle())
@@ -134,17 +176,12 @@ struct PermissionsView: View {
                     Text(kind.localizedDescription())
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer()
 
-                Text(state.localizedBadge())
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background((state == .granted ? Color.green : (state == .denied ? Color.orange : Color.secondary)).opacity(0.15))
-                    .foregroundStyle(state == .granted ? .green : (state == .denied ? .orange : .secondary))
-                    .clipShape(Capsule())
+                SCStatusPill(title: state.localizedBadge(), color: color, tokens: tokens)
 
                 if state != .granted {
                     Button(PlatformStrings.text(.permissionOpenSystemSettings)) {
@@ -160,17 +197,17 @@ struct PermissionsView: View {
                     .controlSize(.small)
                 }
             }
-            .padding(6)
         }
     }
 
     private var fnConflictCard: some View {
         let status = appState.permissionCoordinator.fnConflictStatus
-        return GroupBox {
+        return SCSectionCard(tokens: tokens) {
             HStack(alignment: .center, spacing: 14) {
                 Image(systemName: status.isConflict ? "exclamationmark.triangle.fill" : "globe")
                     .font(.title2)
-                    .foregroundStyle(status.isConflict ? .orange : .green)
+                    .foregroundStyle(status.isConflict ? tokens.statusWarning : tokens.statusPositive)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(status.localizedTitle())
@@ -178,6 +215,7 @@ struct PermissionsView: View {
                     Text(status.localizedMessage())
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer()
@@ -186,11 +224,10 @@ struct PermissionsView: View {
                     Button(PlatformStrings.text(.fnKeyConflictOpenKeyboardSettings)) {
                         FnKeyConflictStatus.openKeyboardSettings()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
             }
-            .padding(6)
         }
     }
 
@@ -198,14 +235,17 @@ struct PermissionsView: View {
         title: String,
         description: String,
         granted: Bool,
+        isPrimaryCTA: Bool,
         requestAction: @escaping () -> Void,
         openSettingsAction: @escaping () -> Void
     ) -> some View {
-        GroupBox {
+        let color: Color = granted ? tokens.statusPositive : tokens.statusWarning
+        return SCSectionCard(tokens: tokens) {
             HStack(alignment: .center, spacing: 14) {
                 Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                     .font(.title2)
-                    .foregroundStyle(granted ? .green : .orange)
+                    .foregroundStyle(color)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
@@ -213,29 +253,30 @@ struct PermissionsView: View {
                     Text(description)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer()
 
                 if granted {
-                    Text(L10n.text(.onboardingStatusGranted))
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Color.green.opacity(0.15))
-                        .foregroundStyle(.green)
-                        .clipShape(Capsule())
+                    SCStatusPill(title: L10n.text(.onboardingStatusGranted), color: tokens.statusPositive, tokens: tokens)
                 } else {
                     HStack(spacing: 8) {
-                        Button(L10n.text(.permissionsRequestButton), action: requestAction)
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
+                        if isPrimaryCTA {
+                            Button(L10n.text(.permissionsRequestButton), action: requestAction)
+                                .buttonStyle(.borderedProminent)
+                                .tint(tokens.accent)
+                                .controlSize(.small)
+                        } else {
+                            Button(L10n.text(.permissionsRequestButton), action: requestAction)
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
                         Button(L10n.text(.permissionsOpenSettingsButton), action: openSettingsAction)
                             .controlSize(.small)
                     }
                 }
             }
-            .padding(6)
         }
     }
 }

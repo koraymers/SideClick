@@ -19,8 +19,8 @@ public final class OSDHudController {
         let hostingView = NSHostingView(rootView: hudView)
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         let fittingSize = hostingView.fittingSize
-        let panelWidth = max(230, min(420, fittingSize.width + 8))
-        let panelHeight = max(54, min(88, fittingSize.height + 8))
+        let panelWidth = max(230, min(520, fittingSize.width + 8))
+        let panelHeight = max(54, min(104, fittingSize.height + 8))
 
         let activePanel = ensurePanel(size: NSSize(width: panelWidth, height: panelHeight))
         activePanel.contentView = hostingView
@@ -41,6 +41,21 @@ public final class OSDHudController {
             }
         }
 
+        let announcementParts = [notification.title, notification.subtitle].compactMap { value -> String? in
+            guard let value, !value.isEmpty else { return nil }
+            return value
+        }
+        if !announcementParts.isEmpty {
+            NSAccessibility.post(
+                element: NSApp as Any,
+                notification: .announcementRequested,
+                userInfo: [
+                    .announcement: announcementParts.joined(separator: ". "),
+                    .priority: NSAccessibilityPriorityLevel.high.rawValue
+                ]
+            )
+        }
+
         let holdDuration = notification.durationSeconds
         dismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(Int((holdDuration * 1000).rounded())))
@@ -54,7 +69,8 @@ public final class OSDHudController {
         dismissTask = nil
         guard let activePanel = panel else { return }
 
-        if !animated {
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !animated || reduceMotion {
             activePanel.orderOut(nil)
             return
         }
@@ -118,13 +134,33 @@ private struct OSDHudPillView: View {
     let theme: ThemeConfig
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(
+            theme: theme,
+            colorScheme: colorScheme,
+            contrast: contrast
+        )
+    }
 
     private var toneColor: Color {
         switch notification.tone {
-        case .accent: return theme.accentColor.swiftUIColor
-        case .positive: return Color(red: 0.18, green: 0.78, blue: 0.45)
-        case .warning: return Color.orange
+        case .accent: return tokens.accent
+        case .positive: return tokens.statusPositive
+        case .warning: return tokens.statusWarning
         case .neutral: return Color.secondary
+        }
+    }
+
+    private var blurAppearanceName: NSAppearance.Name? {
+        switch theme.surfaceStyle {
+        case .frostedGlass, .classicSystem:
+            return nil
+        case .frostedDark:
+            return .darkAqua
+        case .frostedLight:
+            return .aqua
         }
     }
 
@@ -138,18 +174,21 @@ private struct OSDHudPillView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(toneColor)
             }
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(notification.title)
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
                 if let subtitle = notification.subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.caption)
+                        .monospacedDigit()
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
             }
         }
@@ -158,12 +197,17 @@ private struct OSDHudPillView: View {
         .padding(.vertical, 10)
         .background {
             ZStack {
-                OSDHudVisualEffectBlur()
+                VisualEffectBlurView(
+                    material: .hudWindow,
+                    blendingMode: .behindWindow,
+                    isActive: true,
+                    appearanceName: blurAppearanceName
+                )
                 Capsule()
                     .fill(
                         colorScheme == .dark
-                            ? Color.black.opacity(0.28)
-                            : Color.white.opacity(0.45)
+                            ? Color.black.opacity(tokens.isHighContrast ? 0.50 : 0.28)
+                            : Color.white.opacity(tokens.isHighContrast ? 0.72 : 0.45)
                     )
             }
             .clipShape(Capsule())
@@ -173,31 +217,18 @@ private struct OSDHudPillView: View {
                 .stroke(
                     LinearGradient(
                         colors: [
-                            toneColor.opacity(0.65),
-                            Color.white.opacity(colorScheme == .dark ? 0.16 : 0.45)
+                            toneColor.opacity(tokens.isHighContrast ? 0.95 : 0.65),
+                            tokens.isHighContrast
+                                ? Color.primary.opacity(0.55)
+                                : Color.white.opacity(colorScheme == .dark ? 0.16 : 0.45)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 1.2
+                    lineWidth: tokens.isHighContrast ? 1.8 : 1.2
                 )
         }
         .padding(4)
         .preferredColorScheme(theme.preferredColorScheme)
-    }
-}
-
-private struct OSDHudVisualEffectBlur: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .hudWindow
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = .hudWindow
-        nsView.state = .active
     }
 }

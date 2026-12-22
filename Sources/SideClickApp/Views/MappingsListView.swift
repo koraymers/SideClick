@@ -8,13 +8,15 @@ struct MappingsListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editorContext: MappingEditorContext?
     @State private var pendingPreset: MappingPreset?
+    @State private var pendingDeleteProfile: AppButtonProfile?
+    @State private var pendingDeleteMapping: ButtonMapping?
 
     private var theme: ThemeConfig {
         appState.config.theme
     }
 
     private var tokens: SideClickTokens {
-        SideClickTokens.resolve(theme: theme, colorScheme: colorScheme)
+        SideClickTokens.resolve(theme: theme, colorScheme: colorScheme, contrast: colorSchemeContrast)
     }
 
     private var accentColor: Color {
@@ -126,6 +128,42 @@ struct MappingsListView: View {
                 existingCount: appState.config.mappings.count
             ))
         }
+        .confirmationDialog(
+            pendingDeleteProfile.map { "\(L10n.text(.delete)): \($0.displayName)" } ?? L10n.text(.delete),
+            isPresented: Binding(
+                get: { pendingDeleteProfile != nil },
+                set: { if !$0 { pendingDeleteProfile = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(L10n.text(.delete), role: .destructive) {
+                if let profile = pendingDeleteProfile {
+                    appState.removeAppButtonProfile(bundleIdentifier: profile.bundleIdentifier)
+                }
+                pendingDeleteProfile = nil
+            }
+            Button(L10n.text(.cancel), role: .cancel) {
+                pendingDeleteProfile = nil
+            }
+        }
+        .confirmationDialog(
+            pendingDeleteMapping.map { "\(L10n.text(.delete)): \($0.trigger.displayTitle)" } ?? L10n.text(.delete),
+            isPresented: Binding(
+                get: { pendingDeleteMapping != nil },
+                set: { if !$0 { pendingDeleteMapping = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(L10n.text(.delete), role: .destructive) {
+                if let mapping = pendingDeleteMapping {
+                    appState.deleteMapping(id: mapping.id)
+                }
+                pendingDeleteMapping = nil
+            }
+            Button(L10n.text(.cancel), role: .cancel) {
+                pendingDeleteMapping = nil
+            }
+        }
     }
 
     private var selectedAppProfile: AppButtonProfile? {
@@ -140,79 +178,82 @@ struct MappingsListView: View {
         let isHighContrast = (colorSchemeContrast == .increased)
 
         return SCSectionCard(tokens: tokens) {
-            EmptyView()
-        } content: {
-            HStack(spacing: 8) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        Button {
-                            appState.selectedProfileBundleId = nil
-                        } label: {
-                            Label(AppRulesStrings.text(.globalProfileTitle), systemImage: "globe")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(
-                                    isGlobalSelected
-                                        ? accentColor.opacity(isHighContrast ? 0.28 : 0.22)
-                                        : Color.secondary.opacity(isHighContrast ? 0.20 : 0.12)
-                                )
-                                .foregroundStyle(isGlobalSelected ? accentColor : .primary)
-                                .clipShape(Capsule())
-                                .overlay {
-                                    Capsule()
-                                        .stroke(
-                                            isGlobalSelected
-                                                ? accentColor.opacity(isHighContrast ? 0.90 : 0.45)
-                                                : (isHighContrast ? Color.primary.opacity(0.45) : Color.secondary.opacity(0.20)),
-                                            lineWidth: isHighContrast ? 1.25 : 1
-                                        )
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(isGlobalSelected ? .isSelected : [])
-
-                        ForEach(appState.config.appButtonProfiles) { profile in
-                            let isSelected = appState.selectedProfileBundleId?.caseInsensitiveCompare(profile.bundleIdentifier) == .orderedSame
-                            AppProfilePillView(
-                                profile: profile,
-                                isSelected: isSelected,
-                                accentColor: accentColor,
-                                onSelect: {
-                                    appState.selectedProfileBundleId = profile.bundleIdentifier
-                                },
-                                onResetToGlobal: {
-                                    appState.resetAppProfileToGlobal(bundleIdentifier: profile.bundleIdentifier)
-                                },
-                                onDelete: {
-                                    appState.removeAppButtonProfile(bundleIdentifier: profile.bundleIdentifier)
-                                }
+            HStack(alignment: .top, spacing: 8) {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 108, maximum: 180), spacing: 8, alignment: .leading)],
+                    alignment: .leading,
+                    spacing: 6
+                ) {
+                    Button {
+                        appState.selectedProfileBundleId = nil
+                    } label: {
+                        Label(AppRulesStrings.text(.globalProfileTitle), systemImage: "globe")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                isGlobalSelected
+                                    ? tokens.accentSoft
+                                    : tokens.surfaceControl
                             )
-                        }
+                            .foregroundStyle(.primary)
+                            .clipShape(Capsule())
+                            .overlay {
+                                Capsule()
+                                    .strokeBorder(
+                                        isGlobalSelected
+                                            ? accentColor.opacity(isHighContrast ? 0.90 : 0.45)
+                                            : tokens.borderSubtle,
+                                        lineWidth: isHighContrast ? 1.25 : 1
+                                    )
+                            }
                     }
-                    .padding(.vertical, 1)
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isGlobalSelected ? .isSelected : [])
+
+                    ForEach(appState.config.appButtonProfiles) { profile in
+                        let isSelected = appState.selectedProfileBundleId?.caseInsensitiveCompare(profile.bundleIdentifier) == .orderedSame
+                        AppProfilePillView(
+                            profile: profile,
+                            isSelected: isSelected,
+                            accentColor: accentColor,
+                            dangerColor: tokens.statusDanger,
+                            onSelect: {
+                                appState.selectedProfileBundleId = profile.bundleIdentifier
+                            },
+                            onResetToGlobal: {
+                                appState.resetAppProfileToGlobal(bundleIdentifier: profile.bundleIdentifier)
+                            },
+                            onDelete: {
+                                pendingDeleteProfile = profile
+                            }
+                        )
+                    }
                 }
 
-                Spacer(minLength: 4)
-
                 Menu {
-                    ForEach(AppStarterTemplateCatalog.allTemplates) { template in
-                        Button {
-                            appState.applyStarterTemplate(template)
-                        } label: {
-                            Text(template.name)
+                    Section(AppRulesStrings.text(.starterTemplatesTitle)) {
+                        ForEach(AppStarterTemplateCatalog.allTemplates) { template in
+                            Button {
+                                appState.applyStarterTemplate(template)
+                            } label: {
+                                Text(template.name)
+                            }
                         }
                     }
-                    Divider()
                     let running = NSWorkspace.shared.runningApplications
                         .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
                         .compactMap { app -> (String, String)? in
                             guard let bid = app.bundleIdentifier, let name = app.localizedName else { return nil }
                             return (bid, name)
                         }
-                    ForEach(running.prefix(10), id: \.0) { bid, name in
-                        Button(name) {
-                            appState.upsertAppButtonProfile(bundleIdentifier: bid, displayName: name)
+                    if !running.isEmpty {
+                        Section(L10n.text(.exceptionsAddFromRunning)) {
+                            ForEach(running.prefix(10), id: \.0) { bid, name in
+                                Button(name) {
+                                    appState.upsertAppButtonProfile(bundleIdentifier: bid, displayName: name)
+                                }
+                            }
                         }
                     }
                 } label: {
@@ -220,6 +261,7 @@ struct MappingsListView: View {
                         .font(.caption.weight(.medium))
                 }
                 .controlSize(.small)
+                .fixedSize()
             }
         }
     }
@@ -242,14 +284,14 @@ struct MappingsListView: View {
                 }
                 .controlSize(.small)
                 Button(role: .destructive) {
-                    appState.removeAppButtonProfile(bundleIdentifier: profile.bundleIdentifier)
+                    pendingDeleteProfile = profile
                 } label: {
                     Label(L10n.text(.delete), systemImage: "trash")
                 }
                 .buttonStyle(.bordered)
-                .tint(.red)
+                .tint(tokens.statusDanger)
                 .controlSize(.small)
-                .help(L10n.text(.delete))
+                .help("\(L10n.text(.delete)) \(profile.displayName)")
                 .accessibilityLabel("\(L10n.text(.delete)) \(profile.displayName)")
             }
         } content: {
@@ -272,13 +314,13 @@ struct MappingsListView: View {
                                 .font(.callout.weight(.medium))
                             switch override {
                             case .inheritGlobal:
-                                Text("\(AppRulesStrings.text(.inheritedFromGlobal)): \(globalMapping?.action.displayTitle ?? "—")")
+                                Text("\(AppRulesStrings.text(.inheritedFromGlobal)): \(globalMapping?.action.displayTitle ?? L10n.text(.mouseMapUnassigned))")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             case .disabled:
                                 Text(AppRulesStrings.text(.disabledInThisApp))
                                     .font(.caption)
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(.secondary)
                             case .custom(let action):
                                 Text("\(AppRulesStrings.text(.customInThisApp)): \(action.displayTitle)")
                                     .font(.caption)
@@ -296,6 +338,7 @@ struct MappingsListView: View {
                             }
                             .buttonStyle(.borderless)
                             .help(AppRulesStrings.text(.resetToGlobal))
+                            .accessibilityLabel("\(AppRulesStrings.text(.resetToGlobal)) \(MouseButtonLabel.title(for: buttonNum))")
                         }
 
                         Menu {
@@ -312,7 +355,7 @@ struct MappingsListView: View {
                                 }
                             }
                         } label: {
-                            Text(AppRulesStrings.text(.applyTemplate))
+                            Text(L10n.text(.overrideActionMenuTitle))
                                 .font(.caption)
                         }
                         .controlSize(.small)
@@ -337,6 +380,7 @@ struct MappingsListView: View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(tokens.statusWarning)
+                .accessibilityHidden(true)
             Text(L10n.text(.mappingsPermissionBanner))
                 .font(.callout)
             Spacer()
@@ -352,8 +396,6 @@ struct MappingsListView: View {
 
     private var emptyStateCard: some View {
         SCSectionCard(tokens: tokens) {
-            EmptyView()
-        } content: {
             VStack(spacing: 10) {
                 Text(L10n.text(.mappingsEmptyTitle))
                     .font(.headline)
@@ -368,7 +410,7 @@ struct MappingsListView: View {
                     } label: {
                         Label(L10n.text(.mappingsAddFirst), systemImage: "plus")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
 
                     presetMenuButton
                 }
@@ -383,13 +425,16 @@ struct MappingsListView: View {
         let isPressed = appState.livePressedButtons.contains(mapping.trigger.buttonNumber)
 
         return HStack(spacing: 12) {
-            Toggle("", isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { mapping.isEnabled },
                 set: { _ in appState.toggleMapping(id: mapping.id) }
-            ))
+            )) {
+                Text("\(L10n.text(.editorMappingEnabled)): \(mapping.trigger.displayTitle)")
+            }
             .labelsHidden()
             .toggleStyle(.switch)
             .controlSize(.small)
+            .accessibilityLabel("\(mapping.trigger.displayTitle), \(mapping.action.displayTitle)")
 
             SCKbdCap(
                 text: MouseButtonLabel.shortBadge(for: mapping.trigger.buttonNumber),
@@ -407,6 +452,7 @@ struct MappingsListView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .help(mapping.note)
                 }
             }
 
@@ -417,19 +463,21 @@ struct MappingsListView: View {
                 Image(systemName: mapping.action.sfSymbolName)
                     .font(.caption)
                     .foregroundStyle(accentColor)
+                    .accessibilityHidden(true)
                 Text(mapping.action.displayTitle)
                     .font(.system(.callout, design: .rounded).weight(.medium))
                     .lineLimit(1)
+                    .help(mapping.action.displayTitle)
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(tokens.surfaceControl)
             )
             .overlay {
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
-                    .stroke(tokens.borderSubtle, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(tokens.borderSubtle, lineWidth: 1)
             }
             .opacity(mapping.isEnabled ? 1.0 : 0.55)
 
@@ -438,36 +486,37 @@ struct MappingsListView: View {
                 editorContext = MappingEditorContext(mapping: mapping, initialButtonNumber: mapping.trigger.buttonNumber)
             } label: {
                 Text(L10n.text(.edit))
-                    .font(.callout.weight(.medium))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
             }
             .buttonStyle(.bordered)
             .controlSize(.regular)
+            .accessibilityLabel("\(L10n.text(.edit)) \(mapping.trigger.displayTitle)")
 
-            // Kolay tıklanabilir Kırmızı Sil butonu
-            Button {
-                appState.deleteMapping(id: mapping.id)
+            // Kolay tıklanabilir Sil butonu
+            Button(role: .destructive) {
+                pendingDeleteMapping = mapping
             } label: {
                 Text(L10n.text(.delete))
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bordered)
             .tint(tokens.statusDanger)
             .controlSize(.regular)
+            .accessibilityLabel("\(L10n.text(.delete)) \(mapping.trigger.displayTitle)")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background {
-            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                .fill(isPressed ? tokens.accentSoft.opacity(0.6) : tokens.surfaceCard)
+            ZStack {
+                if tokens.usesFrostedGlass {
+                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                }
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
+                    .fill(isPressed ? tokens.accentSoft.opacity(0.6) : tokens.surfaceCard)
+            }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                .stroke(isPressed ? tokens.accent : tokens.borderSubtle, lineWidth: isPressed ? 1.5 : 1)
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
+                .strokeBorder(isPressed ? tokens.accent : tokens.borderSubtle, lineWidth: isPressed ? 1.5 : 1)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isPressed)
     }
@@ -495,15 +544,15 @@ struct MappingsListView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .help(last)
             } else {
                 Text(L10n.text(.mappingsSafetyFooter))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
 
             Spacer()
-
-            presetMenuButton
 
             Button {
                 editorContext = MappingEditorContext(mapping: nil, initialButtonNumber: 3)
@@ -511,6 +560,8 @@ struct MappingsListView: View {
                 Label(L10n.text(.mappingsAddNew), systemImage: "plus")
             }
             .buttonStyle(.borderedProminent)
+            .tint(tokens.accent)
+            .fixedSize()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
@@ -528,6 +579,7 @@ private struct AppProfilePillView: View {
     let profile: AppButtonProfile
     let isSelected: Bool
     let accentColor: Color
+    let dangerColor: Color
     let onSelect: () -> Void
     let onResetToGlobal: () -> Void
     let onDelete: () -> Void
@@ -547,9 +599,10 @@ private struct AppProfilePillView: View {
                     Text(profile.displayName)
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
+                        .help(profile.displayName)
                     if !profile.buttonOverrides.isEmpty {
                         Text("\(profile.buttonOverrides.count)")
-                            .font(.caption2.monospacedDigit())
+                            .font(.caption.monospacedDigit())
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(accentColor.opacity(isHighContrast ? 0.34 : 0.22))
@@ -559,10 +612,10 @@ private struct AppProfilePillView: View {
                 .padding(.leading, 10)
                 .padding(.trailing, 2)
                 .padding(.vertical, 5)
-                .contentShape(Rectangle())
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(isSelected ? accentColor : .primary)
+            .foregroundStyle(.primary)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
 
             Button(role: .destructive, action: onDelete) {
@@ -570,9 +623,9 @@ private struct AppProfilePillView: View {
                     .font(.caption)
                     .foregroundStyle(
                         isHoveringDelete
-                            ? Color.red
+                            ? dangerColor
                             : (isHighContrast
-                                ? Color.red
+                                ? dangerColor
                                 : (isSelected ? accentColor.opacity(0.85) : Color.secondary))
                     )
                     .padding(.leading, 2)

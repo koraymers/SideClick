@@ -20,7 +20,13 @@ private enum ActionKind: String, CaseIterable, Identifiable {
 
 struct MappingEditorSheet: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dismiss) private var dismiss
+
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(theme: appState.config.theme, colorScheme: colorScheme, contrast: contrast)
+    }
 
     let existingMapping: ButtonMapping?
 
@@ -155,13 +161,13 @@ struct MappingEditorSheet: View {
                     if appState.isCapturingButton {
                         Text(L10n.text(.editorDetectHint))
                             .font(.caption)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(tokens.accent)
                     }
 
                     if let conflictTitle = conflictingActionTitle {
                         Label("\(L10n.text(.editorConflictWarning)) (\(conflictTitle))", systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(tokens.statusWarning)
                     }
                 }
 
@@ -198,7 +204,7 @@ struct MappingEditorSheet: View {
                         if let notice = mediaKeyCaptureNotice {
                             Label(notice, systemImage: "checkmark.circle.fill")
                                 .font(.caption)
-                                .foregroundStyle(.green)
+                                .foregroundStyle(tokens.statusPositive)
                         }
                     case .disabled:
                         Text(L10n.text(.editorDisableDescription))
@@ -239,19 +245,19 @@ struct MappingEditorSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 540, height: 470)
+        .frame(minWidth: 520, idealWidth: 560, minHeight: 460, idealHeight: 500)
         .confirmationDialog(
             L10n.text(.editorConflictWarning),
             isPresented: $showConflictReplaceConfirm,
             titleVisibility: .visible
         ) {
-            Button(L10n.text(.presetConfirmReplace), role: .destructive) {
+            Button(L10n.text(.editorReplaceConflictingShortcut), role: .destructive) {
                 saveAndDismiss(replaceConflicts: true)
             }
             Button(L10n.text(.cancel), role: .cancel) {}
         } message: {
             if let conflictTitle = conflictingActionTitle {
-                Text("\(currentTrigger.displayTitle) → \(conflictTitle)")
+                Text("\(currentTrigger.displayTitle): \(conflictTitle) — \(L10n.text(.editorReplaceConflictingShortcut))?")
             }
         }
         .onChange(of: appState.capturedTrigger) { newTrigger in

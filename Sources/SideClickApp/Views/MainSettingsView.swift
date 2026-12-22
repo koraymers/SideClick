@@ -26,18 +26,24 @@ struct MainSettingsView: View {
         .general
     ]
 
+    @State private var hoveredTab: SettingsTab?
+
     private var theme: ThemeConfig {
         appState.config.theme
     }
 
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(theme: theme, colorScheme: colorScheme, contrast: colorSchemeContrast)
+    }
+
     private var accentColor: Color {
-        theme.accentColor.swiftUIColor
+        tokens.accent
     }
 
     var body: some View {
         HStack(spacing: 0) {
             sidebarPane
-                .frame(width: 244)
+                .frame(minWidth: 236, idealWidth: 250, maxWidth: 280)
 
             Divider()
 
@@ -57,9 +63,7 @@ struct MainSettingsView: View {
     // MARK: - Sol Bölüm (Native macOS Kenar Çubuğu)
 
     private var appVersionLabel: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "24"
-        return "v\(short) (\(build))"
+        SideClickTokens.formattedAppVersion
     }
 
     private var sidebarPane: some View {
@@ -67,12 +71,12 @@ struct MainSettingsView: View {
             // Üst marka, canlı durum başlığı ve genel Açık/Duraklatıldı anahtarı
             HStack(spacing: 10) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8)
+                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
                         .fill(accentColor.opacity(colorSchemeContrast == .increased ? 0.30 : 0.22))
                         .frame(width: 32, height: 32)
                     if colorSchemeContrast == .increased {
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(accentColor.opacity(0.75), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                            .strokeBorder(accentColor.opacity(0.75), lineWidth: 1)
                             .frame(width: 32, height: 32)
                     }
                     Image(systemName: "computermouse.fill")
@@ -93,12 +97,12 @@ struct MainSettingsView: View {
                             .overlay {
                                 if colorSchemeContrast == .increased {
                                     Circle()
-                                        .stroke(Color.primary.opacity(0.45), lineWidth: 0.75)
+                                        .strokeBorder(Color.primary.opacity(0.45), lineWidth: 0.75)
                                 }
                             }
                             .accessibilityHidden(true)
                         Text(appState.statusTitle)
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundStyle(colorSchemeContrast == .increased ? .primary : .secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -123,7 +127,7 @@ struct MainSettingsView: View {
                 .fixedSize()
                 .disabled(!appState.permissionStatus.minimumGranted)
                 .help(appState.config.isPaused ? L10n.text(.paused) : L10n.text(.active))
-                .accessibilityLabel(L10n.text(.appName))
+                .accessibilityLabel("\(L10n.text(.appName)) — \(appState.config.isPaused ? L10n.text(.menuResume) : L10n.text(.menuPause))")
                 .accessibilityValue(appState.config.isPaused ? L10n.text(.paused) : L10n.text(.active))
             }
             .padding(.horizontal, 14)
@@ -158,8 +162,8 @@ struct MainSettingsView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Text(appVersionLabel)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
 
                 Spacer(minLength: 0)
@@ -182,42 +186,57 @@ struct MainSettingsView: View {
 
     private func sidebarRow(for tab: SettingsTab) -> some View {
         let isSelected = (appState.selectedTab == tab)
+        let isHovered = (hoveredTab == tab)
+        let needsPermission = (tab == .permissions && !appState.permissionStatus.minimumGranted)
 
         return Button {
             appState.selectedTab = tab
         } label: {
             HStack(spacing: 10) {
                 macOSSettingsIconBadge(for: tab)
+                    .accessibilityHidden(true)
 
                 Text(tab.title)
                     .font(.callout.weight(isSelected ? .semibold : .regular))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(tab.title)
 
                 Spacer(minLength: 0)
 
-                if tab == .permissions && !appState.permissionStatus.minimumGranted {
-                    Circle()
-                        .fill(Color.orange)
-                        .frame(width: 8, height: 8)
+                if needsPermission {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(tokens.statusWarning)
+                        .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(isSelected ? accentColor.opacity(colorScheme == .dark ? 0.28 : 0.20) : Color.clear)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? accentColor.opacity(colorScheme == .dark ? 0.28 : 0.20)
+                            : (isHovered ? tokens.surfaceControl : Color.clear)
+                    )
             )
             .overlay {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(accentColor.opacity(0.45), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                        .strokeBorder(accentColor.opacity(0.45), lineWidth: 1)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous))
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredTab = hovering ? tab : (hoveredTab == tab ? nil : hoveredTab)
+        }
+        .accessibilityValue(needsPermission ? L10n.text(.onboardingStatusWaiting) : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var buyMeACoffeeButton: some View {
@@ -263,7 +282,7 @@ struct MainSettingsView: View {
         }
 
         return ZStack {
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(
                     LinearGradient(
                         colors: [badgeColor.opacity(0.95), badgeColor.opacity(0.75)],
@@ -277,6 +296,7 @@ struct MainSettingsView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white)
         }
+        .accessibilityHidden(true)
     }
 
     private func iconBadgeColor(for tab: SettingsTab) -> Color {
@@ -347,6 +367,7 @@ struct MainSettingsView: View {
 
             Text(appState.selectedTab.title)
                 .font(.title3.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
 
             Spacer()
 
@@ -369,11 +390,11 @@ struct MainSettingsView: View {
 
     private var statusColor: Color {
         if !appState.permissionStatus.minimumGranted {
-            return .orange
+            return tokens.statusWarning
         }
         if appState.config.isPaused {
             return .gray
         }
-        return appState.tapState == .running ? .green : .red
+        return appState.tapState == .running ? tokens.statusPositive : tokens.statusDanger
     }
 }

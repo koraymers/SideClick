@@ -9,12 +9,16 @@ import UniformTypeIdentifiers
 struct RadialLauncherSettingsView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     @State private var isDropTargeted: Bool = false
     @State private var hotkeyValidationError: Bool = false
     @State private var customComboDraft: KeyCombo? = KeyCombo(keyCode: UInt16(kVK_Space), modifiers: .option)
     @State private var behaviorPopoverItemID: UUID?
     @State private var showResetAllConfirm: Bool = false
+    @State private var showResetDefaultsConfirm: Bool = false
+    @State private var showClearClipboardConfirm: Bool = false
+    @State private var itemPendingDelete: RadialWheelItem?
     @State private var cachedPreviewEntries: [RadialResolvedEntry] = []
     @State private var cachedItemURLs: [UUID: URL] = [:]
 
@@ -23,7 +27,7 @@ struct RadialLauncherSettingsView: View {
     }
 
     private var tokens: SideClickTokens {
-        SideClickTokens.resolve(theme: appState.config.theme, colorScheme: colorScheme)
+        SideClickTokens.resolve(theme: appState.config.theme, colorScheme: colorScheme, contrast: contrast)
     }
 
     private enum TriggerSelectionTag: String, Hashable {
@@ -112,13 +116,50 @@ struct RadialLauncherSettingsView: View {
             }
             Button(L10n.text(.cancel), role: .cancel) {}
         }
+        .confirmationDialog(
+            L10n.text(.wheelResetDefaultApps),
+            isPresented: $showResetDefaultsConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(L10n.text(.wheelResetDefaultApps), role: .destructive) {
+                appState.resetRadialDefaults()
+            }
+            Button(L10n.text(.cancel), role: .cancel) {}
+        }
+        .confirmationDialog(
+            L10n.text(.wheelClipboardClearButton),
+            isPresented: $showClearClipboardConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(L10n.text(.wheelClipboardClearButton), role: .destructive) {
+                appState.clearClipboardHistory()
+            }
+            Button(L10n.text(.cancel), role: .cancel) {}
+        }
+        .confirmationDialog(
+            itemPendingDelete.map { "\(L10n.text(.delete)) \($0.displayName)" } ?? L10n.text(.delete),
+            isPresented: Binding(
+                get: { itemPendingDelete != nil },
+                set: { if !$0 { itemPendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(L10n.text(.delete), role: .destructive) {
+                if let item = itemPendingDelete {
+                    appState.removeRadialItem(id: item.id)
+                }
+                itemPendingDelete = nil
+            }
+            Button(L10n.text(.cancel), role: .cancel) {
+                itemPendingDelete = nil
+            }
+        }
     }
 
     // MARK: - 1. Canlı Noktalı Izgara Tekerlek Önizlemesi & Palet Yönetimi
 
     private var wheel2EnhancementsCard: some View {
-        let cta = DownloadsPermissionCTA.resolve(accessStatus: appState.downloadsAccessStatus)
-        return SCSectionCard(tokens: tokens) {
+        SCSectionCard(tokens: tokens) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Wheel2Strings.text(.wheel2Title))
@@ -128,42 +169,19 @@ struct RadialLauncherSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Toggle("", isOn: Binding(
+                Toggle(Wheel2Strings.text(.wheel2Title), isOn: Binding(
                     get: { appState.config.appWheel2.isEnabled },
                     set: { val in appState.updateAppWheel2 { $0.isEnabled = val } }
                 ))
                 .labelsHidden()
                 .toggleStyle(.switch)
+                .accessibilityLabel(Wheel2Strings.text(.wheel2Title))
             }
         } content: {
-            VStack(alignment: .leading, spacing: 10) {
-                if cta.shouldShowGrantButton {
-                    HStack(spacing: 10) {
-                        Image(systemName: "folder.badge.questionmark")
-                            .foregroundStyle(.orange)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(cta.title)
-                                .font(.callout.weight(.medium))
-                            Text(cta.message)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(cta.buttonTitle ?? Wheel2Strings.text(.grantPermissionButton)) {
-                            appState.grantDownloadsPermissionInline()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    }
-                    .padding(10)
-                    .background(Color.orange.opacity(0.10))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-
-                Text(Wheel2Strings.text(.maxTwoLevelsDeepNotice))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text(Wheel2Strings.text(.maxTwoLevelsDeepNotice))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -197,6 +215,7 @@ struct RadialLauncherSettingsView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .help(L10n.text(.wheelImportPaletteTooltip))
+                .accessibilityLabel(L10n.text(.wheelImportPaletteTooltip))
 
                 Button {
                     appState.exportRadialPaletteWithPanel()
@@ -206,14 +225,14 @@ struct RadialLauncherSettingsView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .help(L10n.text(.wheelExportPaletteTooltip))
+                .accessibilityLabel(L10n.text(.wheelExportPaletteTooltip))
 
                 Button {
                     appState.testOpenAppWheel()
                 } label: {
                     Label(L10n.text(.wheelTestButton), systemImage: "play.circle.fill")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(tokens.accent)
+                .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(!config.isEnabled)
 
@@ -225,6 +244,7 @@ struct RadialLauncherSettingsView: View {
                 ))
                 .toggleStyle(.switch)
                 .labelsHidden()
+                .accessibilityLabel(L10n.text(.wheelEnableToggle))
             }
         } content: {
             VStack(alignment: .leading, spacing: 14) {
@@ -233,7 +253,7 @@ struct RadialLauncherSettingsView: View {
                     Text(L10n.text(.wheelDisplayModeLabel))
                         .font(.subheadline.weight(.medium))
                     Spacer()
-                    Picker("", selection: Binding(
+                    Picker(L10n.text(.wheelDisplayModeLabel), selection: Binding(
                         get: { config.sourceMode },
                         set: { source in
                             appState.updateRadialLauncher { $0.sourceMode = source }
@@ -245,51 +265,27 @@ struct RadialLauncherSettingsView: View {
                     }
                     .pickerStyle(.menu)
                     .labelsHidden()
-                    .frame(width: 210)
+                    .frame(minWidth: 160, idealWidth: 210, maxWidth: 260)
+                    .accessibilityLabel(L10n.text(.wheelDisplayModeLabel))
                 }
 
                 // Launchy tarzı noktalı ızgara üzerinde canlı ölçekli tekerlek önizlemesi
                 dottedGridLiveWheelPreview
 
                 // Tam genişlik "+ Yeni öğe ekle" & hızlı ekleme araç çubuğu
-                HStack(spacing: 8) {
-                    Button {
-                        appState.addRadialAppWithPanel()
-                    } label: {
-                        Label(L10n.text(.wheelAddNewItemButton), systemImage: "plus.circle.fill")
-                            .frame(maxWidth: .infinity)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        addNewWheelItemButton
+                        addFileOrFolderWheelButton
+                        addRunningAppWheelMenu
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(tokens.accent)
-                    .controlSize(.regular)
-                    .disabled(config.items.count >= RadialLauncherConfig.maxItemsCount)
-
-                    Button {
-                        appState.addRadialFileOrFolderWithPanel()
-                    } label: {
-                        Label(L10n.text(.wheelAddFileOrFolderButton), systemImage: "folder.badge.plus")
-                    }
-                    .controlSize(.regular)
-                    .disabled(config.items.count >= RadialLauncherConfig.maxItemsCount)
-
-                    Menu {
-                        let running = appState.runningUserApplications()
-                        if running.isEmpty {
-                            Text(L10n.text(.wheelEmptyRunningApps))
-                        } else {
-                            ForEach(running, id: \.appName) { app in
-                                Button(app.appName) {
-                                    appState.addRunningAppToWheel(app)
-                                }
-                            }
+                    VStack(alignment: .leading, spacing: 8) {
+                        addNewWheelItemButton
+                        HStack(spacing: 8) {
+                            addFileOrFolderWheelButton
+                            addRunningAppWheelMenu
                         }
-                    } label: {
-                        Label(L10n.text(.wheelAddRunningMenu), systemImage: "macwindow.badge.plus")
                     }
-                    .menuStyle(.borderedButton)
-                    .controlSize(.regular)
-                    .fixedSize()
-                    .disabled(config.items.count >= RadialLauncherConfig.maxItemsCount)
                 }
 
                 // Sürükle-bırak alanı (uygulama, klasör veya dosya)
@@ -309,7 +305,7 @@ struct RadialLauncherSettingsView: View {
                         .foregroundStyle(.secondary)
 
                     Button {
-                        appState.resetRadialDefaults()
+                        showResetDefaultsConfirm = true
                     } label: {
                         Label(L10n.text(.wheelResetDefaultApps), systemImage: "arrow.counterclockwise")
                     }
@@ -319,11 +315,11 @@ struct RadialLauncherSettingsView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
                 .background(
-                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.md)
+                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                         .fill(isDropTargeted ? tokens.accentSoft : tokens.surfaceControl)
                 )
                 .overlay {
-                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.md)
+                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                         .strokeBorder(
                             isDropTargeted ? tokens.accent : tokens.borderSubtle,
                             style: StrokeStyle(lineWidth: isDropTargeted ? 1.5 : 1, dash: [5, 4])
@@ -409,16 +405,25 @@ struct RadialLauncherSettingsView: View {
 
                         if config.showAppNames {
                             Text(entry.item.displayName)
-                                .font(.system(size: 8.5, weight: .medium))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                                .frame(maxWidth: 52)
+                                .frame(maxWidth: 64)
+                                .help(entry.item.displayName)
                         }
 
                         if config.showRunningDots && entry.isRunning {
-                            Circle()
-                                .fill(entry.isHidden ? Color.orange : Color(red: 0.22, green: 0.84, blue: 0.46))
-                                .frame(width: 4.5, height: 4.5)
+                            if entry.isHidden {
+                                Circle()
+                                    .strokeBorder(tokens.statusWarning, lineWidth: 1.5)
+                                    .frame(width: 5, height: 5)
+                                    .accessibilityHidden(true)
+                            } else {
+                                Circle()
+                                    .fill(tokens.statusPositive)
+                                    .frame(width: 5, height: 5)
+                                    .accessibilityHidden(true)
+                            }
                         }
                     }
                     .offset(x: pt.x, y: pt.y)
@@ -426,6 +431,50 @@ struct RadialLauncherSettingsView: View {
             }
             .padding(.vertical, 14)
         }
+    }
+
+    private var addNewWheelItemButton: some View {
+        Button {
+            appState.addRadialAppWithPanel()
+        } label: {
+            Label(L10n.text(.wheelAddNewItemButton), systemImage: "plus.circle.fill")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(tokens.accent)
+        .controlSize(.regular)
+        .disabled(config.items.count >= RadialLauncherConfig.maxItemsCount)
+    }
+
+    private var addFileOrFolderWheelButton: some View {
+        Button {
+            appState.addRadialFileOrFolderWithPanel()
+        } label: {
+            Label(L10n.text(.wheelAddFileOrFolderButton), systemImage: "folder.badge.plus")
+        }
+        .controlSize(.regular)
+        .disabled(config.items.count >= RadialLauncherConfig.maxItemsCount)
+    }
+
+    private var addRunningAppWheelMenu: some View {
+        Menu {
+            let running = appState.runningUserApplications()
+            if running.isEmpty {
+                Text(L10n.text(.wheelEmptyRunningApps))
+            } else {
+                ForEach(running, id: \.appName) { app in
+                    Button(app.appName) {
+                        appState.addRunningAppToWheel(app)
+                    }
+                }
+            }
+        } label: {
+            Label(L10n.text(.wheelAddRunningMenu), systemImage: "macwindow.badge.plus")
+        }
+        .menuStyle(.borderedButton)
+        .controlSize(.regular)
+        .fixedSize()
+        .disabled(config.items.count >= RadialLauncherConfig.maxItemsCount)
     }
 
     // MARK: - 2. Tetikleyici Kısayol, Çift Basış & Uygulama Geçiş Davranışı
@@ -454,7 +503,7 @@ struct RadialLauncherSettingsView: View {
                     Text(L10n.text(.wheelTriggerKeyLabel))
                         .font(.subheadline.weight(.medium))
                     Spacer()
-                    Picker("", selection: Binding(
+                    Picker(L10n.text(.wheelTriggerKeyLabel), selection: Binding(
                         get: { triggerTag },
                         set: { newTag in
                             hotkeyValidationError = false
@@ -477,6 +526,7 @@ struct RadialLauncherSettingsView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .frame(maxWidth: 360)
+                    .accessibilityLabel(L10n.text(.wheelTriggerKeyLabel))
                 }
 
                 if triggerTag == .custom {
@@ -507,7 +557,7 @@ struct RadialLauncherSettingsView: View {
                         if hotkeyValidationError {
                             Label(L10n.text(.pauseHotkeyRequiresModifier), systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(tokens.statusWarning)
                         }
                     }
                 } else if triggerTag == .fnKey {
@@ -521,18 +571,20 @@ struct RadialLauncherSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Toggle("", isOn: Binding(
+                        Toggle(L10n.text(.wheelDoublePressToggle), isOn: Binding(
                             get: { config.doublePressToTrigger },
                             set: { val in appState.updateRadialLauncher { $0.doublePressToTrigger = val } }
                         ))
                         .toggleStyle(.switch)
                         .labelsHidden()
+                        .accessibilityLabel(L10n.text(.wheelDoublePressToggle))
                     }
 
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "globe")
                             .foregroundStyle(tokens.accent)
                             .padding(.top, 1)
+                            .accessibilityHidden(true)
                         Text(L10n.text(.wheelFnGlobeTip))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -541,7 +593,7 @@ struct RadialLauncherSettingsView: View {
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
-                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm)
+                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
                             .fill(tokens.accentSoft.opacity(0.45))
                     )
                 }
@@ -553,7 +605,7 @@ struct RadialLauncherSettingsView: View {
                     Text(L10n.text(.wheelActivationModeLabel))
                         .font(.subheadline.weight(.medium))
                     Spacer()
-                    Picker("", selection: Binding(
+                    Picker(L10n.text(.wheelActivationModeLabel), selection: Binding(
                         get: { config.activationMode },
                         set: { mode in
                             appState.updateRadialLauncher { $0.activationMode = mode }
@@ -566,6 +618,7 @@ struct RadialLauncherSettingsView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .frame(maxWidth: 360)
+                    .accessibilityLabel(L10n.text(.wheelActivationModeLabel))
                 }
 
                 Divider()
@@ -587,12 +640,13 @@ struct RadialLauncherSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Toggle("", isOn: Binding(
+                    Toggle(L10n.text(.wheelMiddleClickToggle), isOn: Binding(
                         get: { config.middleClickOpensWheel },
                         set: { val in appState.updateRadialLauncher { $0.middleClickOpensWheel = val } }
                     ))
                     .toggleStyle(.switch)
                     .labelsHidden()
+                    .accessibilityLabel(L10n.text(.wheelMiddleClickToggle))
                 }
 
                 Divider()
@@ -607,12 +661,13 @@ struct RadialLauncherSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Toggle("", isOn: Binding(
+                    Toggle(L10n.text(.wheelHideOtherAppsGlobal), isOn: Binding(
                         get: { config.hideOtherAppsOnSwitch },
                         set: { val in appState.updateRadialLauncher { $0.hideOtherAppsOnSwitch = val } }
                     ))
                     .toggleStyle(.switch)
                     .labelsHidden()
+                    .accessibilityLabel(L10n.text(.wheelHideOtherAppsGlobal))
                 }
             }
         }
@@ -639,15 +694,16 @@ struct RadialLauncherSettingsView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 7)
                                 .background(
-                                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm)
+                                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
                                         .fill(isSelected ? tokens.accent : tokens.surfaceControl)
                                 )
                                 .overlay {
-                                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm)
+                                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
                                         .stroke(isSelected ? tokens.accent : tokens.borderSubtle, lineWidth: 1)
                                 }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
 
@@ -656,7 +712,7 @@ struct RadialLauncherSettingsView: View {
                     Text(L10n.text(.wheelPositionModeLabel))
                         .font(.subheadline.weight(.medium))
                     Spacer()
-                    Picker("", selection: Binding(
+                    Picker(L10n.text(.wheelPositionModeLabel), selection: Binding(
                         get: { config.positionMode },
                         set: { pos in
                             appState.updateRadialLauncher { $0.positionMode = pos }
@@ -669,6 +725,7 @@ struct RadialLauncherSettingsView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .frame(maxWidth: 320)
+                    .accessibilityLabel(L10n.text(.wheelPositionModeLabel))
                 }
 
                 Divider()
@@ -748,6 +805,8 @@ struct RadialLauncherSettingsView: View {
                             step: 2
                         )
                         .tint(tokens.accent)
+                        .accessibilityLabel(L10n.text(.wheelIconSizeLabel))
+                        .accessibilityValue(RadialWheelSizePreset.iconTier(for: config.iconSize).title)
                     }
 
                     Image(nsImage: finderPreviewIcon)
@@ -755,6 +814,7 @@ struct RadialLauncherSettingsView: View {
                         .aspectRatio(contentMode: .fit)
                         .frame(width: CGFloat(config.iconSize), height: CGFloat(config.iconSize))
                         .frame(width: 68, height: 68)
+                        .accessibilityHidden(true)
                 }
             }
         }
@@ -783,7 +843,7 @@ struct RadialLauncherSettingsView: View {
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Picker("", selection: Binding(
+                        Picker(L10n.text(.wheelAnimationSpeedLabel), selection: Binding(
                             get: { config.animationSpeed },
                             set: { speed in appState.updateRadialLauncher { $0.animationSpeed = speed } }
                         )) {
@@ -793,12 +853,13 @@ struct RadialLauncherSettingsView: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(width: 240)
+                        .frame(minWidth: 180, idealWidth: 240, maxWidth: 280)
+                        .accessibilityLabel(L10n.text(.wheelAnimationSpeedLabel))
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .background(
-                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.md)
+                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                             .fill(tokens.surfaceControl.opacity(0.65))
                     )
                 }
@@ -830,12 +891,13 @@ struct RadialLauncherSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Toggle("", isOn: Binding(
+                    Toggle(L10n.text(.wheelAllowKeyboardSelectionToggle), isOn: Binding(
                         get: { config.allowKeyboardSelection },
                         set: { val in appState.updateRadialLauncher { $0.allowKeyboardSelection = val } }
                     ))
                     .toggleStyle(.switch)
                     .labelsHidden()
+                    .accessibilityLabel(L10n.text(.wheelAllowKeyboardSelectionToggle))
                 }
 
                 toggleRow(
@@ -877,7 +939,7 @@ struct RadialLauncherSettingsView: View {
                             )
                         } label: {
                             Label(L10n.text(.wheelHapticTestButton), systemImage: "hand.tap.fill")
-                                .font(.caption2.weight(.semibold))
+                                .font(.caption.weight(.semibold))
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
@@ -899,15 +961,16 @@ struct RadialLauncherSettingsView: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 5)
                                     .background(
-                                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm)
+                                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
                                             .fill(isSelected ? tokens.accent : tokens.surfaceControl)
                                     )
                                     .overlay {
-                                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm)
+                                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
                                             .stroke(isSelected ? tokens.accent : tokens.borderSubtle, lineWidth: 1)
                                     }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
                         }
                     }
 
@@ -927,10 +990,12 @@ struct RadialLauncherSettingsView: View {
                         }
                     }
                     .tint(tokens.accent)
+                    .accessibilityLabel(L10n.text(.wheelHapticIntensityLabel))
+                    .accessibilityValue("\(Int((config.hapticIntensity * 100).rounded()))%")
                 }
                 .padding(10)
                 .background(
-                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.md)
+                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                         .fill(tokens.surfaceControl.opacity(0.65))
                 )
                 .disabled(!config.enableHapticFeedback)
@@ -969,11 +1034,11 @@ struct RadialLauncherSettingsView: View {
         } label: {
             Label(L10n.text(.wheelResetAllButton), systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(tokens.statusDanger)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
+                .padding(.vertical, 6)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.bordered)
         .tint(tokens.statusDanger)
     }
 
@@ -998,7 +1063,8 @@ struct RadialLauncherSettingsView: View {
                 } else {
                     Image(systemName: symbolForKind(item.kind))
                         .font(.system(size: 16))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(tokens.statusWarning)
+                        .accessibilityHidden(true)
                 }
             }
             .frame(width: 26, height: 26)
@@ -1008,9 +1074,10 @@ struct RadialLauncherSettingsView: View {
                     Text(item.displayName)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
+                        .help(item.displayName)
 
                     Text(L10n.wheelItemKind(item.kind))
-                        .font(.caption2.weight(.medium))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
@@ -1018,17 +1085,18 @@ struct RadialLauncherSettingsView: View {
 
                     if !isInstalled {
                         Text(L10n.text(.wheelStatusInstalledMissing))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.orange)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(tokens.statusWarning)
                     }
                 }
 
                 if let subtitle = item.bundleIdentifier ?? item.path {
                     Text(subtitle)
-                        .font(.caption2)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(subtitle)
                 }
             }
 
@@ -1045,6 +1113,8 @@ struct RadialLauncherSettingsView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .help(L10n.text(.edit) + " " + item.displayName)
+                .accessibilityLabel(L10n.text(.edit) + " " + item.displayName)
                 .popover(isPresented: Binding(
                     get: { behaviorPopoverItemID == item.id },
                     set: { open in
@@ -1094,7 +1164,7 @@ struct RadialLauncherSettingsView: View {
                         ))
                     }
                     .padding(14)
-                    .frame(width: 290)
+                    .frame(minWidth: 260, idealWidth: 290, maxWidth: 340)
                 }
             }
 
@@ -1107,6 +1177,8 @@ struct RadialLauncherSettingsView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(index == 0)
+                .help(item.displayName)
+                .accessibilityLabel("↑ \(item.displayName)")
 
                 Button {
                     appState.moveRadialItem(id: item.id, offset: 1)
@@ -1116,26 +1188,30 @@ struct RadialLauncherSettingsView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(index == config.items.count - 1)
+                .help(item.displayName)
+                .accessibilityLabel("↓ \(item.displayName)")
             }
 
             Button(role: .destructive) {
-                appState.removeRadialItem(id: item.id)
+                itemPendingDelete = item
             } label: {
-                Image(systemName: "trash.fill")
-                    .foregroundStyle(.white)
+                Image(systemName: "trash")
+                    .foregroundStyle(tokens.statusDanger)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bordered)
             .tint(tokens.statusDanger)
             .controlSize(.small)
+            .help("\(L10n.text(.delete)) \(item.displayName)")
+            .accessibilityLabel("\(L10n.text(.delete)) \(item.displayName)")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(
-            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md)
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                 .fill(tokens.surfaceControl)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md)
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                 .stroke(tokens.borderSubtle, lineWidth: 1)
         }
     }
@@ -1145,9 +1221,10 @@ struct RadialLauncherSettingsView: View {
             Text(title)
                 .font(.subheadline)
             Spacer()
-            Toggle("", isOn: isOn)
+            Toggle(title, isOn: isOn)
                 .toggleStyle(.switch)
                 .labelsHidden()
+                .accessibilityLabel(title)
         }
     }
 
@@ -1171,6 +1248,8 @@ struct RadialLauncherSettingsView: View {
             }
             Slider(value: value, in: range, step: 2)
                 .tint(tokens.accent)
+                .accessibilityLabel(title)
+                .accessibilityValue("\(Int(value.wrappedValue.rounded())) \(unit)")
         }
     }
 
@@ -1208,11 +1287,13 @@ struct RadialLauncherSettingsView: View {
 
     private var dynamicRingsCard: some View {
         let dyn = appState.config.appWheelDynamicModes
+        let cta = DownloadsPermissionCTA.resolve(accessStatus: appState.downloadsAccessStatus)
 
         return SCSectionCard(tokens: tokens, highlighted: false) {
             HStack {
                 Image(systemName: "sparkles.rectangle.stack.fill")
                     .foregroundStyle(tokens.accent)
+                    .accessibilityHidden(true)
                 Text(L10n.text(.wheelDynamicSectionTitle))
                     .font(.headline)
                 Spacer()
@@ -1226,7 +1307,7 @@ struct RadialLauncherSettingsView: View {
                             Text(L10n.text(.wheelClipboardRingToggle))
                                 .font(.callout.weight(.medium))
                             Text("\(appState.clipboardEntries.count)/\(dyn.clipboardMaxItems)")
-                                .font(.caption2.monospacedDigit().weight(.semibold))
+                                .font(.caption.monospacedDigit().weight(.semibold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1)
                                 .background(Capsule().fill(tokens.surfaceControl))
@@ -1238,7 +1319,7 @@ struct RadialLauncherSettingsView: View {
 
                     Spacer()
 
-                    Toggle("", isOn: Binding(
+                    Toggle(L10n.text(.wheelClipboardRingToggle), isOn: Binding(
                         get: { dyn.clipboardRingEnabled },
                         set: { enabled in
                             appState.updateDynamicWheelModes { $0.clipboardRingEnabled = enabled }
@@ -1246,6 +1327,7 @@ struct RadialLauncherSettingsView: View {
                     ))
                     .toggleStyle(.switch)
                     .labelsHidden()
+                    .accessibilityLabel(L10n.text(.wheelClipboardRingToggle))
                 }
 
                 if dyn.clipboardRingEnabled {
@@ -1260,12 +1342,13 @@ struct RadialLauncherSettingsView: View {
 
                         Spacer()
 
-                        Button {
-                            appState.clearClipboardHistory()
+                        Button(role: .destructive) {
+                            showClearClipboardConfirm = true
                         } label: {
                             Label(L10n.text(.wheelClipboardClearButton), systemImage: "trash")
                         }
                         .buttonStyle(.bordered)
+                        .tint(tokens.statusDanger)
                         .controlSize(.small)
                         .disabled(appState.clipboardEntries.isEmpty)
                     }
@@ -1281,7 +1364,7 @@ struct RadialLauncherSettingsView: View {
                                 .font(.callout.weight(.medium))
                             if dyn.downloadsRingEnabled {
                                 Text("\(appState.recentDownloads.count)/\(dyn.downloadsMaxItems)")
-                                    .font(.caption2.monospacedDigit().weight(.semibold))
+                                    .font(.caption.monospacedDigit().weight(.semibold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 1)
                                     .background(Capsule().fill(tokens.surfaceControl))
@@ -1294,7 +1377,7 @@ struct RadialLauncherSettingsView: View {
 
                     Spacer()
 
-                    Toggle("", isOn: Binding(
+                    Toggle(L10n.text(.wheelDownloadsRingToggle), isOn: Binding(
                         get: { dyn.downloadsRingEnabled },
                         set: { enabled in
                             appState.updateDynamicWheelModes { $0.downloadsRingEnabled = enabled }
@@ -1302,28 +1385,43 @@ struct RadialLauncherSettingsView: View {
                     ))
                     .toggleStyle(.switch)
                     .labelsHidden()
+                    .accessibilityLabel(L10n.text(.wheelDownloadsRingToggle))
                 }
 
-                if appState.downloadsAccessStatus == .permissionDenied {
-                    HStack(alignment: .center, spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        Text(L10n.text(.wheelDownloadsPermissionDenied))
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                        Spacer()
-                        Button(L10n.text(.permissionsOpenSettingsButton)) {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
-                                NSWorkspace.shared.open(url)
-                            }
+                if cta.shouldShowGrantButton || appState.downloadsAccessStatus == .permissionDenied {
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: appState.downloadsAccessStatus == .permissionDenied ? "exclamationmark.triangle.fill" : "folder.badge.questionmark")
+                            .foregroundStyle(tokens.statusWarning)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(cta.title)
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Text(cta.message)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        Spacer()
+                        if cta.shouldShowGrantButton {
+                            Button(cta.buttonTitle ?? Wheel2Strings.text(.grantPermissionButton)) {
+                                appState.grantDownloadsPermissionInline()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        } else {
+                            Button(L10n.text(.permissionsOpenSettingsButton)) {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
                     }
-                    .padding(8)
+                    .padding(10)
                     .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.orange.opacity(0.12))
+                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                            .fill(tokens.statusWarning.opacity(0.12))
                     )
                 }
             }

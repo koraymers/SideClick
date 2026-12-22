@@ -82,7 +82,8 @@ struct FrostedWindowBackground: View {
 
     var body: some View {
         ZStack {
-            if theme.surfaceStyle.usesFrostedBlur {
+            if theme.surfaceStyle.usesFrostedBlur && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+                let intensity = ConfigStore.clampFinite(theme.glassIntensity, to: 0.2...1.0, default: 0.65)
                 VisualEffectBlurView(
                     material: blurMaterial,
                     blendingMode: .behindWindow,
@@ -92,8 +93,8 @@ struct FrostedWindowBackground: View {
 
                 // Kontrastı bozmadan buzlu cam katmanı (light/dark uyumlu)
                 let baseTint: Color = (colorScheme == .dark)
-                    ? Color.black.opacity(0.18 + (1.0 - theme.glassIntensity) * 0.25)
-                    : Color.white.opacity(0.28 + (1.0 - theme.glassIntensity) * 0.30)
+                    ? Color.black.opacity(0.18 + (1.0 - intensity) * 0.25)
+                    : Color.white.opacity(0.28 + (1.0 - intensity) * 0.30)
                 baseTint
 
                 // Seçili vurgu renginden çok hafif ortam yansıması (Glassmorphism light source)
@@ -145,11 +146,11 @@ struct FrostedCardModifier: ViewModifier {
 
         content
             .background(fillColor)
+            .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(borderColor, lineWidth: isHighlighted ? 1.5 : 1)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: isHighlighted ? 1.5 : 1)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }
 

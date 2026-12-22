@@ -3,14 +3,22 @@ import SwiftUI
 
 struct MacrosSettingsView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var showResetConfirm = false
+    @State private var pendingDeleteMacro: MacroDefinition?
 
     private var macroConfig: MacroConfig {
         appState.config.macros
     }
 
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(theme: appState.config.theme, colorScheme: colorScheme, contrast: contrast)
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: SideClickTokens.Space.lg) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(MacrosStrings.text(.macrosHeaderTitle))
@@ -27,15 +35,15 @@ struct MacrosSettingsView: View {
                     }
                     .controlSize(.small)
 
-                    Button {
-                        appState.resetMacrosToDefaults()
+                    Button(role: .destructive) {
+                        showResetConfirm = true
                     } label: {
                         Label(QuickWinsStrings.text(.resetToDefaultsTitle), systemImage: "arrow.counterclockwise")
                     }
                     .controlSize(.small)
                 }
 
-                GroupBox {
+                SCSectionCard(tokens: tokens) {
                     VStack(alignment: .leading, spacing: 10) {
                         Toggle(MacrosStrings.text(.macrosEnableToggle), isOn: Binding(
                             get: { macroConfig.isEnabled },
@@ -48,45 +56,52 @@ struct MacrosSettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    .padding(6)
                 }
 
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(MacrosStrings.text(.starterTemplatesSectionTitle))
-                            .font(.headline)
-                        HStack(spacing: 10) {
-                            ForEach(MacroDefinition.starterTemplates()) { template in
-                                Button {
-                                    appState.addMacroTemplate(template)
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        HStack {
-                                            Text(template.name)
-                                                .font(.callout.weight(.semibold))
-                                            Spacer()
-                                            Text("\(template.steps.count)")
-                                                .font(.caption2.monospacedDigit())
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Text(MacrosStrings.text(.useTemplateButtonTitle))
-                                            .font(.caption2)
-                                            .foregroundStyle(Color.accentColor)
+                SCSectionCard(tokens: tokens) {
+                    Text(MacrosStrings.text(.starterTemplatesSectionTitle))
+                        .font(.headline)
+                } content: {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 160), spacing: 10)],
+                        alignment: .leading,
+                        spacing: 10
+                    ) {
+                        ForEach(MacroDefinition.starterTemplates()) { template in
+                            Button {
+                                appState.addMacroTemplate(template)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(template.name)
+                                            .font(.callout.weight(.semibold))
+                                            .lineLimit(1)
+                                            .help(template.name)
+                                        Spacer()
+                                        Text("\(template.steps.count)")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(.secondary)
                                     }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(8)
-                                    .background(Color.secondary.opacity(0.08))
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    Text(MacrosStrings.text(.useTemplateButtonTitle))
+                                        .font(.caption)
+                                        .foregroundStyle(tokens.accent)
                                 }
-                                .buttonStyle(.plain)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .padding(10)
+                                .background(tokens.surfaceControl)
+                                .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                                        .strokeBorder(tokens.borderSubtle, lineWidth: 1)
+                                }
                             }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .padding(6)
                 }
 
                 if macroConfig.macros.isEmpty {
-                    GroupBox {
+                    SCSectionCard(tokens: tokens) {
                         VStack(spacing: 6) {
                             Text(MacrosStrings.text(.noMacrosTitle))
                                 .font(.headline)
@@ -100,20 +115,18 @@ struct MacrosSettingsView: View {
                 } else {
                     VStack(spacing: 8) {
                         ForEach(macroConfig.macros) { macro in
-                            GroupBox {
+                            SCSectionCard(tokens: tokens) {
                                 HStack(spacing: 12) {
                                     VStack(alignment: .leading, spacing: 3) {
                                         HStack(spacing: 6) {
                                             Text(macro.name)
-                                                .font(.headline)
+                                                .font(.body.weight(.semibold))
                                             if macro.isDangerous {
-                                                Text(MacrosStrings.text(.dangerousMacroBadge))
-                                                    .font(.caption2.weight(.semibold))
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 2)
-                                                    .background(Color.orange.opacity(0.18))
-                                                    .foregroundStyle(.orange)
-                                                    .clipShape(Capsule())
+                                                SCStatusPill(
+                                                    title: MacrosStrings.text(.dangerousMacroBadge),
+                                                    color: tokens.statusWarning,
+                                                    tokens: tokens
+                                                )
                                             }
                                         }
                                         Text("\(macro.steps.count) / \(MacroDefinition.maxSteps)")
@@ -130,19 +143,50 @@ struct MacrosSettingsView: View {
                                     .disabled(!macroConfig.isEnabled || appState.config.isPaused)
 
                                     Button(role: .destructive) {
-                                        appState.deleteMacro(id: macro.id)
+                                        pendingDeleteMacro = macro
                                     } label: {
                                         Image(systemName: "trash")
                                     }
+                                    .buttonStyle(.bordered)
+                                    .tint(tokens.statusDanger)
                                     .controlSize(.small)
+                                    .help("\(MacrosStrings.text(.deleteMacroTitle)) \(macro.name)")
+                                    .accessibilityLabel("\(MacrosStrings.text(.deleteMacroTitle)) \(macro.name)")
                                 }
-                                .padding(4)
                             }
                         }
                     }
                 }
             }
-            .padding(20)
+            .padding(SideClickTokens.Space.lg)
+        }
+        .confirmationDialog(
+            QuickWinsStrings.text(.resetToDefaultsTitle),
+            isPresented: $showResetConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(QuickWinsStrings.text(.resetToDefaultsTitle), role: .destructive) {
+                appState.resetMacrosToDefaults()
+            }
+            Button(L10n.text(.cancel), role: .cancel) {}
+        }
+        .confirmationDialog(
+            pendingDeleteMacro.map { "\(MacrosStrings.text(.deleteMacroTitle)): \($0.name)" } ?? MacrosStrings.text(.deleteMacroTitle),
+            isPresented: Binding(
+                get: { pendingDeleteMacro != nil },
+                set: { if !$0 { pendingDeleteMacro = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(MacrosStrings.text(.deleteMacroTitle), role: .destructive) {
+                if let macro = pendingDeleteMacro {
+                    appState.deleteMacro(id: macro.id)
+                }
+                pendingDeleteMacro = nil
+            }
+            Button(L10n.text(.cancel), role: .cancel) {
+                pendingDeleteMacro = nil
+            }
         }
     }
 }
