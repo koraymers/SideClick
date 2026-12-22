@@ -43,7 +43,7 @@ struct Phase5LogitechTests {
             bleCompatButtonActions: [
                 0: .systemAction(.copy),
                 -3: .systemAction(.paste),
-                0x00C3: .keyCombo(KeyCombo(keyCode: UInt16(kVK_ANSI_Tab), modifiers: [.command]))
+                0x00C3: .keyCombo(KeyCombo(keyCode: UInt16(kVK_Tab), modifiers: [.command]))
             ],
             bannerDismissed: true
         )
