@@ -1,0 +1,54 @@
+name: IronBee QA & Security
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ironbee-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+  issues: write
+
+jobs:
+  ironbee-verify:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Check IronBee secret configuration
+        id: config
+        env:
+          HAS_KEY: ${{ secrets.IRONBEE_API_KEY != '' }}
+        run: |
+          if [[ "${HAS_KEY}" == "true" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::IRONBEE_API_KEY is not configured yet. Connect the IronBee GitHub App and add IRONBEE_API_KEY in Settings -> Secrets and variables -> Actions. See .github/AUTOMATION_SETUP.md."
+          fi
+
+      - name: Run IronBee AI verification
+        if: steps.config.outputs.configured == 'true'
+        uses: ironbee-ai/ironbee-action@425cb78d537f09e720b779e8a5f6ada04de58be8 # main
+        with:
+          ironbee_api_key: ${{ secrets.IRONBEE_API_KEY }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          verification_mode: ${{ vars.IRONBEE_VERIFICATION_MODE || 'platform' }}
+          verification_type: ${{ vars.IRONBEE_VERIFICATION_TYPE || 'web' }}
+          verification_prompt: >-
+            Review this SideClick pull request for QA regressions, security vulnerabilities,
+            least-privilege macOS permission compliance, privacy leaks, and unsafe shell or URL handling.

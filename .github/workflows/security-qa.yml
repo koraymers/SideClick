@@ -1,0 +1,110 @@
+name: Security & QA Audit
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: security-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  security-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: 1. Continuous Event Tap safety check
+        run: |
+          if grep -nE '\.keyDown|\.keyUp|NX_KEYDOWN' Sources/SideClickCore/Engine/EventTapManager.swift; then
+            echo "::error::Continuous EventTapManager must not subscribe to keyDown/keyUp/NX_KEYDOWN."
+            exit 1
+          fi
+          echo "PASS: EventTapManager does not monitor keyDown/keyUp/NX_KEYDOWN."
+
+      - name: 2. Secret and credential scan
+        run: |
+          if grep -rnE '(BEGIN (RSA|EC|OPENSSH|PRIVATE) KEY|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})' Sources Scripts Resources .github; then
+            echo "::error::Potential hardcoded secret or private key detected."
+            exit 1
+          fi
+          echo "PASS: Zero hardcoded secrets detected."
+
+      - name: 3. Info.plist least-privilege check
+        run: |
+          FORBIDDEN='NSScreenCaptureUsageDescription|NSCameraUsageDescription|NSMicrophoneUsageDescription|NSLocationUsageDescription|NSContactsUsageDescription|NSSystemAdministrationUsageDescription|allow-jit|allow-unsigned-executable-memory'
+          if grep -nE "${FORBIDDEN}" Resources/Info.plist; then
+            echo "::error::Forbidden or over-privileged key found in Resources/Info.plist."
+            exit 1
+          fi
+          echo "PASS: Resources/Info.plist adheres to least-privilege."
+
+      - name: 4. Safe Process execution check
+        run: |
+          if grep -rnE '"/bin/(sh|bash)"' Sources/; then
+            echo "::error::Shell execution via /bin/sh or /bin/bash found in Sources/."
+            exit 1
+          fi
+          echo "PASS: No shell invocation found in Sources/."
+
+      - name: 5. Package.swift HTTPS-only dependency check
+        run: |
+          if grep -nE 'url:\s*"http://' Package.swift; then
+            echo "::error::Insecure http:// dependency URL found in Package.swift."
+            exit 1
+          fi
+          echo "PASS: All Package.swift dependency URLs use HTTPS."
+
+      - name: 6. Clipboard privacy & sleep/lock wipe check
+        run: |
+          FILE="Sources/SideClickCore/Services/ClipboardHistoryManager.swift"
+          test -f "${FILE}"
+          grep -q 'screensDidSleepNotification' "${FILE}"
+          grep -q 'screenIsLocked' "${FILE}"
+          grep -q 'TransientType' "${FILE}"
+          grep -q 'ConcealedType' "${FILE}"
+          echo "PASS: Clipboard privacy filters and sleep/lock wipe observers verified."
+
+      - name: 7. GitHub Actions SHA pinning check
+        run: |
+          python3 - <<'PY'
+          import glob, re, sys
+          bad = []
+          pat = re.compile(r'^\s*-?\s*uses:\s*([^\s#]+)')
+          pinned = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$')
+          for path in sorted(glob.glob('.github/workflows/*.yml') + glob.glob('.github/workflows/*.yaml')):
+              with open(path, encoding='utf-8') as f:
+                  for lineno, line in enumerate(f, 1):
+                      m = pat.match(line)
+                      if m:
+                          ref = m.group(1)
+                          if ref.startswith('./'):
+                              continue
+                          if not pinned.match(ref):
+                              bad.append(f"{path}:{lineno}: {ref}")
+          if bad:
+              print("::error::Unpinned GitHub Actions found:")
+              for b in bad:
+                  print("  " + b)
+              sys.exit(1)
+          print("PASS: Every third-party GitHub Action is pinned to a 40-char commit SHA.")
+          PY
+
+      - name: 8. Documentation hygiene check
+        run: |
+          if grep -in 'disbar' CHANGELOG.md README.md; then
+            echo "::error::Restricted term found in CHANGELOG.md or README.md."
+            exit 1
+          fi
+          echo "PASS: CHANGELOG.md and README.md hygiene check passed."

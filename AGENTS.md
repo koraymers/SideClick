@@ -25,3 +25,4 @@ Mandatory Rules:
 12. Security first: pass static security checks (no secrets, no unsafe shell/exec, no extra
     entitlements, Secure Input honored, transient clipboard types ignored).
 13. Clean-room: never read or copy code from competitor repositories; rely strictly on this spec.
+14. PR-first workflow (always enforced): NEVER push directly to `main`. Create a feature/fix/chore/docs branch, run `swift run --disable-sandbox SideClickVerify` and local checks, push the branch, and open a Pull Request (`gh pr create`). Keep GitHub Actions enabled and let `CI Tests`, `Security & QA Audit`, CodeRabbit, and IronBee checks pass before Auto-Merge (Squash) merges the PR and triggers post-merge build & Spacefast deploy.
