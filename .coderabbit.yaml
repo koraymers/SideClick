@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+early_access: false
+
+reviews:
+  profile: "chill"
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 5
+    base_branches:
+      - "main"
+    ignore_title_keywords:
+      - "WIP"
+      - "Draft"
+    ignore_usernames:
+      - "dependabot[bot]"
+      - "renovate[bot]"
+  path_instructions:
+    - path: "Sources/SideClickCore/Engine/**"
+      instructions: >-
+        Verify the continuous CGEventTap never subscribes to keyDown/keyUp (flagsChanged only for Fn),
+        performs zero disk/network I/O or blocking locks in callbacks, protects primary left/right clicks (0/1),
+        and tags synthetic events to prevent infinite loops.
+    - path: "Sources/SideClickCore/Localization/**"
+      instructions: >-
+        Ensure every new user-facing string exists and is non-empty across all 8 supported languages
+        (en, tr, es, zh-Hans, de, fr, it, ru) and avoids technical jargon in UI copy.
+    - path: "Sources/SideClickCore/Storage/**"
+      instructions: >-
+        Check Codable schema migration safety, strict file size bounds, finite numeric clamping,
+        path-traversal prevention on file:// URLs, and atomic writes. Corrupt configs must be backed up.
+    - path: "Sources/SideClickCore/ProtectionIndicator/**"
+      instructions: >-
+        Confirm zero subprocesses or preference writes happen while disabled or paused, fixed executable paths
+        and validated argument arrays are used (no shell interpolation), and streaming buffers stay bounded.
+    - path: "Sources/SideClickApp/**"
+      instructions: >-
+        Check macOS 13+ API compatibility, WCAG 2.1 AA contrast in both Light and Dark Mode,
+        Reduce Motion / Reduce Transparency fallbacks, and VoiceOver accessibility labels.
+    - path: ".github/workflows/**"
+      instructions: >-
+        Verify every third-party `uses:` action is pinned to a 40-char commit SHA, permissions follow least privilege,
+        and `pull_request_target` is never used to execute untrusted fork PR code.
