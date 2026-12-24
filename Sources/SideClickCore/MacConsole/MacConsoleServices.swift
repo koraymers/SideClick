@@ -372,13 +372,20 @@ public enum MacConsoleActivityService: Sendable {
     }
 
     public static func quitApp(_ row: MacConsoleAppMemoryRow) {
-        if let bid = row.bundleIdentifier,
-           let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bid }) {
-            app.terminate()
+        if !row.pids.isEmpty {
+            for pid in row.pids where pid > 0 {
+                if let app = NSRunningApplication(processIdentifier: pid) {
+                    app.terminate()
+                } else {
+                    _ = kill(pid, SIGTERM)
+                }
+            }
             return
         }
-        for pid in row.pids where pid > 0 {
-            _ = kill(pid, SIGTERM)
+        if let bid = row.bundleIdentifier {
+            for app in NSWorkspace.shared.runningApplications where app.bundleIdentifier == bid {
+                app.terminate()
+            }
         }
     }
 
@@ -596,6 +603,9 @@ public final class MacConsoleRuntime: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var previousTicks: MacConsoleCPUTicks?
     private var cancellables: Set<AnyCancellable> = []
+    private var dockGeneration: UInt64 = 0
+    private var menuBarGeneration: UInt64 = 0
+    private var desktopGeneration: UInt64 = 0
 
     public init(keepAwake: MacConsoleKeepAwakeService = MacConsoleKeepAwakeService()) {
         self.keepAwake = keepAwake
@@ -639,6 +649,9 @@ public final class MacConsoleRuntime: ObservableObject {
     }
 
     public func syncDisplayToggleStates() {
+        let dockGen = dockGeneration
+        let barGen = menuBarGeneration
+        let deskGen = desktopGeneration
         Task { @MainActor [weak self] in
             let (dock, bar, desk) = await Task.detached(priority: .utility) {
                 (
@@ -648,14 +661,21 @@ public final class MacConsoleRuntime: ObservableObject {
                 )
             }.value
             guard let self else { return }
-            if !self.busyToggleIDs.contains("dock") { self.isDockHidden = dock }
-            if !self.busyToggleIDs.contains("menubar") { self.isMenuBarHidden = bar }
-            if !self.busyToggleIDs.contains("desktop") { self.isDesktopHidden = desk }
+            if !self.busyToggleIDs.contains("dock"), self.dockGeneration == dockGen {
+                self.isDockHidden = dock
+            }
+            if !self.busyToggleIDs.contains("menubar"), self.menuBarGeneration == barGen {
+                self.isMenuBarHidden = bar
+            }
+            if !self.busyToggleIDs.contains("desktop"), self.desktopGeneration == deskGen {
+                self.isDesktopHidden = desk
+            }
         }
     }
 
     public func setDockHidden(_ hidden: Bool) {
         statusNotice = nil
+        dockGeneration &+= 1
         busyToggleIDs.insert("dock")
         defer { busyToggleIDs.remove("dock") }
         if MacConsoleDisplayTogglesService.setDockHidden(hidden) {
@@ -667,6 +687,7 @@ public final class MacConsoleRuntime: ObservableObject {
 
     public func setMenuBarHidden(_ hidden: Bool) {
         statusNotice = nil
+        menuBarGeneration &+= 1
         busyToggleIDs.insert("menubar")
         defer { busyToggleIDs.remove("menubar") }
         if MacConsoleDisplayTogglesService.setMenuBarHidden(hidden) {
@@ -679,12 +700,14 @@ public final class MacConsoleRuntime: ObservableObject {
     public func setDesktopHidden(_ hidden: Bool) {
         guard !busyToggleIDs.contains("desktop") else { return }
         statusNotice = nil
+        desktopGeneration &+= 1
         busyToggleIDs.insert("desktop")
         Task { @MainActor in
             let ok = await Task.detached(priority: .userInitiated) {
                 MacConsoleDisplayTogglesService.setDesktopItemsHidden(hidden)
             }.value
             busyToggleIDs.remove("desktop")
+            desktopGeneration &+= 1
             if ok {
                 isDesktopHidden = hidden
             } else {
