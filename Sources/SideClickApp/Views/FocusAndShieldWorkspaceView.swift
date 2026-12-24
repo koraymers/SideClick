@@ -266,7 +266,7 @@ private struct MenuBarHoverStudioCard: View {
             )
         }
         .onAppear {
-            runtime.refreshReadOnly(configuredEnabled: appState.config.menuBarShowItemsOnHover)
+            appState.refreshMenuBarHoverState()
         }
     }
 
@@ -387,36 +387,51 @@ private struct MenuBarHoverStudioCard: View {
     }
 
     private func permissionBanner(for issue: MenuBarHoverPermissionIssue) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let isCommandFailure: Bool = {
+            if case .commandFailed = issue { return true }
+            return false
+        }()
+        let title = isCommandFailure
+            ? MenuBarHoverStrings.text(.commandFailedTitle)
+            : MenuBarHoverStrings.text(.permissionBannerTitle)
+        let body: String = {
+            switch issue {
+            case .needsScopedAccess:
+                return MenuBarHoverStrings.text(.permissionScopedBody)
+            case .needsFullDiskAccess:
+                return MenuBarHoverStrings.text(.permissionFullDiskBody)
+            case .commandFailed:
+                return MenuBarHoverStrings.text(.commandFailedBody)
+            }
+        }()
+
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "lock.shield")
+                Image(systemName: isCommandFailure ? "exclamationmark.triangle" : "lock.shield")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(tokens.statusWarningText)
                     .padding(.top, 1)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(MenuBarHoverStrings.text(.permissionBannerTitle))
+                    Text(title)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(tokens.textPrimary)
-                    Text(
-                        issue == .needsScopedAccess
-                            ? MenuBarHoverStrings.text(.permissionScopedBody)
-                            : MenuBarHoverStrings.text(.permissionFullDiskBody)
-                    )
-                    .font(.system(size: 11))
-                    .foregroundStyle(tokens.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text(body)
+                        .font(.system(size: 11))
+                        .foregroundStyle(tokens.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
 
             HStack(spacing: 8) {
-                if issue == .needsScopedAccess {
+                switch issue {
+                case .needsScopedAccess:
                     Button(MenuBarHoverStrings.text(.grantAccessButton)) {
                         appState.grantMenuBarHoverAccessAndRetry()
                     }
                     .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
-                } else {
+                case .needsFullDiskAccess:
                     Button(MenuBarHoverStrings.text(.openPrivacyButton)) {
                         appState.openMenuBarHoverPrivacySettings()
                     }
@@ -426,6 +441,11 @@ private struct MenuBarHoverStudioCard: View {
                         appState.retryMenuBarHoverPendingAction()
                     }
                     .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                case .commandFailed:
+                    Button(MenuBarHoverStrings.text(.retryButton)) {
+                        appState.retryMenuBarHoverPendingAction()
+                    }
+                    .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
                 }
                 Spacer()
             }
