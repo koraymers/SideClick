@@ -185,6 +185,7 @@ public final class ConfigStore: @unchecked Sendable {
         decoded.appWheelDynamicModes.clipboardRingEnabled = false
         decoded.appWheelDynamicModes.clipboardAutoPaste = false
         decoded.appWheelDynamicModes.downloadsRingEnabled = false
+        decoded.menuBarShowItemsOnHover = false
         return Self.sanitize(decoded)
     }
 
