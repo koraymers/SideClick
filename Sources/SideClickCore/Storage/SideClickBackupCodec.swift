@@ -315,6 +315,8 @@ public enum SideClickBackupCodec: Sendable {
             imported.appWheelDynamicModes.clipboardRingEnabled = false
             imported.appWheelDynamicModes.clipboardAutoPaste = false
             imported.appWheelDynamicModes.downloadsRingEnabled = false
+            imported.textBar.isEnabled = false
+            imported.textBar.allowOnlineActions = false
             return sanitizeFullConfig(imported)
 
         case .appProfilesOnly:
@@ -504,6 +506,23 @@ public enum SideClickBackupCodec: Sendable {
                         )
                     )
                 }
+            }
+        }
+
+        // 8. Text Bar custom actions (scripts, shortcuts, external URLs, AI prompts)
+        for (tbIdx, action) in config.textBar.customActions.enumerated() {
+            switch action.kind {
+            case .javaScript, .appleShortcut, .pressShortcut, .openURL:
+                let kind: DangerousActionKind = (action.kind == .javaScript) ? .typeText : .typeText
+                findings.append(
+                    DangerousImportFinding(
+                        id: "textBar:\(tbIdx):\(action.id):\(action.kind.rawValue)",
+                        kind: kind,
+                        sourceLabel: "Text Bar — \(action.name) (\(action.kind.rawValue))"
+                    )
+                )
+            case .aiPrompt:
+                break
             }
         }
 

@@ -15,6 +15,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
     case automations
     case focusAndShield
     case macConsole
+    case textBar
     case settings
     // Future slot: case touchpad
 
@@ -28,6 +29,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .automations: return StudioV2Strings.text(.wsAutomations)
         case .focusAndShield: return StudioV2Strings.text(.wsFocusAndShield)
         case .macConsole: return MacConsoleStrings.text(.workspaceTitle)
+        case .textBar: return TextBarStrings.text(.workspaceTitle)
         case .settings: return StudioV2Strings.text(.wsSettings)
         }
     }
@@ -40,6 +42,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .automations: return StudioV2Strings.text(.wsAutomationsSubtitle)
         case .focusAndShield: return StudioV2Strings.text(.wsFocusAndShieldSubtitle)
         case .macConsole: return MacConsoleStrings.text(.workspaceSubtitle)
+        case .textBar: return TextBarStrings.text(.workspaceSubtitle)
         case .settings: return StudioV2Strings.text(.wsSettingsSubtitle)
         }
     }
@@ -52,6 +55,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .automations: return "hand.draw"
         case .focusAndShield: return "macwindow.on.rectangle"
         case .macConsole: return "macbook"
+        case .textBar: return "character.cursor.ibeam"
         case .settings: return "gearshape"
         }
     }
@@ -219,6 +223,8 @@ public final class AppState: ObservableObject {
                 }
             case .macConsole:
                 break
+            case .textBar:
+                break
             case .settings:
                 switch settingsSubtab {
                 case .general: selectedTab = .general
@@ -295,6 +301,7 @@ public final class AppState: ObservableObject {
     public let macConsoleRuntime: MacConsoleRuntime
     public let mirrorCameraController: MirrorCameraController
     public let flashlightController: FlashlightOverlayController
+    public let textBarRuntime: TextBarRuntime
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -347,6 +354,7 @@ public final class AppState: ObservableObject {
         self.macConsoleRuntime = MacConsoleRuntime()
         self.mirrorCameraController = MirrorCameraController()
         self.flashlightController = FlashlightOverlayController()
+        self.textBarRuntime = TextBarRuntime()
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
@@ -364,8 +372,20 @@ public final class AppState: ObservableObject {
         self.iohidDeviceWatcher.start()
         self.watchedDevices = self.iohidDeviceWatcher.detectedDevices
         self.menuBarController.attach(to: self)
+        self.textBarRuntime.attach(
+            configProvider: { [weak self] in self?.config ?? AppConfig() },
+            configUpdater: { [weak self] mutate in
+                guard let self else { return }
+                mutate(&self.config)
+                self.config.textBar = TextBarSanitizer.sanitize(self.config.textBar)
+                self.persistAndSync()
+            },
+            isPausedProvider: { [weak self] in self?.config.isPaused ?? false },
+            clipboardHistoryProvider: { [weak self] in self?.clipboardEntries ?? [] }
+        )
         _ = globalHotkeyManager.register(loaded.pauseHotkey)
         syncAppWheelHotkey()
+        syncTextBarHotkeys()
         syncDynamicWheelWatchers()
         startEngineIfPermitted()
         startPermissionPolling()
@@ -449,6 +469,7 @@ public final class AppState: ObservableObject {
         mirrorCameraController.stop()
         flashlightController.turnOff()
         macConsoleRuntime.shutdown()
+        textBarRuntime.shutdown()
         hudController.dismiss(animated: false)
         eventTapManager.stop()
 
@@ -547,6 +568,36 @@ public final class AppState: ObservableObject {
             Task { @MainActor in
                 guard let self, self.config.radialLauncher.activationMode == .holdAndRelease else { return }
                 self.radialLauncherController.handleHoldReleaseCommit()
+            }
+        }
+
+        globalHotkeyManager.onTextBarShow = { [weak self] in
+            Task { @MainActor in
+                self?.textBarRuntime.triggerFromHotkeyOrMouse()
+            }
+        }
+
+        globalHotkeyManager.onTextBarSearch = { [weak self] in
+            Task { @MainActor in
+                guard let self, self.config.textBar.isEnabled, !self.config.isPaused else { return }
+                self.textBarRuntime.openSearch(standalone: !self.textBarRuntime.isBarVisible)
+            }
+        }
+
+        globalHotkeyManager.onTextBarReopen = { [weak self] in
+            Task { @MainActor in
+                self?.textBarRuntime.reopenLastResult()
+            }
+        }
+
+        globalHotkeyManager.onTextBarIndividualAction = { [weak self] actionID in
+            Task { @MainActor in
+                guard let self, self.config.textBar.isEnabled, !self.config.isPaused else { return }
+                guard self.textBarRuntime.isAppAllowedForTextBar(bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) else { return }
+                if let ctx = TextSelectionMonitor.readCurrentSelectionContext() {
+                    self.textBarRuntime.activeContext = ctx
+                }
+                self.textBarRuntime.runAction(id: actionID)
             }
         }
 
@@ -696,6 +747,12 @@ public final class AppState: ObservableObject {
             openMonitorWindow()
         case .openAppWheel:
             toggleAppWheel()
+        case .openTextBar:
+            textBarRuntime.triggerFromHotkeyOrMouse()
+        case .openTextBarSearch:
+            if config.textBar.isEnabled && !config.isPaused {
+                textBarRuntime.openSearch(standalone: !textBarRuntime.isBarVisible)
+            }
         default:
             break
         }
@@ -1616,6 +1673,32 @@ public final class AppState: ObservableObject {
         }
         logitechController.updateConfig(config.logitechOptional)
         protectionIndicatorRuntime.sync(config: config.protectionIndicator, isPaused: config.isPaused)
+        syncTextBarHotkeys()
+        textBarRuntime.syncConfiguration()
+    }
+
+    public func updateTextBarConfig(_ mutate: (inout TextBarConfig) -> Void) {
+        mutate(&config.textBar)
+        config.textBar = TextBarSanitizer.sanitize(config.textBar)
+        persistAndSync()
+    }
+
+    private func syncTextBarHotkeys() {
+        guard config.textBar.isEnabled && !config.isPaused else {
+            globalHotkeyManager.registerTextBarHotkeys(
+                show: nil,
+                search: nil,
+                reopen: nil,
+                individualActions: [:]
+            )
+            return
+        }
+        globalHotkeyManager.registerTextBarHotkeys(
+            show: config.textBar.showWidgetHotkey,
+            search: config.textBar.searchActionsHotkey,
+            reopen: config.textBar.reopenLastResultHotkey,
+            individualActions: config.textBar.individualActionHotkeys
+        )
     }
 
     public func updateMacros(_ mutate: (inout MacroConfig) -> Void) {

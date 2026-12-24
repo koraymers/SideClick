@@ -264,6 +264,8 @@ struct MainSettingsView: View {
             FocusAndShieldWorkspaceView()
         case .macConsole:
             MacConsoleWorkspaceView()
+        case .textBar:
+            TextBarWorkspaceView()
         case .settings:
             StudioSettingsWorkspaceView()
         }
