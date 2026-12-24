@@ -20,45 +20,55 @@ struct MacConsoleTests {
         let a = MacConsoleCPUTicks(user: 100, system: 50, idle: 850, nice: 0)
         let b = MacConsoleCPUTicks(user: 150, system: 75, idle: 1025, nice: 0)
         let usage = b.usage(since: a)
-        #expect(abs(usage - 0.3) < 0.001)
+        #expect(usage != nil && abs((usage ?? 0) - 0.3) < 0.001)
 
         // Wraparound across UInt32.max
         let before = MacConsoleCPUTicks(user: UInt32.max - 10, system: 0, idle: UInt32.max - 10, nice: 0)
         let after = MacConsoleCPUTicks(user: 9, system: 0, idle: 9, nice: 0)
-        #expect(abs(after.usage(since: before) - 0.5) < 0.001)
+        let wrapUsage = after.usage(since: before)
+        #expect(wrapUsage != nil && abs((wrapUsage ?? 0) - 0.5) < 0.001)
 
-        // Zero delta returns 0
-        #expect(a.usage(since: a) == 0)
+        // Zero delta returns nil
+        #expect(a.usage(since: a) == nil)
     }
 
     @Test("KeepAwake service creates and releases assertion idempotently with timer support")
     @MainActor
     func keepAwakeLifecycle() {
-        var createdCount = 0
-        var releasedIDs: [IOPMAssertionID] = []
-        let service = MacConsoleKeepAwakeService(
-            createAssertion: { _ in
+        final class CounterBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var createdCount = 0
+            var releasedIDs: [IOPMAssertionID] = []
+            func recordCreate() -> IOPMAssertionID {
+                lock.lock(); defer { lock.unlock() }
                 createdCount += 1
                 return 42
-            },
-            releaseAssertion: { id in
+            }
+            func recordRelease(_ id: IOPMAssertionID) {
+                lock.lock(); defer { lock.unlock() }
                 releasedIDs.append(id)
             }
+        }
+        let box = CounterBox()
+        let service = MacConsoleKeepAwakeService(
+            createAssertion: { _ in box.recordCreate() },
+            releaseAssertion: { id in box.recordRelease(id) },
+            isLowPowerMode: { false }
         )
         #expect(service.isActive == false)
         service.start(duration: .fifteenMinutes)
         #expect(service.isActive == true)
         #expect(service.endsAt != nil)
-        #expect(createdCount == 1)
+        #expect(box.createdCount == 1)
 
         // Calling start again reuses active assertion without leaking
         service.start(duration: .indefinite)
-        #expect(createdCount == 1)
+        #expect(box.createdCount == 1)
         #expect(service.endsAt == nil)
 
         service.stop()
         #expect(service.isActive == false)
-        #expect(releasedIDs == [42])
+        #expect(box.releasedIDs == [42])
     }
 
     @Test("Storage service blocks symlinks/outside-root paths and skips recently modified files")

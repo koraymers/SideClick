@@ -13,6 +13,7 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
     private weak var appState: AppState?
     private var cancellables: Set<AnyCancellable> = []
     private nonisolated(unsafe) var lifecycleObservers: [NSObjectProtocol] = []
+    private var lastPopoverCloseUptime: TimeInterval = 0
 
     public override init() {
         self.menu = NSMenu()
@@ -314,7 +315,7 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
 
         if popover.isShown {
             closePopover()
-        } else {
+        } else if ProcessInfo.processInfo.systemUptime - lastPopoverCloseUptime >= 0.2 {
             appState.macConsoleRuntime.beginObserving()
             popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         }
@@ -327,7 +328,8 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
     }
 
     public func popoverDidClose(_ notification: Notification) {
-        appState?.mirrorCameraController.stop()
+        lastPopoverCloseUptime = ProcessInfo.processInfo.systemUptime
+        appState?.mirrorCameraController.stop(from: .popover)
         appState?.macConsoleRuntime.endObserving()
     }
 

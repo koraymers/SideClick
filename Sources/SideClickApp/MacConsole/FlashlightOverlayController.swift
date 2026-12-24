@@ -35,7 +35,7 @@ public final class FlashlightOverlayController: ObservableObject {
         let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         guard let targetScreen = screen else { return }
 
-        let panel = NSWindow(
+        let panel = FlashlightKeyWindow(
             contentRect: targetScreen.frame,
             styleMask: [.borderless],
             backing: .buffered,
@@ -49,6 +49,7 @@ public final class FlashlightOverlayController: ObservableObject {
         panel.ignoresMouseEvents = false
         panel.acceptsMouseMovedEvents = true
         panel.isReleasedWhenClosed = false
+        NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
 
         self.window = panel
@@ -124,4 +125,9 @@ public final class FlashlightOverlayController: ObservableObject {
         }
         return true
     }
+}
+
+private final class FlashlightKeyWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 }

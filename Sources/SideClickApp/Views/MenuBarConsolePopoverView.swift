@@ -75,13 +75,27 @@ private struct MenuBarConsolePopoverContent: View {
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tokens.statusWarning.opacity(tokens.isDark ? 0.14 : 0.08)))
                 .transition(.opacity)
+            } else if let error = mirror.errorMessage {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(tokens.statusWarningText)
+                    Text(error)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(tokens.textPrimary)
+                        .lineLimit(2)
+                    Spacer()
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tokens.statusWarning.opacity(tokens.isDark ? 0.14 : 0.08)))
+                .transition(.opacity)
             } else if mirror.isActive {
                 ZStack(alignment: .topTrailing) {
                     MirrorPreviewNSView(session: mirror.session)
                         .frame(height: 164)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     Button {
-                        mirror.stop()
+                        mirror.stop(from: .popover)
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 10, weight: .bold))
@@ -237,7 +251,7 @@ private struct MenuBarConsolePopoverContent: View {
             }
             HStack(spacing: 8) {
                 popoverTile(icon: "camera.fill", title: MacConsoleStrings.text(.mirrorTitle), isOn: mirror.isActive) {
-                    mirror.toggle()
+                    mirror.toggle(from: .popover)
                 }
                 popoverTile(icon: "flashlight.on.fill", title: MacConsoleStrings.text(.flashlightTitle), isOn: flashlight.isOn) {
                     onClosePopover()

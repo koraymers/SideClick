@@ -33,9 +33,13 @@ jobs:
         id: config
         env:
           HAS_KEY: ${{ secrets.IRONBEE_API_KEY != '' }}
+          HAS_TARGET: ${{ vars.IRONBEE_APP_URL != '' }}
         run: |
-          if [[ "${HAS_KEY}" == "true" ]]; then
+          if [[ "${HAS_KEY}" == "true" && "${HAS_TARGET}" == "true" ]]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
+          elif [[ "${HAS_KEY}" == "true" ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::IronBee PR code review runs via the GitHub App; web tunnel verification activates when IRONBEE_APP_URL is configured (not applicable to native macOS builds)."
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "::notice::IRONBEE_API_KEY is not configured yet. Connect the IronBee GitHub App and add IRONBEE_API_KEY in Settings -> Secrets and variables -> Actions. See .github/AUTOMATION_SETUP.md."
@@ -47,6 +51,7 @@ jobs:
         with:
           ironbee_api_key: ${{ secrets.IRONBEE_API_KEY }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          app_url: ${{ vars.IRONBEE_APP_URL }}
           verification_mode: ${{ vars.IRONBEE_VERIFICATION_MODE || 'platform' }}
           verification_type: ${{ vars.IRONBEE_VERIFICATION_TYPE || 'web' }}
           verification_prompt: >-

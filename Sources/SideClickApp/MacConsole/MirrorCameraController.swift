@@ -4,6 +4,11 @@ import Combine
 import SideClickCore
 import SwiftUI
 
+public enum MirrorSurface: Equatable, Sendable {
+    case workspace
+    case popover
+}
+
 /// Local-only live camera preview controller (Mirror).
 /// Strictly Just-in-Time permission request on toggle; zero recording, zero audio, zero network.
 @MainActor
@@ -16,40 +21,57 @@ public final class MirrorCameraController: ObservableObject {
     public let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "com.sideclick.mirror-camera", qos: .userInitiated)
     private var configuredInput: AVCaptureDeviceInput?
+    private var sessionToken: UInt64 = 0
+    private var ownerSurface: MirrorSurface? = nil
 
     public init() {}
 
-    public func toggle() {
+    public func toggle(from surface: MirrorSurface = .workspace) {
         if isActive || isStarting {
-            stop()
+            stop(from: nil)
             return
         }
         errorMessage = nil
         permissionDenied = false
+        ownerSurface = surface
+        isStarting = true
+        sessionToken &+= 1
+        let token = sessionToken
 
         let status = AVCaptureDevice.authorizationStatus(for: .video)
         switch status {
         case .authorized:
-            startSession()
+            startSession(token: token)
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.sessionToken == token, self.isStarting else { return }
                     if granted {
-                        self.startSession()
+                        self.startSession(token: token)
                     } else {
+                        self.isStarting = false
+                        self.ownerSurface = nil
                         self.permissionDenied = true
                     }
                 }
             }
         case .denied, .restricted:
+            isStarting = false
+            ownerSurface = nil
             permissionDenied = true
         @unknown default:
+            isStarting = false
+            ownerSurface = nil
             permissionDenied = true
         }
     }
 
-    public func stop() {
+    public func stop(from surface: MirrorSurface? = nil) {
+        if let surface, ownerSurface != surface {
+            return
+        }
+        sessionToken &+= 1
+        ownerSurface = nil
         isStarting = false
         isActive = false
         let sess = session
@@ -65,16 +87,17 @@ public final class MirrorCameraController: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
-    private func startSession() {
-        isStarting = true
+    private func startSession(token: UInt64) {
         let sess = session
         sessionQueue.async { [weak self] in
             let camera = AVCaptureDevice.default(for: .video)
             guard let camera else {
                 Task { @MainActor [weak self] in
-                    self?.isStarting = false
-                    self?.isActive = false
-                    self?.errorMessage = MacConsoleStrings.text(.mirrorNoCamera)
+                    guard let self, self.sessionToken == token else { return }
+                    self.isStarting = false
+                    self.isActive = false
+                    self.ownerSurface = nil
+                    self.errorMessage = MacConsoleStrings.text(.mirrorNoCamera)
                 }
                 return
             }
@@ -90,9 +113,11 @@ public final class MirrorCameraController: ObservableObject {
                 } catch {
                     sess.commitConfiguration()
                     Task { @MainActor [weak self] in
-                        self?.isStarting = false
-                        self?.isActive = false
-                        self?.errorMessage = MacConsoleStrings.text(.mirrorNoCamera)
+                        guard let self, self.sessionToken == token else { return }
+                        self.isStarting = false
+                        self.isActive = false
+                        self.ownerSurface = nil
+                        self.errorMessage = MacConsoleStrings.text(.mirrorNoCamera)
                     }
                     return
                 }
@@ -101,10 +126,20 @@ public final class MirrorCameraController: ObservableObject {
             sess.startRunning()
 
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self else {
+                    sess.stopRunning()
+                    return
+                }
+                guard self.sessionToken == token, self.isStarting else {
+                    self.sessionQueue.async {
+                        if sess.isRunning { sess.stopRunning() }
+                    }
+                    return
+                }
                 self.isStarting = false
                 self.isActive = sess.isRunning
                 if !sess.isRunning {
+                    self.ownerSurface = nil
                     self.errorMessage = MacConsoleStrings.text(.mirrorNoCamera)
                 }
             }
