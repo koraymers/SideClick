@@ -1,21 +1,28 @@
 import AppKit
 import Combine
 import SideClickCore
+import SwiftUI
 
 /// macOS 27+ üzerinde SwiftUI `MenuBarExtra(isInserted:)` kaynaklı `AppGraph` sonsuz döngüsüne girmeden
-/// native AppKit `NSStatusItem` ile menü çubuğu ikonunu ve açılır menüsünü %0 boşta CPU ile yönetir.
+/// native AppKit `NSStatusItem` + `NSPopover` (Quick Console) ile menü çubuğu ikonunu %0 boşta CPU ile yönetir.
 @MainActor
-public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
+public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem?
     private let menu: NSMenu
+    private let popover: NSPopover
     private weak var appState: AppState?
     private var cancellables: Set<AnyCancellable> = []
     private nonisolated(unsafe) var lifecycleObservers: [NSObjectProtocol] = []
+    private var lastPopoverCloseUptime: TimeInterval = 0
 
     public override init() {
         self.menu = NSMenu()
+        self.popover = NSPopover()
         super.init()
         self.menu.delegate = self
+        self.popover.behavior = .transient
+        self.popover.animates = true
+        self.popover.delegate = self
 
         let center = NotificationCenter.default
         for name in [NSApplication.didFinishLaunchingNotification, Notification.Name.sideClickRefreshMenuBarIcon] {
@@ -37,6 +44,32 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
     public func attach(to appState: AppState) {
         self.appState = appState
         cancellables.removeAll()
+
+        let popoverRoot = MenuBarConsolePopoverView(
+            onOpenSystemTools: { [weak self] in
+                self?.closePopover()
+                appState.selectedWorkspace = .macConsole
+                appState.openSettingsWindow()
+            },
+            onOpenSettings: { [weak self] in
+                self?.closePopover()
+                appState.selectedWorkspace = .settings
+                appState.openSettingsWindow()
+            },
+            onShowClassicMenu: { [weak self] in
+                self?.closePopover()
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                    self?.showClassicMenu()
+                }
+            },
+            onClosePopover: { [weak self] in
+                self?.closePopover()
+            }
+        )
+        .environmentObject(appState)
+        let host = NSHostingController(rootView: popoverRoot)
+        popover.contentViewController = host
 
         // @Published willSet aşamasında yayın yaptığı için `appState.config`'i tekrar okumak yerine
         // doğrudan yayıncının gönderdiği güncel değerleri kullanıyoruz.
@@ -260,21 +293,47 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate {
         let isRightClick = NSApp.currentEvent?.type == .rightMouseUp
             || (NSApp.currentEvent?.modifierFlags.contains(.control) == true)
 
-        if isRightClick, appState.config.menuBarRightClickAction != .off {
-            switch appState.config.menuBarRightClickAction {
-            case .off:
-                break
-            case .toggleGlobalPause:
-                appState.togglePaused()
-            case .toggleReverseScroll:
-                appState.toggleReverseScroll()
-            case .openMouseTest:
-                appState.selectedTab = .monitor
-                appState.openSettingsWindow()
+        if isRightClick {
+            if appState.config.menuBarRightClickAction != .off {
+                switch appState.config.menuBarRightClickAction {
+                case .off:
+                    break
+                case .toggleGlobalPause:
+                    appState.togglePaused()
+                case .toggleReverseScroll:
+                    appState.toggleReverseScroll()
+                case .openMouseTest:
+                    appState.selectedTab = .monitor
+                    appState.openSettingsWindow()
+                }
+                return
             }
+            closePopover()
+            showClassicMenu()
             return
         }
 
+        if popover.isShown {
+            closePopover()
+        } else if ProcessInfo.processInfo.systemUptime - lastPopoverCloseUptime >= 0.2 {
+            appState.macConsoleRuntime.beginObserving()
+            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        }
+    }
+
+    public func closePopover() {
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+    }
+
+    public func popoverDidClose(_ notification: Notification) {
+        lastPopoverCloseUptime = ProcessInfo.processInfo.systemUptime
+        appState?.mirrorCameraController.stop(from: .popover)
+        appState?.macConsoleRuntime.endObserving()
+    }
+
+    private func showClassicMenu() {
         guard let statusItem else { return }
         statusItem.menu = menu
         statusItem.button?.performClick(nil)

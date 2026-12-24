@@ -76,9 +76,17 @@ enum StudioPreviewRenderer {
             }
         }
 
+        let onlyTextBar = args.contains("--only-text-bar")
         for scheme in [ColorScheme.light, ColorScheme.dark] {
             let suffix = (scheme == .dark) ? "dark" : "light"
             state.config.theme.surfaceStyle = (scheme == .dark) ? .frostedDark : .frostedLight
+
+            if onlyTextBar {
+                state.config.textBar.isEnabled = true
+                state.selectedWorkspace = .textBar
+                render("11_text_bar_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
+                continue
+            }
 
             state.selectedWorkspace = .buttons
             render("01_buttons_hero_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
@@ -107,6 +115,14 @@ enum StudioPreviewRenderer {
 
             state.selectedWorkspace = .focusAndShield
             render("07_focus_and_shield_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
+
+            state.macConsoleRuntime.seedPreviewSample()
+            state.selectedWorkspace = .macConsole
+            render("10_mac_console_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
+
+            state.config.textBar.isEnabled = true
+            state.selectedWorkspace = .textBar
+            render("11_text_bar_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
 
             state.selectedWorkspace = .settings
             render("08_settings_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))

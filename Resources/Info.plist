@@ -41,6 +41,8 @@
     <false/>
     <key>NSAppleEventsUsageDescription</key>
     <string>SideClick optionally uses Automation only when you configure a macro or action that controls another app.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>SideClick uses your camera only when you turn on Mirror for a local live preview. Nothing is ever recorded or sent anywhere.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>

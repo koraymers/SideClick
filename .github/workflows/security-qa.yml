@@ -43,12 +43,12 @@ jobs:
 
       - name: 3. Info.plist least-privilege check
         run: |
-          FORBIDDEN='NSScreenCaptureUsageDescription|NSCameraUsageDescription|NSMicrophoneUsageDescription|NSLocationUsageDescription|NSContactsUsageDescription|NSSystemAdministrationUsageDescription|allow-jit|allow-unsigned-executable-memory'
+          FORBIDDEN='NSScreenCaptureUsageDescription|NSMicrophoneUsageDescription|NSLocationUsageDescription|NSContactsUsageDescription|NSSystemAdministrationUsageDescription|allow-jit|allow-unsigned-executable-memory'
           if grep -nE "${FORBIDDEN}" Resources/Info.plist; then
             echo "::error::Forbidden or over-privileged key found in Resources/Info.plist."
             exit 1
           fi
-          echo "PASS: Resources/Info.plist adheres to least-privilege."
+          echo "PASS: Resources/Info.plist adheres to least-privilege (Mirror camera opt-in only)."
 
       - name: 4. Safe Process execution check
         run: |

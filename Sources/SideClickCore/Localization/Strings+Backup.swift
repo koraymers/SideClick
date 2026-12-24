@@ -24,6 +24,7 @@ public enum BackupStringKey: String, CaseIterable, Sendable {
     case dangerousActionForceQuit
     case dangerousActionLockScreen
     case dangerousActionTypeText
+    case dangerousActionCustomTextBar
 }
 
 /// 8-language (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`) jargon-free copy
@@ -89,6 +90,8 @@ public enum BackupStrings: Sendable {
             return "Lock Screen"
         case .dangerousActionTypeText:
             return "Type Text"
+        case .dangerousActionCustomTextBar:
+            return "Custom Text Bar Action"
         }
     }
 
@@ -136,6 +139,8 @@ public enum BackupStrings: Sendable {
             return "Ekranı Kilitle"
         case .dangerousActionTypeText:
             return "Metin Yaz"
+        case .dangerousActionCustomTextBar:
+            return "Özel Metin Çubuğu Aksiyonu"
         }
     }
 
@@ -183,6 +188,8 @@ public enum BackupStrings: Sendable {
             return "Bloquear pantalla"
         case .dangerousActionTypeText:
             return "Escribir texto"
+        case .dangerousActionCustomTextBar:
+            return "Acción personalizada de barra de texto"
         }
     }
 
@@ -230,6 +237,8 @@ public enum BackupStrings: Sendable {
             return "锁定屏幕"
         case .dangerousActionTypeText:
             return "输入文本"
+        case .dangerousActionCustomTextBar:
+            return "自定义文本栏操作"
         }
     }
 
@@ -277,6 +286,8 @@ public enum BackupStrings: Sendable {
             return "Bildschirm sperren"
         case .dangerousActionTypeText:
             return "Text eingeben"
+        case .dangerousActionCustomTextBar:
+            return "Eigene Textleisten-Aktion"
         }
     }
 
@@ -324,6 +335,8 @@ public enum BackupStrings: Sendable {
             return "Verrouiller l’écran"
         case .dangerousActionTypeText:
             return "Saisir du texte"
+        case .dangerousActionCustomTextBar:
+            return "Action de barre de texte personnalisée"
         }
     }
 
@@ -371,6 +384,8 @@ public enum BackupStrings: Sendable {
             return "Blocca schermo"
         case .dangerousActionTypeText:
             return "Digita testo"
+        case .dangerousActionCustomTextBar:
+            return "Azione Barra Testo personalizzata"
         }
     }
 
@@ -418,6 +433,8 @@ public enum BackupStrings: Sendable {
             return "Заблокировать экран"
         case .dangerousActionTypeText:
             return "Ввести текст"
+        case .dangerousActionCustomTextBar:
+            return "Пользовательское действие панели текста"
         }
     }
 }

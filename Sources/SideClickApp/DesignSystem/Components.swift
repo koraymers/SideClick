@@ -254,7 +254,20 @@ struct SCThinSliderRow: View {
                     .monospacedDigit()
                     .foregroundStyle(tokens.textSecondary)
             }
-            Slider(value: $value, in: range)
+            Slider(
+                value: Binding(
+                    get: { value },
+                    set: { newVal in
+                        if let step, step > 0 {
+                            let snapped = range.lowerBound + ((newVal - range.lowerBound) / step).rounded() * step
+                            value = min(max(snapped, range.lowerBound), range.upperBound)
+                        } else {
+                            value = min(max(newVal, range.lowerBound), range.upperBound)
+                        }
+                    }
+                ),
+                in: range
+            )
                 .tint(tokens.accent)
                 .accessibilityLabel(title)
                 .accessibilityValue(valueText)

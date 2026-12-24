@@ -41,6 +41,7 @@ public struct AppException: Codable, Identifiable, Hashable, Sendable {
     public var reverseScrollEnabled: Bool
     public var buttonRemappingEnabled: Bool
     public var hoverToFocusEnabled: Bool
+    public var textBarEnabled: Bool
 
     public var customStep: Double?
     public var customSpeed: Double?
@@ -55,6 +56,7 @@ public struct AppException: Codable, Identifiable, Hashable, Sendable {
         reverseScrollEnabled: Bool = true,
         buttonRemappingEnabled: Bool = true,
         hoverToFocusEnabled: Bool = true,
+        textBarEnabled: Bool = true,
         customStep: Double? = nil,
         customSpeed: Double? = nil,
         customDuration: Double? = nil
@@ -67,6 +69,7 @@ public struct AppException: Codable, Identifiable, Hashable, Sendable {
         self.reverseScrollEnabled = reverseScrollEnabled
         self.buttonRemappingEnabled = buttonRemappingEnabled
         self.hoverToFocusEnabled = hoverToFocusEnabled
+        self.textBarEnabled = textBarEnabled
         self.customStep = customStep
         self.customSpeed = customSpeed
         self.customDuration = customDuration
@@ -81,6 +84,7 @@ public struct AppException: Codable, Identifiable, Hashable, Sendable {
         case reverseScrollEnabled
         case buttonRemappingEnabled
         case hoverToFocusEnabled
+        case textBarEnabled
         case customStep
         case customSpeed
         case customDuration
@@ -96,6 +100,7 @@ public struct AppException: Codable, Identifiable, Hashable, Sendable {
         self.reverseScrollEnabled = try c.decodeIfPresent(Bool.self, forKey: .reverseScrollEnabled) ?? true
         self.buttonRemappingEnabled = try c.decodeIfPresent(Bool.self, forKey: .buttonRemappingEnabled) ?? true
         self.hoverToFocusEnabled = try c.decodeIfPresent(Bool.self, forKey: .hoverToFocusEnabled) ?? true
+        self.textBarEnabled = try c.decodeIfPresent(Bool.self, forKey: .textBarEnabled) ?? true
         self.customStep = try c.decodeIfPresent(Double.self, forKey: .customStep)
         self.customSpeed = try c.decodeIfPresent(Double.self, forKey: .customSpeed)
         self.customDuration = try c.decodeIfPresent(Double.self, forKey: .customDuration)

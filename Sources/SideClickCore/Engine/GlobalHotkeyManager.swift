@@ -7,13 +7,26 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     private static let hotKeySignature: OSType = 0x5343_484B // "SCHK"
     private static let pauseHotKeyID: UInt32 = 1
     private static let appWheelHotKeyID: UInt32 = 2
+    private static let textBarShowHotKeyID: UInt32 = 3
+    private static let textBarSearchHotKeyID: UInt32 = 4
+    private static let textBarReopenHotKeyID: UInt32 = 5
+    private static let textBarActionBaseID: UInt32 = 100
 
     private var eventHandlerRef: EventHandlerRef?
     private var pauseHotKeyRef: EventHotKeyRef?
     private var appWheelHotKeyRef: EventHotKeyRef?
+    private var textBarShowHotKeyRef: EventHotKeyRef?
+    private var textBarSearchHotKeyRef: EventHotKeyRef?
+    private var textBarReopenHotKeyRef: EventHotKeyRef?
+    private var textBarActionHotKeys: [UInt32: (ref: EventHotKeyRef, actionID: String, combo: KeyCombo)] = [:]
 
     public private(set) var registeredCombo: KeyCombo?
     public private(set) var registeredAppWheelCombo: KeyCombo?
+    public private(set) var registeredTextBarShowCombo: KeyCombo?
+    public private(set) var registeredTextBarSearchCombo: KeyCombo?
+    public private(set) var registeredTextBarReopenCombo: KeyCombo?
+    public private(set) var registeredTextBarActionCombos: [String: KeyCombo] = [:]
+    private var requestedTextBarActionCombos: [String: KeyCombo] = [:]
 
     /// Global duraklatma kısayolu basıldığında tetiklenir.
     public var onTriggered: (@Sendable () -> Void)?
@@ -21,6 +34,14 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     public var onAppWheelPressed: (@Sendable () -> Void)?
     /// App Wheel özel klavye kısayolu bırakıldığında tetiklenir (Hold & Release modu için).
     public var onAppWheelReleased: (@Sendable () -> Void)?
+    /// Text Bar gösterme kısayolu basıldığında tetiklenir.
+    public var onTextBarShow: (@Sendable () -> Void)?
+    /// Text Bar arama kısayolu (⌃⌥K) basıldığında tetiklenir.
+    public var onTextBarSearch: (@Sendable () -> Void)?
+    /// Text Bar son sonucu yeniden açma kısayolu basıldığında tetiklenir.
+    public var onTextBarReopen: (@Sendable () -> Void)?
+    /// Text Bar tekil aksiyon kısayolu basıldığında aksiyon ID'si ile tetiklenir.
+    public var onTextBarIndividualAction: (@Sendable (String) -> Void)?
 
     public init() {}
 
@@ -142,11 +163,155 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         cleanupHandlerIfIdle()
     }
 
+    /// Text Bar kısayollarını (göster, ara, son sonucu aç ve tekil aksiyon kısayolları) günceller.
+    public func registerTextBarHotkeys(
+        show: KeyCombo?,
+        search: KeyCombo?,
+        reopen: KeyCombo?,
+        individualActions: [String: KeyCombo]
+    ) {
+        let singlesChanged =
+            (registeredTextBarShowCombo != show) ||
+            (registeredTextBarSearchCombo != search) ||
+            (registeredTextBarReopenCombo != reopen)
+        let actionsChanged = (requestedTextBarActionCombos != individualActions)
+
+        if singlesChanged || actionsChanged {
+            // Unregister individual hotkeys first so newly assigned single hotkeys never collide with stale ones.
+            unregisterTextBarActionHotkeysOnly()
+        }
+
+        registerSingleTextBarHotkey(
+            combo: show,
+            id: Self.textBarShowHotKeyID,
+            currentCombo: &registeredTextBarShowCombo,
+            currentRef: &textBarShowHotKeyRef
+        )
+        registerSingleTextBarHotkey(
+            combo: search,
+            id: Self.textBarSearchHotKeyID,
+            currentCombo: &registeredTextBarSearchCombo,
+            currentRef: &textBarSearchHotKeyRef
+        )
+        registerSingleTextBarHotkey(
+            combo: reopen,
+            id: Self.textBarReopenHotKeyID,
+            currentCombo: &registeredTextBarReopenCombo,
+            currentRef: &textBarReopenHotKeyRef
+        )
+
+        if !singlesChanged && !actionsChanged {
+            return
+        }
+        requestedTextBarActionCombos = individualActions
+        var nextID = Self.textBarActionBaseID
+        var usedCombos = Set<KeyCombo>()
+        if let registeredCombo { usedCombos.insert(registeredCombo) }
+        if let registeredAppWheelCombo { usedCombos.insert(registeredAppWheelCombo) }
+        if let registeredTextBarShowCombo { usedCombos.insert(registeredTextBarShowCombo) }
+        if let registeredTextBarSearchCombo { usedCombos.insert(registeredTextBarSearchCombo) }
+        if let registeredTextBarReopenCombo { usedCombos.insert(registeredTextBarReopenCombo) }
+
+        for (actionID, combo) in individualActions.sorted(by: { $0.key < $1.key }) {
+            guard Self.isValidGlobalHotkey(combo), !usedCombos.contains(combo) else { continue }
+            guard ensureEventHandlerInstalled() else { break }
+            let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: nextID)
+            let carbonModifiers = Self.carbonModifierMask(from: combo.modifiers)
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(
+                UInt32(combo.keyCode),
+                carbonModifiers,
+                hotKeyID,
+                GetApplicationEventTarget(),
+                0,
+                &ref
+            )
+            if status == noErr, let ref {
+                textBarActionHotKeys[nextID] = (ref, actionID, combo)
+                registeredTextBarActionCombos[actionID] = combo
+                usedCombos.insert(combo)
+                nextID += 1
+            }
+        }
+        cleanupHandlerIfIdle()
+    }
+
+    private func registerSingleTextBarHotkey(
+        combo: KeyCombo?,
+        id: UInt32,
+        currentCombo: inout KeyCombo?,
+        currentRef: inout EventHotKeyRef?
+    ) {
+        if currentCombo == combo && (combo == nil || currentRef != nil) {
+            return
+        }
+        if let existing = currentRef {
+            UnregisterEventHotKey(existing)
+            currentRef = nil
+        }
+        currentCombo = nil
+
+        guard let combo else {
+            cleanupHandlerIfIdle()
+            return
+        }
+        guard Self.isValidGlobalHotkey(combo), ensureEventHandlerInstalled() else {
+            cleanupHandlerIfIdle()
+            return
+        }
+        let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: id)
+        let carbonModifiers = Self.carbonModifierMask(from: combo.modifiers)
+        var newRef: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            UInt32(combo.keyCode),
+            carbonModifiers,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &newRef
+        )
+        if status == noErr, let newRef {
+            currentRef = newRef
+            currentCombo = combo
+        } else {
+            cleanupHandlerIfIdle()
+        }
+    }
+
     /// Kayıtlı tüm Carbon kısayollarını ve olay dinleyicisini temizler.
     public func unregisterAll() {
         unregisterPauseHotkeyOnly()
         unregisterAppWheelHotkeyOnly()
+        unregisterTextBarHotkeysOnly()
         cleanupHandlerIfIdle()
+    }
+
+    private func unregisterTextBarHotkeysOnly() {
+        if let textBarShowHotKeyRef {
+            UnregisterEventHotKey(textBarShowHotKeyRef)
+            self.textBarShowHotKeyRef = nil
+        }
+        if let textBarSearchHotKeyRef {
+            UnregisterEventHotKey(textBarSearchHotKeyRef)
+            self.textBarSearchHotKeyRef = nil
+        }
+        if let textBarReopenHotKeyRef {
+            UnregisterEventHotKey(textBarReopenHotKeyRef)
+            self.textBarReopenHotKeyRef = nil
+        }
+        registeredTextBarShowCombo = nil
+        registeredTextBarSearchCombo = nil
+        registeredTextBarReopenCombo = nil
+        unregisterTextBarActionHotkeysOnly()
+    }
+
+    private func unregisterTextBarActionHotkeysOnly() {
+        for (_, entry) in textBarActionHotKeys {
+            UnregisterEventHotKey(entry.ref)
+        }
+        textBarActionHotKeys.removeAll()
+        registeredTextBarActionCombos.removeAll()
+        requestedTextBarActionCombos.removeAll()
     }
 
     private func unregisterPauseHotkeyOnly() {
@@ -200,7 +365,12 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     }
 
     private func cleanupHandlerIfIdle() {
-        guard pauseHotKeyRef == nil && appWheelHotKeyRef == nil else { return }
+        guard pauseHotKeyRef == nil,
+              appWheelHotKeyRef == nil,
+              textBarShowHotKeyRef == nil,
+              textBarSearchHotKeyRef == nil,
+              textBarReopenHotKeyRef == nil,
+              textBarActionHotKeys.isEmpty else { return }
         if let eventHandlerRef {
             RemoveEventHandler(eventHandlerRef)
             self.eventHandlerRef = nil
@@ -251,7 +421,40 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
             }
             return noErr
 
+        case GlobalHotkeyManager.textBarShowHotKeyID:
+            if eventKind == UInt32(kEventHotKeyPressed), let callback = manager.onTextBarShow {
+                DispatchQueue.main.async {
+                    callback()
+                }
+            }
+            return noErr
+
+        case GlobalHotkeyManager.textBarSearchHotKeyID:
+            if eventKind == UInt32(kEventHotKeyPressed), let callback = manager.onTextBarSearch {
+                DispatchQueue.main.async {
+                    callback()
+                }
+            }
+            return noErr
+
+        case GlobalHotkeyManager.textBarReopenHotKeyID:
+            if eventKind == UInt32(kEventHotKeyPressed), let callback = manager.onTextBarReopen {
+                DispatchQueue.main.async {
+                    callback()
+                }
+            }
+            return noErr
+
         default:
+            if eventKind == UInt32(kEventHotKeyPressed),
+               let entry = manager.textBarActionHotKeys[hotKeyID.id],
+               let callback = manager.onTextBarIndividualAction {
+                let actionID = entry.actionID
+                DispatchQueue.main.async {
+                    callback(actionID)
+                }
+                return noErr
+            }
             return OSStatus(eventNotHandledErr)
         }
     }

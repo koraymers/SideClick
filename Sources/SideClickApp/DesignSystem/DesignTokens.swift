@@ -105,8 +105,8 @@ public struct SideClickTokens: Sendable {
 
     /// Single source of truth for displaying SideClick version and build number across all views.
     public static var formattedAppVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "26"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.1.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "27"
         return "v\(short) (\(build))"
     }
 
