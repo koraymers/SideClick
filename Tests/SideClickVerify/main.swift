@@ -2289,6 +2289,17 @@ do {
         }
     }
     check(tbLocOK, "TextBarStrings: all 8 languages non-empty and free of technical jargon")
+
+    // Web Search Engine selector checks (default Google + Perplexity/DuckDuckGo/YouTube)
+    check(
+        TextBarConfig().preferredSearchEngine == .google &&
+        TextTransformService.buildWebSearchURL(query: "sideclick mac")?.absoluteString == "https://www.google.com/search?q=sideclick%20mac" &&
+        TextTransformService.buildWebSearchURL(query: "swift 6", engine: .perplexity)?.absoluteString == "https://www.perplexity.ai/search?q=swift%206" &&
+        TextTransformService.buildWebSearchURL(query: "privacy", engine: .duckDuckGo)?.absoluteString == "https://duckduckgo.com/?q=privacy" &&
+        TextTransformService.buildWebSearchURL(query: "demo", engine: .youtube)?.absoluteString == "https://www.youtube.com/results?search_query=demo" &&
+        TextTransformService.buildWebSearchURL(query: "   ", engine: .google) == nil,
+        "TextBarSearchEngine: Google default + Perplexity, DuckDuckGo, YouTube URL encoding verified"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

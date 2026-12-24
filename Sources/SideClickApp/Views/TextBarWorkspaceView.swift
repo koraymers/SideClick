@@ -574,6 +574,15 @@ struct TextBarWorkspaceView: View {
                         .controlSize(.small)
                 }
 
+                labeledPicker(
+                    TextBarStrings.text(.searchEngineLabel),
+                    selection: textBarBinding.preferredSearchEngine
+                ) {
+                    ForEach(TextBarSearchEngine.allCases) { engine in
+                        Text(engine.displayName).tag(engine)
+                    }
+                }
+
                 Text(TextBarStrings.text(.privacySummary))
                     .font(.system(size: 10.5))
                     .foregroundStyle(tokens.textMuted)

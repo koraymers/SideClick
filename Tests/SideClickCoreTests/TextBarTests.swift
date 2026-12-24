@@ -142,6 +142,14 @@ struct TextBarTests {
         let backupPreview = try SideClickBackupCodec.inspectImport(from: backupBytes)
         #expect(backupPreview.dangerousFindings.contains { $0.kind == .customTextBarAction })
 
+        // Selectable web search engines (Google default + Perplexity, DuckDuckGo, YouTube, etc.)
+        #expect(TextBarConfig().preferredSearchEngine == .google)
+        #expect(TextTransformService.buildWebSearchURL(query: "sideclick mac")?.absoluteString == "https://www.google.com/search?q=sideclick%20mac")
+        #expect(TextTransformService.buildWebSearchURL(query: "swift 6", engine: .perplexity)?.absoluteString == "https://www.perplexity.ai/search?q=swift%206")
+        #expect(TextTransformService.buildWebSearchURL(query: "privacy", engine: .duckDuckGo)?.absoluteString == "https://duckduckgo.com/?q=privacy")
+        #expect(TextTransformService.buildWebSearchURL(query: "demo", engine: .youtube)?.absoluteString == "https://www.youtube.com/results?search_query=demo")
+        #expect(TextTransformService.buildWebSearchURL(query: "   ", engine: .google) == nil)
+
         // PR #5 IronBee review regression guards
         #expect(TextTransformService.sentenceCase("ßtest. ﬁnal") == "SStest. FInal")
         let diffSegs = TextTransformService.diffWords(original: "a foo c", revised: "a bar baz c")

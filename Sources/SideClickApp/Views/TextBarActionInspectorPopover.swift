@@ -181,7 +181,7 @@ struct TextBarCustomActionSheet: View {
     private func defaultPayload(for kind: TextBarCustomActionKind) -> String {
         switch kind {
         case .aiPrompt: return "Rewrite clearly and concisely:\n\n{{selected_text}}"
-        case .openURL: return "https://duckduckgo.com/?q={{url_encoded__selected_text}}"
+        case .openURL: return "https://www.google.com/search?q={{url_encoded__selected_text}}"
         case .javaScript: return "function run(selected_text) {\n  return selected_text.trim().toUpperCase();\n}"
         case .pressShortcut: return ""
         case .appleShortcut: return "Summarize Text"

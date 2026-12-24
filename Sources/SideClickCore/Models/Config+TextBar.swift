@@ -327,6 +327,53 @@ public struct TextBarSnippet: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+public enum TextBarSearchEngine: String, Codable, CaseIterable, Identifiable, Sendable {
+    case google
+    case perplexity
+    case duckDuckGo
+    case bing
+    case brave
+    case kagi
+    case wikipedia
+    case youtube
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .google: return "Google"
+        case .perplexity: return "Perplexity"
+        case .duckDuckGo: return "DuckDuckGo"
+        case .bing: return "Bing"
+        case .brave: return "Brave Search"
+        case .kagi: return "Kagi"
+        case .wikipedia: return "Wikipedia"
+        case .youtube: return "YouTube"
+        }
+    }
+
+    public var baseURLString: String {
+        switch self {
+        case .google: return "https://www.google.com/search"
+        case .perplexity: return "https://www.perplexity.ai/search"
+        case .duckDuckGo: return "https://duckduckgo.com/"
+        case .bing: return "https://www.bing.com/search"
+        case .brave: return "https://search.brave.com/search"
+        case .kagi: return "https://kagi.com/search"
+        case .wikipedia: return "https://en.wikipedia.org/w/index.php"
+        case .youtube: return "https://www.youtube.com/results"
+        }
+    }
+
+    public var queryParameterName: String {
+        switch self {
+        case .wikipedia: return "search"
+        case .youtube: return "search_query"
+        default: return "q"
+        }
+    }
+}
+
 public enum TextBarNoteApp: String, Codable, CaseIterable, Identifiable, Sendable {
     case appleNotes
     case obsidian
@@ -389,6 +436,7 @@ public struct TextBarConfig: Codable, Hashable, Sendable {
     public var aiProviders: [TextBarAIProviderConfig]
     public var defaultAIProviderID: String?
     public var preferredTranslateLanguage: String
+    public var preferredSearchEngine: TextBarSearchEngine
     public var preferredNoteApp: TextBarNoteApp
     public var snippets: [TextBarSnippet]
 
@@ -525,6 +573,7 @@ public struct TextBarConfig: Codable, Hashable, Sendable {
         aiProviders: [TextBarAIProviderConfig] = TextBarConfig.defaultAIProviders,
         defaultAIProviderID: String? = "local.ollama",
         preferredTranslateLanguage: String = "en",
+        preferredSearchEngine: TextBarSearchEngine = .google,
         preferredNoteApp: TextBarNoteApp = .appleNotes,
         snippets: [TextBarSnippet] = [],
         showWidgetHotkey: KeyCombo? = nil,
@@ -570,6 +619,7 @@ public struct TextBarConfig: Codable, Hashable, Sendable {
         self.aiProviders = aiProviders
         self.defaultAIProviderID = defaultAIProviderID
         self.preferredTranslateLanguage = preferredTranslateLanguage
+        self.preferredSearchEngine = preferredSearchEngine
         self.preferredNoteApp = preferredNoteApp
         self.snippets = snippets
         self.showWidgetHotkey = showWidgetHotkey
@@ -622,6 +672,7 @@ public struct TextBarConfig: Codable, Hashable, Sendable {
             ? try c.decodeIfPresent(String.self, forKey: .defaultAIProviderID)
             : "local.ollama"
         self.preferredTranslateLanguage = try c.decodeIfPresent(String.self, forKey: .preferredTranslateLanguage) ?? "en"
+        self.preferredSearchEngine = (try? c.decodeIfPresent(TextBarSearchEngine.self, forKey: .preferredSearchEngine)) ?? .google
         self.preferredNoteApp = (try? c.decodeIfPresent(TextBarNoteApp.self, forKey: .preferredNoteApp)) ?? .appleNotes
         self.snippets = try c.decodeIfPresent([TextBarSnippet].self, forKey: .snippets) ?? []
         self.showWidgetHotkey = try c.decodeIfPresent(KeyCombo.self, forKey: .showWidgetHotkey)

@@ -81,10 +81,16 @@ public enum TextTransformService: Sendable {
         return "\"\(text)\"\n— \(source) (\(df.string(from: Date())))"
     }
 
-    public static func buildWebSearchURL(query: String) -> URL? {
-        var comps = URLComponents(string: "https://duckduckgo.com/")
-        comps?.queryItems = [URLQueryItem(name: "q", value: query.trimmingCharacters(in: .whitespacesAndNewlines))]
-        return comps?.url
+    public static func buildWebSearchURL(
+        query: String,
+        engine: TextBarSearchEngine = .google
+    ) -> URL? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, var comps = URLComponents(string: engine.baseURLString) else {
+            return nil
+        }
+        comps.queryItems = [URLQueryItem(name: engine.queryParameterName, value: trimmed)]
+        return comps.url
     }
 
     /// Strict RFC 3986 unreserved encoding so untrusted text cannot inject `&`, `=`, `?`, `#`, `/`, `@`, or `+` into URL queries.

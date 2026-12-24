@@ -60,6 +60,7 @@ public enum TextBarStringKey: String, CaseIterable, Sendable {
     case enableTextBarSubtitle
     case allowOnline
     case allowOnlineSubtitle
+    case searchEngineLabel
     case privacySummary
     case triggerSection
     case mouseTriggerLabel
@@ -250,6 +251,7 @@ public enum TextBarStrings: Sendable {
         case .enableTextBarSubtitle: return "Show quick actions when you select text."
         case .allowOnline: return "Allow online actions"
         case .allowOnlineSubtitle: return "Live currency rates, web search, and external AI providers."
+        case .searchEngineLabel: return "Search engine"
         case .privacySummary: return "Local by default. Selected text never leaves your Mac unless you turn on online actions."
         case .triggerSection: return "Trigger"
         case .mouseTriggerLabel: return "Mouse selection"
@@ -415,6 +417,7 @@ public enum TextBarStrings: Sendable {
         case .enableTextBarSubtitle: return "Metin seçtiğinizde hızlı aksiyonları göster."
         case .allowOnline: return "Çevrimiçi aksiyonlara izin ver"
         case .allowOnlineSubtitle: return "Canlı döviz kuru, web araması ve harici AI sağlayıcıları."
+        case .searchEngineLabel: return "Arama motoru"
         case .privacySummary: return "Varsayılan yerel çalışır. Çevrimiçi izni açmadıkça seçili metin cihaz dışına çıkmaz."
         case .triggerSection: return "Tetikleyici"
         case .mouseTriggerLabel: return "Fare seçimi"
@@ -576,6 +579,7 @@ public enum TextBarStrings: Sendable {
         case .enableTextBarSubtitle: return "Muestra acciones al seleccionar texto."
         case .allowOnline: return "Permitir acciones en línea"
         case .allowOnlineSubtitle: return "Tasas de cambio, búsqueda web y proveedores AI externos."
+        case .searchEngineLabel: return "Motor de búsqueda"
         case .privacySummary: return "Local por defecto. Nada sale de tu Mac sin tu permiso."
         case .triggerSection: return "Activación"
         case .mouseTriggerLabel: return "Selección con ratón"
@@ -736,6 +740,7 @@ public enum TextBarStrings: Sendable {
         case .enableTextBarSubtitle: return "选中文本时显示快捷操作。"
         case .allowOnline: return "允许联网操作"
         case .allowOnlineSubtitle: return "实时汇率、网页搜索与外部 AI 服务。"
+        case .searchEngineLabel: return "搜索引擎"
         case .privacySummary: return "默认完全本地。开启联网前文本不会离开 Mac。"
         case .triggerSection: return "触发方式"
         case .mouseTriggerLabel: return "鼠标选择"
@@ -896,6 +901,7 @@ public enum TextBarStrings: Sendable {
         case .enableTextBarSubtitle: return "Aktionen beim Markieren von Text anzeigen."
         case .allowOnline: return "Online-Aktionen erlauben"
         case .allowOnlineSubtitle: return "Live-Kurse, Websuche und externe AI-Anbieter."
+        case .searchEngineLabel: return "Suchmaschine"
         case .privacySummary: return "Standardmäßig lokal. Ohne Freigabe verlässt kein Text deinen Mac."
         case .triggerSection: return "Auslöser"
         case .mouseTriggerLabel: return "Mausauswahl"
@@ -1056,6 +1062,7 @@ public enum TextBarStrings: Sendable {
         case .enableTextBarSubtitle: return "Affiche les actions lors d'une sélection."
         case .allowOnline: return "Autoriser en ligne"
         case .allowOnlineSubtitle: return "Taux en direct, recherche web et AI externe."
+        case .searchEngineLabel: return "Moteur de recherche"
         case .privacySummary: return "Local par défaut. Rien ne quitte votre Mac sans accord."
         case .triggerSection: return "Déclenchement"
         case .mouseTriggerLabel: return "Sélection souris"
@@ -1216,6 +1223,7 @@ public enum TextBarStrings: Sendable {
         case .enableTextBarSubtitle: return "Mostra azioni quando selezioni del testo."
         case .allowOnline: return "Consenti azioni online"
         case .allowOnlineSubtitle: return "Cambio valute, ricerca web e provider AI esterni."
+        case .searchEngineLabel: return "Motore di ricerca"
         case .privacySummary: return "Locale per impostazione predefinita."
         case .triggerSection: return "Attivazione"
         case .mouseTriggerLabel: return "Selezione mouse"
@@ -1376,6 +1384,7 @@ public enum TextBarStrings: Sendable {
         case .enableTextBarSubtitle: return "Показывать действия при выделении текста."
         case .allowOnline: return "Разрешить онлайн-действия"
         case .allowOnlineSubtitle: return "Курсы валют, веб-поиск и внешние AI-сервисы."
+        case .searchEngineLabel: return "Поисковая система"
         case .privacySummary: return "По умолчанию работает локально."
         case .triggerSection: return "Запуск"
         case .mouseTriggerLabel: return "Выделение мышью"

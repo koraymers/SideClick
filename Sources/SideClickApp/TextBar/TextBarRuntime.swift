@@ -374,7 +374,10 @@ public final class TextBarRuntime: ObservableObject {
                 dismissBar(animated: true)
                 return
             }
-            if let url = TextTransformService.buildWebSearchURL(query: text) {
+            if let url = TextTransformService.buildWebSearchURL(
+                query: text,
+                engine: liveTextBarConfig.preferredSearchEngine
+            ) {
                 NSWorkspace.shared.open(url)
             }
             dismissBar(animated: true)

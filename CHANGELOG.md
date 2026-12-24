@@ -2,6 +2,22 @@
 
 All notable changes to **SideClick** are documented in this file.
 
+## [2.1.0] - 2026-12-24
+
+### Added
+- **Text Bar Suite (Local-First + Opt-In BYOK AI):**
+  - New **Text Bar** Studio v2.0 workspace with wallpaper-backed live Widget Preview, 7 Auto Suggestions (`Color Preview`, `Spelling`, `Units`, `Currency`, `Convert Time`, `Word Count`, `Character Count`), unified `Widget Order` (expandable groups, dividers, custom actions, AI Providers), and responsive Inspector controls.
+  - **Selectable Web Search Engines (Default: Google):** Choose between **Google** (default), **Perplexity**, **DuckDuckGo**, **Bing**, **Brave Search**, **Kagi**, **Wikipedia**, and **YouTube** directly from the Text Bar Inspector.
+  - **Floating Surfaces (5 Themes, Light/Dark & Reduce Transparency safe):** Floating Text Bar strip with hover submenus and aiming-triangle grace, `⌃⌥K` Quick Search panel (CJK IME safe), resizable Result Popup (`Result | Changes` diff, Stop button for async actions, editable text, `Ask AI` follow-up, `⇧⌘C` / `⇧⌘↩`), and Paste Widget (`Recent | Snippets | Queue` with Sequence Paste).
+  - **On-Device & Privacy-First:** Passive mouse-only selection monitor (`!IsSecureEventInputEnabled()`, skips password fields, zero global `keyDown`), ephemeral Apple Vision OCR (`screencapture -i -x`), 5 safe custom action types (`AI Prompt`, `Open URL`, sandboxed `JavaScriptCore` with active loop termination, `Press Shortcut`, `Apple Shortcuts` — zero `/bin/sh` or `/bin/bash`), and Keychain-only BYOK AI credentials with zero silent cloud fallback.
+- **System Tools & Menu Bar Quick Popover:**
+  - Embedded System Tools workspace and 340 pt Menu Bar quick popover with live CPU/Memory telemetry, Keep Awake (`IOPMAssertion`), Dock/Menu Bar/Desktop toggles, local-only opt-in **Mirror** camera preview, **Flashlight** overlay, and symlink-safe idle cache cleanup.
+- **Menu Bar Hover Reveal (Global Domain):**
+  - Updated Focus & Shield Menu Bar Hover Reveal switch to use the macOS global preference domain (`-g`) with Just-in-Time scoped file access and generation-guarded state refresh.
+
+### Fixed & Hardened
+- Resolved all Code Review and Security Audit findings across PR #3, PR #4, and PR #5, including RFC 3986 URL encoding, host/scheme placeholder rejection, active JS timeout termination, Mirror surface ownership, safe `NSRunningApplication` termination (no raw PID `SIGTERM`), strict collection decoding with corrupt-config backups, and expanded `SideClickVerify` regression suite (**225+ checks passing**).
+
 ## [2.0.0] - 2026-12-22
 
 ### Added

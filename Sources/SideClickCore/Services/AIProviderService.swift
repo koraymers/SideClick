@@ -270,7 +270,7 @@ public enum TextBarActionBuilder: Sendable {
                 name: String(trimmed.prefix(24)).isEmpty ? "Open Link" : String(trimmed.prefix(24)),
                 icon: "link",
                 kind: .openURL,
-                payload: "https://duckduckgo.com/?q={{url_encoded__selected_text}}"
+                payload: "https://www.google.com/search?q={{url_encoded__selected_text}}"
             )
         }
         if lower.contains("javascript") || lower.contains("regex") || lower.contains("uppercase") || lower.contains("lowercase") {
