@@ -793,7 +793,7 @@ public final class AppState: ObservableObject {
             if tapState != .running {
                 startEngineIfPermitted()
             }
-            if !wasGranted && selectedTab == .permissions {
+            if !wasGranted && selectedTab == .permissions && selectedWorkspace == .settings {
                 selectedTab = .mappings
             }
         } else if tapState == .running {

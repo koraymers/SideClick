@@ -22,13 +22,16 @@ public final class MacConsoleKeepAwakeService: ObservableObject {
     private nonisolated(unsafe) var powerObserver: NSObjectProtocol?
     private let createAssertion: CreateAssertionFn
     private let releaseAssertion: ReleaseAssertionFn
+    private let isLowPowerMode: @Sendable () -> Bool
 
     public init(
         createAssertion: @escaping CreateAssertionFn = MacConsoleKeepAwakeService.defaultCreateAssertion,
-        releaseAssertion: @escaping ReleaseAssertionFn = MacConsoleKeepAwakeService.defaultReleaseAssertion
+        releaseAssertion: @escaping ReleaseAssertionFn = MacConsoleKeepAwakeService.defaultReleaseAssertion,
+        isLowPowerMode: @escaping @Sendable () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled }
     ) {
         self.createAssertion = createAssertion
         self.releaseAssertion = releaseAssertion
+        self.isLowPowerMode = isLowPowerMode
 
         powerObserver = NotificationCenter.default.addObserver(
             forName: .NSProcessInfoPowerStateDidChange,
@@ -36,7 +39,7 @@ public final class MacConsoleKeepAwakeService: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, ProcessInfo.processInfo.isLowPowerModeEnabled, self.isActive else { return }
+                guard let self, self.isLowPowerMode(), self.isActive else { return }
                 self.stop()
                 self.notice = MacConsoleStrings.text(.keepAwakeLowPowerNotice)
             }
@@ -69,6 +72,10 @@ public final class MacConsoleKeepAwakeService: ObservableObject {
     }
 
     public func start(duration: MacConsoleKeepAwakeDuration) {
+        if isLowPowerMode() {
+            notice = MacConsoleStrings.text(.keepAwakeLowPowerNotice)
+            return
+        }
         notice = nil
         self.duration = duration
         if assertionID == nil {
@@ -308,7 +315,7 @@ public enum MacConsoleActivityService: Sendable {
         return pages * UInt64(getpagesize())
     }
 
-    public static func cpuTicksNow() -> MacConsoleCPUTicks {
+    public static func cpuTicksNow() -> MacConsoleCPUTicks? {
         let host = mach_host_self()
         var info = host_cpu_load_info()
         var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
@@ -318,7 +325,7 @@ public enum MacConsoleActivityService: Sendable {
             }
         }
         guard result == KERN_SUCCESS else {
-            return MacConsoleCPUTicks(user: 0, system: 0, idle: 0, nice: 0)
+            return nil
         }
         return MacConsoleCPUTicks(
             user: info.cpu_ticks.0,
@@ -332,8 +339,7 @@ public enum MacConsoleActivityService: Sendable {
         let running = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && $0.processIdentifier > 0 && !$0.isTerminated
         }
-        var rows: [MacConsoleAppMemoryRow] = []
-        rows.reserveCapacity(running.count)
+        var grouped: [String: (name: String, bundlePath: String?, bundleID: String?, bytes: UInt64, pids: [pid_t])] = [:]
         let selfBundleID = Bundle.main.bundleIdentifier
 
         for app in running {
@@ -342,19 +348,26 @@ public enum MacConsoleActivityService: Sendable {
             let bytes = processFootprint(pid: pid)
             guard bytes > 0 else { continue }
             let name = app.localizedName ?? app.bundleURL?.deletingPathExtension().lastPathComponent ?? "App"
-            let key = app.bundleIdentifier ?? app.bundleURL?.path ?? "\(pid)"
-            rows.append(
-                MacConsoleAppMemoryRow(
-                    id: key,
-                    displayName: name,
-                    bundlePath: app.bundleURL?.path,
-                    bundleIdentifier: app.bundleIdentifier,
-                    bytes: bytes,
-                    pids: [pid]
-                )
-            )
+            let key = app.bundleIdentifier ?? app.bundleURL?.path ?? "pid:\(pid)"
+            if var existing = grouped[key] {
+                existing.bytes += bytes
+                existing.pids.append(pid)
+                grouped[key] = existing
+            } else {
+                grouped[key] = (name, app.bundleURL?.path, app.bundleIdentifier, bytes, [pid])
+            }
         }
 
+        let rows = grouped.map { key, value in
+            MacConsoleAppMemoryRow(
+                id: key,
+                displayName: value.name,
+                bundlePath: value.bundlePath,
+                bundleIdentifier: value.bundleID,
+                bytes: value.bytes,
+                pids: value.pids
+            )
+        }
         return Array(rows.sorted { $0.bytes > $1.bytes }.prefix(max(1, limit)))
     }
 
@@ -460,12 +473,15 @@ public enum MacConsoleStorageService: Sendable {
         let fm = FileManager.default
         var buckets: [MacConsoleStorageBucket] = []
 
-        // 1. App Caches (non-Apple, non-running bundles inside ~/Library/Caches)
+        // 1. App Caches (non-Apple, non-running, non-package-manager bundles inside ~/Library/Caches)
+        let packageCacheNames: Set<String> = [
+            "Homebrew", "pip", "org.swift.swiftpm", "CocoaPods", "npm", "Yarn", "pnpm", "Cargo", "go-build"
+        ]
         let cachesRoot = home.appendingPathComponent("Library/Caches", isDirectory: true)
         var appPaths: [String] = []
         var appBytes: UInt64 = 0
         if let entries = try? fm.contentsOfDirectory(atPath: cachesRoot.path) {
-            for entry in entries where entry.contains(".") && !entry.hasPrefix("com.apple.") && !runningIDs.contains(entry) {
+            for entry in entries where entry.contains(".") && !entry.hasPrefix("com.apple.") && !packageCacheNames.contains(entry) && !runningIDs.contains(entry) {
                 let candidate = cachesRoot.appendingPathComponent(entry, isDirectory: true)
                 guard isPlainDirectory(candidate, inside: home),
                       let bytes = idleDirectorySize(at: candidate),
@@ -522,17 +538,27 @@ public enum MacConsoleStorageService: Sendable {
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> Bool {
         let fm = FileManager.default
+        let runningIDs = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        if bucket.kind == .xcodeDerivedData && runningIDs.contains("com.apple.dt.Xcode") {
+            return false
+        }
         var allOK = true
         for rawPath in bucket.paths {
             let url = URL(fileURLWithPath: rawPath, isDirectory: true)
-            guard isPlainDirectory(url, inside: home) else {
+            let name = url.lastPathComponent
+            if bucket.kind == .appCaches && runningIDs.contains(name) {
+                allOK = false
+                continue
+            }
+            guard isPlainDirectory(url, inside: home),
+                  idleDirectorySize(at: url, now: Date(), recentThreshold: 600) != nil else {
                 allOK = false
                 continue
             }
             do {
                 let aside = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
                 defer { try? fm.removeItem(at: aside) }
-                let moved = aside.appendingPathComponent(url.lastPathComponent, isDirectory: true)
+                let moved = aside.appendingPathComponent(name, isDirectory: true)
                 try fm.moveItem(at: url, to: moved)
                 try fm.removeItem(at: moved)
             } catch {
@@ -613,9 +639,19 @@ public final class MacConsoleRuntime: ObservableObject {
     }
 
     public func syncDisplayToggleStates() {
-        isDockHidden = MacConsoleDisplayTogglesService.isDockHidden()
-        isMenuBarHidden = MacConsoleDisplayTogglesService.isMenuBarHidden()
-        isDesktopHidden = MacConsoleDisplayTogglesService.isDesktopItemsHidden()
+        Task { @MainActor [weak self] in
+            let (dock, bar, desk) = await Task.detached(priority: .utility) {
+                (
+                    MacConsoleDisplayTogglesService.isDockHidden(),
+                    MacConsoleDisplayTogglesService.isMenuBarHidden(),
+                    MacConsoleDisplayTogglesService.isDesktopItemsHidden()
+                )
+            }.value
+            guard let self else { return }
+            if !self.busyToggleIDs.contains("dock") { self.isDockHidden = dock }
+            if !self.busyToggleIDs.contains("menubar") { self.isMenuBarHidden = bar }
+            if !self.busyToggleIDs.contains("desktop") { self.isDesktopHidden = desk }
+        }
     }
 
     public func setDockHidden(_ hidden: Bool) {
@@ -739,10 +775,12 @@ public final class MacConsoleRuntime: ObservableObject {
                 )
             }.value
             memoryUsed = mem
-            if let prev {
-                cpuLoad = ticks.usage(since: prev)
+            if let prev, let ticks, let load = ticks.usage(since: prev) {
+                cpuLoad = load
             }
-            previousTicks = ticks
+            if let ticks {
+                previousTicks = ticks
+            }
             topApps = apps
         }
     }

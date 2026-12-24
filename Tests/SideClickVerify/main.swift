@@ -2076,10 +2076,10 @@ do {
     let wrapBefore = MacConsoleCPUTicks(user: UInt32.max - 10, system: 0, idle: UInt32.max - 10, nice: 0)
     let wrapAfter = MacConsoleCPUTicks(user: 9, system: 0, idle: 9, nice: 0)
     check(
-        abs(tickB.usage(since: tickA) - 0.3) < 0.001 &&
-        abs(wrapAfter.usage(since: wrapBefore) - 0.5) < 0.001 &&
-        tickA.usage(since: tickA) == 0,
-        "MacConsoleCPUTicks: delta math and 32-bit wraparound verified"
+        (tickB.usage(since: tickA).map { abs($0 - 0.3) < 0.001 } ?? false) &&
+        (wrapAfter.usage(since: wrapBefore).map { abs($0 - 0.5) < 0.001 } ?? false) &&
+        tickA.usage(since: tickA) == nil,
+        "MacConsoleCPUTicks: delta math, 32-bit wraparound, and nil zero-delta verified"
     )
 
     let mcRoot = FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-mc-verify-\(UUID().uuidString)", isDirectory: true)

@@ -86,14 +86,14 @@ public struct MacConsoleCPUTicks: Equatable, Sendable {
         self.nice = nice
     }
 
-    public func usage(since previous: MacConsoleCPUTicks) -> Double {
+    public func usage(since previous: MacConsoleCPUTicks) -> Double? {
         let dUser = UInt64(user &- previous.user)
         let dSystem = UInt64(system &- previous.system)
         let dIdle = UInt64(idle &- previous.idle)
         let dNice = UInt64(nice &- previous.nice)
         let busy = dUser + dSystem + dNice
         let total = busy + dIdle
-        guard total > 0 else { return 0 }
+        guard total > 0 else { return nil }
         return min(max(Double(busy) / Double(total), 0), 1)
     }
 }

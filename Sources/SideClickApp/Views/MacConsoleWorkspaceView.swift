@@ -58,7 +58,7 @@ private struct MacConsoleWorkspaceContent: View {
             runtime.beginObserving()
         }
         .onDisappear {
-            mirror.stop()
+            mirror.stop(from: .workspace)
             runtime.endObserving()
         }
     }
@@ -305,7 +305,7 @@ private struct MacConsoleWorkspaceContent: View {
                             isOn: mirror.isActive,
                             isBusy: mirror.isStarting
                         ) {
-                            mirror.toggle()
+                            mirror.toggle(from: .workspace)
                         }
 
                         quickTile(
@@ -442,7 +442,7 @@ private struct MacConsoleWorkspaceContent: View {
                 }
 
             Button {
-                mirror.stop()
+                mirror.stop(from: .workspace)
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
@@ -576,7 +576,7 @@ private struct MacConsoleWorkspaceContent: View {
 
                             Spacer(minLength: 4)
 
-                            Text(bucket.bytes >= 1_000_000 ? MacConsoleBytesFormatter.format(bucket.bytes, unit: .file) : MacConsoleStrings.text(.stateClean))
+                            Text(bucket.bytes > 0 ? MacConsoleBytesFormatter.format(bucket.bytes, unit: .file) : MacConsoleStrings.text(.stateClean))
                                 .font(.system(size: 12, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(tokens.textSecondary)
@@ -586,7 +586,7 @@ private struct MacConsoleWorkspaceContent: View {
                             }
                             .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
                             .controlSize(.small)
-                            .disabled(clearing || bucket.paths.isEmpty || !bucket.isAvailable)
+                            .disabled(clearing || bucket.bytes == 0 || bucket.paths.isEmpty || !bucket.isAvailable)
                         }
                     }
                 }
