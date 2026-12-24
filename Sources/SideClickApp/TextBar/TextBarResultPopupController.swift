@@ -276,10 +276,14 @@ private struct TextBarResultPopupView: View {
                 Spacer()
             }
             .onAppear {
+                shimmerPhase = -1.0
                 guard !reduceMotion else { return }
                 withAnimation(TextBarMotionTokens.shimmerLoop) {
                     shimmerPhase = 1.0
                 }
+            }
+            .onDisappear {
+                shimmerPhase = -1.0
             }
         } else if activeTab == .changes && session.showCorrections {
             let segments = TextTransformService.diffWords(original: session.originalText, revised: session.resultText)
@@ -363,9 +367,9 @@ private struct TextBarResultPopupView: View {
     private func followUpBar(session: TextBarResultSession) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                quickChip(TextBarStrings.text(.resultQuickShorter))
-                quickChip(TextBarStrings.text(.resultQuickClearer))
-                quickChip(TextBarStrings.text(.resultQuickFormal))
+                quickChip(TextBarStrings.text(.resultQuickShorter), disabled: session.isLoading)
+                quickChip(TextBarStrings.text(.resultQuickClearer), disabled: session.isLoading)
+                quickChip(TextBarStrings.text(.resultQuickFormal), disabled: session.isLoading)
             }
             HStack(spacing: 8) {
                 TextField(TextBarStrings.text(.resultFollowUpPlaceholder), text: Binding(
@@ -385,6 +389,7 @@ private struct TextBarResultPopupView: View {
                         .stroke(tokens.borderSubtle, lineWidth: 1)
                 }
                 .onSubmit {
+                    guard !session.isLoading else { return }
                     runtime.runFollowUpPrompt(runtime.resultSession?.followUpDraft ?? "")
                 }
 
@@ -407,8 +412,9 @@ private struct TextBarResultPopupView: View {
         .padding(.bottom, 10)
     }
 
-    private func quickChip(_ label: String) -> some View {
+    private func quickChip(_ label: String, disabled: Bool) -> some View {
         Button(label) {
+            guard !disabled else { return }
             runtime.runFollowUpPrompt(label)
         }
         .buttonStyle(.plain)
@@ -419,6 +425,8 @@ private struct TextBarResultPopupView: View {
         .background(
             Capsule().fill(tokens.surfaceControl)
         )
+        .disabled(disabled)
+        .opacity(disabled ? 0.55 : 1.0)
     }
 
     private func footerBar(session: TextBarResultSession) -> some View {

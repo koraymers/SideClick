@@ -7,10 +7,24 @@ import Vision
 public enum VisionOCRService: Sendable {
     public static func recognizeText(in cgImage: CGImage) async -> String {
         await withCheckedContinuation { continuation in
+            final class OnceResume: @unchecked Sendable {
+                private let lock = NSLock()
+                private var didResume = false
+                private let continuation: CheckedContinuation<String, Never>
+                init(_ c: CheckedContinuation<String, Never>) { self.continuation = c }
+                func resume(_ value: String) {
+                    lock.lock()
+                    guard !didResume else { lock.unlock(); return }
+                    didResume = true
+                    lock.unlock()
+                    continuation.resume(returning: value)
+                }
+            }
+            let once = OnceResume(continuation)
             let request = VNRecognizeTextRequest { req, _ in
                 let lines = (req.results as? [VNRecognizedTextObservation])?
                     .compactMap { $0.topCandidates(1).first?.string } ?? []
-                continuation.resume(returning: lines.joined(separator: "\n"))
+                once.resume(lines.joined(separator: "\n"))
             }
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true
@@ -18,7 +32,7 @@ public enum VisionOCRService: Sendable {
             do {
                 try handler.perform([request])
             } catch {
-                continuation.resume(returning: "")
+                once.resume("")
             }
         }
     }
@@ -49,8 +63,18 @@ public enum VisionOCRService: Sendable {
                 proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
                 proc.arguments = ["-i", "-x", tempURL.path]
                 box.set(proc)
+                if Task.isCancelled {
+                    box.set(nil)
+                    return false
+                }
                 do {
                     try proc.run()
+                    if Task.isCancelled {
+                        box.terminate()
+                        proc.waitUntilExit()
+                        box.set(nil)
+                        return false
+                    }
                     proc.waitUntilExit()
                     box.set(nil)
                     return proc.terminationStatus == 0

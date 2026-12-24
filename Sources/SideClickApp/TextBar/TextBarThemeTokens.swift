@@ -45,6 +45,13 @@ public enum TextBarMotionTokens {
     public static let shimmerLoop = Animation.linear(duration: shimmerDuration).repeatForever(autoreverses: false)
 }
 
+/// Borderless non-activating panel that can still become key so embedded `TextField`
+/// inputs (Quick Search `⌃⌥K`, Paste Widget filter) receive keyboard typing cleanly.
+final class TextBarKeyablePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 /// WCAG 2.5.8 AA–compliant hit metrics per `TextBarFontSize` (`XS` guarantees `>= 24pt` hit height).
 public struct TextBarSizeMetrics: Sendable {
     public let fontSize: CGFloat
@@ -56,10 +63,11 @@ public struct TextBarSizeMetrics: Sendable {
     public let cornerRadius: CGFloat
 
     public static func metrics(for size: TextBarFontSize) -> TextBarSizeMetrics {
+        let pt = size.pointSize
         switch size {
         case .xs:
             return TextBarSizeMetrics(
-                fontSize: 10.0,
+                fontSize: pt,
                 iconSize: 11.5,
                 buttonHeight: 24,
                 barHeight: 28,
@@ -69,7 +77,7 @@ public struct TextBarSizeMetrics: Sendable {
             )
         case .s:
             return TextBarSizeMetrics(
-                fontSize: 11.5,
+                fontSize: pt,
                 iconSize: 12.5,
                 buttonHeight: 26,
                 barHeight: 32,
@@ -79,7 +87,7 @@ public struct TextBarSizeMetrics: Sendable {
             )
         case .m:
             return TextBarSizeMetrics(
-                fontSize: 13.0,
+                fontSize: pt,
                 iconSize: 14.0,
                 buttonHeight: 30,
                 barHeight: 36,
@@ -89,7 +97,7 @@ public struct TextBarSizeMetrics: Sendable {
             )
         case .l:
             return TextBarSizeMetrics(
-                fontSize: 15.0,
+                fontSize: pt,
                 iconSize: 15.5,
                 buttonHeight: 34,
                 barHeight: 42,
@@ -277,7 +285,15 @@ extension Color {
     static func fromHex(_ hex: String) -> Color? {
         var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.hasPrefix("#") { cleaned.removeFirst() }
-        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else { return nil }
+        guard let value = UInt64(cleaned, radix: 16) else { return nil }
+        if cleaned.count == 8 {
+            let r = Double((value >> 24) & 0xFF) / 255.0
+            let g = Double((value >> 16) & 0xFF) / 255.0
+            let b = Double((value >> 8) & 0xFF) / 255.0
+            let a = Double(value & 0xFF) / 255.0
+            return Color(red: r, green: g, blue: b, opacity: a)
+        }
+        guard cleaned.count == 6 else { return nil }
         let r = Double((value >> 16) & 0xFF) / 255.0
         let g = Double((value >> 8) & 0xFF) / 255.0
         let b = Double(value & 0xFF) / 255.0

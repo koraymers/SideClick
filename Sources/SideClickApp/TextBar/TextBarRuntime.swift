@@ -39,6 +39,7 @@ public final class TextBarRuntime: ObservableObject {
     private let selectionMonitor = TextSelectionMonitor()
     private nonisolated(unsafe) let speechSynthesizer = AVSpeechSynthesizer()
     private nonisolated(unsafe) var activeAsyncTask: Task<Void, Never>?
+    private var resultGeneration: UInt64 = 0
     private var lastClipboardHistoryProvider: (() -> [ClipboardHistoryEntry])?
     private var configProvider: (() -> AppConfig)?
     private var configUpdater: (((inout AppConfig) -> Void) -> Void)?
@@ -185,7 +186,7 @@ public final class TextBarRuntime: ObservableObject {
         syncSnapshot()
         let front = NSWorkspace.shared.frontmostApplication
         guard isAppAllowedForTextBar(bundleID: front?.bundleIdentifier) else { return }
-        if activeContext == nil {
+        if standalone || activeContext == nil {
             activeContext = TextSelectionMonitor.readCurrentSelectionContext() ?? TextBarSelectionContext(
                 selectedText: "",
                 selectionRect: nil,
@@ -454,6 +455,11 @@ public final class TextBarRuntime: ObservableObject {
             }
             dismissBar(animated: true)
         case "tools.maps":
+            guard liveTextBarConfig.allowOnlineActions else {
+                presentError(title: actionDisplayTitle(id: actionID), message: TextBarStrings.text(.aiOfflineError), original: text, sourceActionID: actionID)
+                dismissBar(animated: true)
+                return
+            }
             var comps = URLComponents(string: "https://maps.apple.com/")
             comps?.queryItems = [URLQueryItem(name: "q", value: text)]
             if let url = comps?.url {
@@ -551,6 +557,7 @@ public final class TextBarRuntime: ObservableObject {
     }
 
     public func cancelActiveAsyncAction() {
+        resultGeneration &+= 1
         activeAsyncTask?.cancel()
         activeAsyncTask = nil
         if var session = resultSession, session.isLoading {
@@ -631,17 +638,18 @@ public final class TextBarRuntime: ObservableObject {
             presentLoading(title: custom.name, sourceBadge: "Local JS", original: context.selectedText, showCorrections: custom.showAsCorrections, canReplace: context.sourcePID != nil, isAI: false, sourceActionID: custom.id)
             let script = custom.payload
             let input = context.selectedText
+            let gen = resultGeneration
             activeAsyncTask?.cancel()
             activeAsyncTask = Task { [weak self] in
                 let result = await Task.detached(priority: .userInitiated) {
                     TextTransformService.evaluateSandboxedJS(script: script, selectedText: input)
                 }.value
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, self.resultGeneration == gen else { return }
                 switch result {
                 case .success(let output):
-                    self.finishAsyncResult(output)
+                    self.finishAsyncResult(output, expectedGeneration: gen)
                 case .failure(let error):
-                    self.failAsyncResult(error.localizedDescription)
+                    self.failAsyncResult(error.localizedDescription, expectedGeneration: gen)
                 }
             }
         case .pressShortcut:
@@ -675,15 +683,16 @@ public final class TextBarRuntime: ObservableObject {
             isAI: false,
             sourceActionID: "tools.screenshotOCR"
         )
+        let gen = resultGeneration
         activeAsyncTask?.cancel()
         activeAsyncTask = Task { [weak self] in
             let recognized = await VisionOCRService.captureInteractiveRegionAndRecognize()
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, self.resultGeneration == gen else { return }
             if let recognized {
-                self.finishAsyncResult(recognized)
+                self.finishAsyncResult(recognized, expectedGeneration: gen)
                 self.resultController.show(near: point)
             } else {
-                self.failAsyncResult(TextBarStrings.text(.searchEmptyTitle))
+                self.failAsyncResult(TextBarStrings.text(.searchEmptyTitle), expectedGeneration: gen)
             }
         }
     }
@@ -715,6 +724,7 @@ public final class TextBarRuntime: ObservableObject {
         )
 
         let allowOnline = liveTextBarConfig.allowOnlineActions
+        let gen = resultGeneration
         activeAsyncTask?.cancel()
         activeAsyncTask = Task { [weak self] in
             let result = await AIProviderService.runPrompt(
@@ -723,12 +733,12 @@ public final class TextBarRuntime: ObservableObject {
                 provider: provider,
                 allowOnlineActions: allowOnline
             )
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, self.resultGeneration == gen else { return }
             switch result {
             case .success(let output):
-                self.finishAsyncResult(output, clearDraft: clearDraftOnSuccess)
+                self.finishAsyncResult(output, clearDraft: clearDraftOnSuccess, expectedGeneration: gen)
             case .failure(let error):
-                self.failAsyncResult(error.localizedUserMessage)
+                self.failAsyncResult(error.localizedUserMessage, expectedGeneration: gen)
             }
         }
     }
@@ -759,6 +769,9 @@ public final class TextBarRuntime: ObservableObject {
         sourceActionID: String,
         preservedDraft: String = ""
     ) {
+        resultGeneration &+= 1
+        activeAsyncTask?.cancel()
+        activeAsyncTask = nil
         resultSession = TextBarResultSession(
             title: title,
             sourceBadge: sourceBadge,
@@ -785,6 +798,9 @@ public final class TextBarRuntime: ObservableObject {
         isAIAction: Bool = false,
         sourceActionID: String
     ) {
+        resultGeneration &+= 1
+        activeAsyncTask?.cancel()
+        activeAsyncTask = nil
         let session = TextBarResultSession(
             title: title,
             sourceBadge: sourceBadge,
@@ -804,6 +820,9 @@ public final class TextBarRuntime: ObservableObject {
     }
 
     private func presentError(title: String, message: String, original: String, sourceActionID: String) {
+        resultGeneration &+= 1
+        activeAsyncTask?.cancel()
+        activeAsyncTask = nil
         let session = TextBarResultSession(
             title: title,
             sourceBadge: "Text Bar",
@@ -821,8 +840,8 @@ public final class TextBarRuntime: ObservableObject {
         resultController.show(near: activeContext?.mouseLocation ?? NSEvent.mouseLocation)
     }
 
-    private func finishAsyncResult(_ output: String, clearDraft: Bool = false) {
-        guard var session = resultSession else { return }
+    private func finishAsyncResult(_ output: String, clearDraft: Bool = false, expectedGeneration: UInt64) {
+        guard expectedGeneration == resultGeneration, var session = resultSession else { return }
         session.resultText = output
         session.isLoading = false
         session.errorMessage = nil
@@ -831,8 +850,8 @@ public final class TextBarRuntime: ObservableObject {
         lastCompletedResult = session
     }
 
-    private func failAsyncResult(_ message: String) {
-        guard var session = resultSession else { return }
+    private func failAsyncResult(_ message: String, expectedGeneration: UInt64) {
+        guard expectedGeneration == resultGeneration, var session = resultSession else { return }
         session.isLoading = false
         session.errorMessage = message
         // Draft stays preserved so user can retry without retyping

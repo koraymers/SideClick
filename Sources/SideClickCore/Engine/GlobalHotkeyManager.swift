@@ -169,6 +169,16 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         reopen: KeyCombo?,
         individualActions: [String: KeyCombo]
     ) {
+        let singlesChanged =
+            (registeredTextBarShowCombo != show) ||
+            (registeredTextBarSearchCombo != search) ||
+            (registeredTextBarReopenCombo != reopen)
+
+        if singlesChanged || registeredTextBarActionCombos != individualActions {
+            // Unregister individual hotkeys first so newly assigned single hotkeys never collide with stale ones.
+            unregisterTextBarActionHotkeysOnly()
+        }
+
         registerSingleTextBarHotkey(
             combo: show,
             id: Self.textBarShowHotKeyID,
@@ -188,10 +198,9 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
             currentRef: &textBarReopenHotKeyRef
         )
 
-        if registeredTextBarActionCombos == individualActions {
+        if !singlesChanged && registeredTextBarActionCombos == individualActions {
             return
         }
-        unregisterTextBarActionHotkeysOnly()
         var nextID = Self.textBarActionBaseID
         var usedCombos = Set<KeyCombo>()
         if let registeredCombo { usedCombos.insert(registeredCombo) }

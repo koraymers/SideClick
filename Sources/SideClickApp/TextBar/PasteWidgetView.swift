@@ -64,7 +64,7 @@ final class PasteWidgetPanelController {
 
     private func ensurePanel() -> NSPanel {
         if let panel { return panel }
-        let p = NSPanel(
+        let p = TextBarKeyablePanel(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,

@@ -2217,6 +2217,32 @@ do {
         "TextBar Security Fixes: ID collision guard, host placeholder rejection, BCP-47 sanitize, RFC 3986 encoding, and JS timeout verified"
     )
 
+    // PR #5 IronBee review regression guards
+    let tbSentenceOK = TextTransformService.sentenceCase("ßtest. ﬁnal") == "SStest. FInal"
+    let tbDiffSegs = TextTransformService.diffWords(original: "a foo c", revised: "a bar baz c")
+    let tbAdded = tbDiffSegs.filter { $0.kind == .added }.map(\.text).joined()
+    let tbHex8 = TextSuggestionEngine.detectColor("#FF000080")
+    let tbPrefix64 = String(repeating: "a", count: 64)
+    var tbCollide = TextBarConfig()
+    tbCollide.actionCustomLabels = [tbPrefix64 + "1": "One", tbPrefix64 + "2": "Two"]
+    let tbCollideClean = TextBarSanitizer.sanitize(tbCollide)
+    let tbBadEnumJSON = Data(#"{"theme":"futureUnknownTheme","fontSize":"xxl"}"#.utf8)
+    let tbLenient = try JSONDecoder().decode(TextBarConfig.self, from: tbBadEnumJSON)
+    check(
+        tbSentenceOK &&
+        tbAdded.contains("bar") && tbAdded.contains("baz") &&
+        tbHex8?.displayText == "#FF000080" &&
+        (tbHex8?.replacementText?.hasPrefix("rgba(255, 0, 0,") ?? false) &&
+        tbCollideClean.actionCustomLabels.count == 1 &&
+        !TextBarSanitizer.isAllowedAIProviderURL("https://evil.example.com/v1", kind: .openAI) &&
+        TextBarSanitizer.isAllowedAIProviderURL("https://api.openai.com/v1", kind: .openAI) &&
+        TextBarSanitizer.isAllowedAIProviderURL("https://my-gateway.example.com/v1", kind: .customOpenAI) &&
+        tbLenient.theme == .sideClickStudio &&
+        tbLenient.fontSize == .s &&
+        tbLenient.defaultAIProviderID == "local.ollama",
+        "TextBar PR #5 IronBee Fixes: sentenceCase(ß/ﬁ), multi-token diff, hex8 alpha, key collision merge, vendor host allowlist, and lenient decode verified"
+    )
+
     var tbAppCfg = AppConfig()
     tbAppCfg.textBar.isEnabled = true
     tbAppCfg.textBar.allowOnlineActions = true

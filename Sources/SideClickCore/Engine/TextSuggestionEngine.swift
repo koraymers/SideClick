@@ -49,6 +49,8 @@ public enum TextSuggestionEngine: Sendable {
             let normalized: String
             if hex.count == 3 {
                 normalized = "#" + hex.map { "\($0)\($0)" }.joined().uppercased()
+            } else if hex.count == 8 {
+                normalized = "#" + hex.uppercased()
             } else {
                 normalized = "#" + hex.prefix(6).uppercased()
             }
@@ -203,9 +205,21 @@ public enum TextSuggestionEngine: Sendable {
         guard words.count <= 4 else { return nil }
         let checker = NSSpellChecker.shared
         let nsRange = NSRange(location: 0, length: (text as NSString).length)
-        let misspelled = checker.checkSpelling(of: text, startingAt: 0, language: "en", wrap: false, inSpellDocumentWithTag: 0, wordCount: nil)
+        var detectedLanguage = ""
+        let misspelled = checker.checkSpelling(
+            of: text,
+            startingAt: 0,
+            language: nil,
+            wrap: false,
+            inSpellDocumentWithTag: 0,
+            wordCount: nil
+        )
         guard misspelled.location != NSNotFound, misspelled.location < nsRange.length else { return nil }
-        if let guess = checker.guesses(forWordRange: misspelled, in: text, language: "en", inSpellDocumentWithTag: 0)?.first {
+        if let preferred = checker.language(forWordRange: misspelled, in: text, orthography: nil) {
+            detectedLanguage = preferred
+        }
+        let langArg = detectedLanguage.isEmpty ? nil : detectedLanguage
+        if let guess = checker.guesses(forWordRange: misspelled, in: text, language: langArg, inSpellDocumentWithTag: 0)?.first {
             let replaced = (text as NSString).replacingCharacters(in: misspelled, with: guess)
             return TextBarSuggestionMatch(
                 kind: .spelling,
@@ -219,7 +233,15 @@ public enum TextSuggestionEngine: Sendable {
 
     private static func hexToRGBString(_ hex: String) -> String {
         let cleaned = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-        guard cleaned.count == 6, let val = UInt32(cleaned, radix: 16) else { return hex }
+        guard let val = UInt32(cleaned, radix: 16) else { return hex }
+        if cleaned.count == 8 {
+            let r = (val >> 24) & 0xFF
+            let g = (val >> 16) & 0xFF
+            let b = (val >> 8) & 0xFF
+            let a = Double(val & 0xFF) / 255.0
+            return String(format: "rgba(%d, %d, %d, %.2f)", r, g, b, a)
+        }
+        guard cleaned.count == 6 else { return hex }
         let r = (val >> 16) & 0xFF
         let g = (val >> 8) & 0xFF
         let b = val & 0xFF

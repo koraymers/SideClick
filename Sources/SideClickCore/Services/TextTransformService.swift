@@ -36,18 +36,22 @@ public enum TextTransformService: Sendable {
     }
 
     public static func sentenceCase(_ text: String) -> String {
-        let trimmed = text.lowercased()
-        var chars = Array(trimmed)
+        var out = ""
+        out.reserveCapacity(text.count)
         var capitalizeNext = true
-        for i in chars.indices {
-            if capitalizeNext, chars[i].isLetter {
-                chars[i] = Character(chars[i].uppercased())
+        for ch in text.lowercased() {
+            if capitalizeNext, ch.isLetter {
+                // Append uppercased String directly so multi-character mappings (ß -> SS, ﬁ -> FI) never trap.
+                out.append(ch.uppercased())
                 capitalizeNext = false
-            } else if chars[i] == "." || chars[i] == "!" || chars[i] == "?" || chars[i] == "\n" {
-                capitalizeNext = true
+            } else {
+                out.append(ch)
+                if ch == "." || ch == "!" || ch == "?" || ch == "\n" {
+                    capitalizeNext = true
+                }
             }
         }
-        return String(chars)
+        return out
     }
 
     public static func cleanLines(_ text: String) -> String {
@@ -122,49 +126,72 @@ public enum TextTransformService: Sendable {
         let diff = revTokens.difference(from: origTokens)
 
         var removedIndices = Set<Int>()
-        var insertedByOffset: [Int: String] = [:]
+        var insertedByOffset: [Int: [String]] = [:]
         for change in diff {
             switch change {
             case .remove(let offset, _, _):
                 removedIndices.insert(offset)
             case .insert(let offset, let element, _):
-                insertedByOffset[offset, default: ""] += element
+                insertedByOffset[offset, default: []].append(element)
             }
         }
 
-        // Fallback to clean LCS-aligned sequential rendering
+        // Emit all consecutive insertions at the current revised index before each original token.
         var segments: [TextBarDiffSegment] = []
         var nextID = 0
         var revIdx = 0
-        for (origIdx, token) in origTokens.enumerated() {
-            if let ins = insertedByOffset[revIdx], !removedIndices.contains(origIdx) {
-                segments.append(TextBarDiffSegment(id: nextID, kind: .added, text: ins))
-                nextID += 1
-                revIdx += 1
+
+        func flushInsertions() {
+            while let batch = insertedByOffset[revIdx], !batch.isEmpty {
+                for ins in batch {
+                    segments.append(TextBarDiffSegment(id: nextID, kind: .added, text: ins))
+                    nextID += 1
+                    revIdx += 1
+                }
             }
+        }
+
+        for (origIdx, token) in origTokens.enumerated() {
             if removedIndices.contains(origIdx) {
                 segments.append(TextBarDiffSegment(id: nextID, kind: .removed, text: token))
                 nextID += 1
             } else {
+                flushInsertions()
                 segments.append(TextBarDiffSegment(id: nextID, kind: .unchanged, text: token))
                 nextID += 1
                 revIdx += 1
             }
         }
-        while revIdx < revTokens.count {
-            if let ins = insertedByOffset[revIdx] {
-                segments.append(TextBarDiffSegment(id: nextID, kind: .added, text: ins))
-                nextID += 1
-            }
-            revIdx += 1
-        }
+        flushInsertions()
         return segments
     }
 
     public static let maxJSOutputChars = 65_536
 
+    /// Injects cooperative timeout/step guards into loop and function bodies so runaway scripts
+    /// throw `__SC_TIMEOUT__` and actually terminate instead of leaking a worker thread.
+    private static func instrumentJSScript(_ script: String) -> String {
+        let patterns = [
+            #"(\b(?:while|for)\s*\([^)]*\)\s*\{)"#,
+            #"(\bdo\s*\{)"#,
+            #"(\bfunction\b[^{]*\{)"#
+        ]
+        var instrumented = script
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                let range = NSRange(instrumented.startIndex..., in: instrumented)
+                instrumented = regex.stringByReplacingMatches(
+                    in: instrumented,
+                    range: range,
+                    withTemplate: "$1 __sc_tick();"
+                )
+            }
+        }
+        return instrumented
+    }
+
     /// Runs user-authored `function run(selected_text) { ... }` inside a fresh, isolated `JSContext`
-    /// on a dedicated non-cooperative thread with a wall-clock timeout and bounded output size.
+    /// on a dedicated non-cooperative thread with active deadline + step termination and bounded output size.
     /// No Objective-C bridges, no filesystem, no network, no shell APIs are exposed.
     public static func evaluateSandboxedJS(
         script: String,
@@ -175,6 +202,10 @@ public enum TextTransformService: Sendable {
         guard !trimmed.isEmpty, trimmed.count <= TextBarSanitizer.maxPayloadLength else {
             return .failure(.invalidScript)
         }
+
+        let effectiveTimeout = max(0.2, min(timeoutSeconds, 5.0))
+        let deadline = ProcessInfo.processInfo.systemUptime + effectiveTimeout
+        let guardedScript = instrumentJSScript(trimmed)
 
         final class Box: @unchecked Sendable {
             var result: Result<String, TextBarTransformError> = .failure(.timedOut)
@@ -188,14 +219,27 @@ public enum TextTransformService: Sendable {
                 return
             }
 
+            let stepLimit = 250_000
+            var steps = 0
+            let expiredBlock: @convention(block) () -> Bool = {
+                steps += 1
+                return steps > stepLimit || ProcessInfo.processInfo.systemUptime >= deadline
+            }
+            context.setObject(expiredBlock, forKeyedSubscript: "__sc_expired" as NSString)
+            context.evaluateScript("function __sc_tick() { if (__sc_expired()) { throw new Error('__SC_TIMEOUT__'); } }")
+
             var capturedException: String?
             context.exceptionHandler = { _, exc in
                 capturedException = exc?.toString()
             }
 
-            context.evaluateScript(trimmed)
+            context.evaluateScript(guardedScript)
             if let err = capturedException {
-                box.result = .failure(.scriptError(String(err.prefix(512))))
+                if err.contains("__SC_TIMEOUT__") {
+                    box.result = .failure(.timedOut)
+                } else {
+                    box.result = .failure(.scriptError(String(err.prefix(512))))
+                }
                 return
             }
 
@@ -206,7 +250,11 @@ public enum TextTransformService: Sendable {
 
             let output = runFn.call(withArguments: [selectedText])
             if let err = capturedException {
-                box.result = .failure(.scriptError(String(err.prefix(512))))
+                if err.contains("__SC_TIMEOUT__") {
+                    box.result = .failure(.timedOut)
+                } else {
+                    box.result = .failure(.scriptError(String(err.prefix(512))))
+                }
                 return
             }
             guard let value = output, !value.isUndefined, !value.isNull else {
@@ -223,7 +271,7 @@ public enum TextTransformService: Sendable {
         worker.qualityOfService = .userInitiated
         worker.start()
 
-        let waitResult = semaphore.wait(timeout: .now() + max(0.2, min(timeoutSeconds, 5.0)))
+        let waitResult = semaphore.wait(timeout: .now() + effectiveTimeout + 0.15)
         if waitResult == .timedOut {
             return .failure(.timedOut)
         }

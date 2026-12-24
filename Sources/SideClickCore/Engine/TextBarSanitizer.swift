@@ -131,18 +131,20 @@ public enum TextBarSanitizer: Sendable {
             result.preferredTranslateLanguage = "en"
         }
 
-        // Labels & icons
+        // Labels & icons (merge safely so truncated key collisions never trap)
         result.actionCustomLabels = Dictionary(
-            uniqueKeysWithValues: result.actionCustomLabels.prefix(256).map {
+            result.actionCustomLabels.prefix(256).map {
                 (String($0.key.prefix(64)), String($0.value.prefix(64)))
-            }
+            },
+            uniquingKeysWith: { first, _ in first }
         )
         result.actionCustomIcons = Dictionary(
-            uniqueKeysWithValues: result.actionCustomIcons.prefix(256).compactMap { key, val in
+            result.actionCustomIcons.prefix(256).compactMap { key, val in
                 let cleanKey = String(key.prefix(64))
                 let cleanIcon = sanitizeSymbolName(val, fallback: "")
                 return cleanIcon.isEmpty ? nil : (cleanKey, cleanIcon)
-            }
+            },
+            uniquingKeysWith: { first, _ in first }
         )
 
         // Validate & normalize hotkeys (cap individual hotkeys to prevent Carbon IPC exhaustion)
@@ -206,7 +208,14 @@ public enum TextBarSanitizer: Sendable {
         if kind == .ollamaLocal {
             return (scheme == "http" || scheme == "https") && (host == "127.0.0.1" || host == "localhost" || host == "::1")
         }
-        return scheme == "https" && !host.isEmpty
+        guard scheme == "https", !host.isEmpty else { return false }
+        if kind == .customOpenAI {
+            return true
+        }
+        guard let vendorHost = URL(string: kind.defaultBaseURL)?.host?.lowercased() else {
+            return false
+        }
+        return host == vendorHost
     }
 
     private static func clampFinite(_ value: Double, to range: ClosedRange<Double>, default fallback: Double) -> Double {

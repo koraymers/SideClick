@@ -54,7 +54,7 @@ final class TextBarSearchPanelController {
 
     private func ensurePanel() -> NSPanel {
         if let panel { return panel }
-        let p = NSPanel(
+        let p = TextBarKeyablePanel(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 340),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -304,6 +304,13 @@ private struct SearchKeyEventMonitor: NSViewRepresentable {
             self.onMoveDown = onMoveDown
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let winNum = self.ownerWindowNumber, event.windowNumber == winNum else {
+                    return event
+                }
+                // Let CJK IME field editor handle Escape and arrow keys while composing marked text.
+                let hasMarkedIME = MainActor.assumeIsolated {
+                    (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() ?? false
+                }
+                if hasMarkedIME {
                     return event
                 }
                 switch event.keyCode {

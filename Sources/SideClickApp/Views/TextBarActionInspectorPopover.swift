@@ -12,7 +12,9 @@ struct TextBarCustomActionSheet: View {
     @State private var name: String = ""
     @State private var icon: String = "wand.and.stars"
     @State private var kind: TextBarCustomActionKind = .aiPrompt
+    @State private var previousKind: TextBarCustomActionKind = .aiPrompt
     @State private var payload: String = ""
+    @State private var shortcutCombo: KeyCombo? = nil
     @State private var askEachTime: Bool = false
     @State private var showAsCorrections: Bool = false
     @State private var selectedProviderID: String?
@@ -73,23 +75,32 @@ struct TextBarCustomActionSheet: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(TextBarStrings.text(.actionPayloadLabel))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(tokens.textSecondary)
+            if kind == .pressShortcut {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(TextBarStrings.text(.customKindPressShortcut))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(tokens.textSecondary)
+                    ShortcutRecorderView(keyCombo: $shortcutCombo)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(TextBarStrings.text(.actionPayloadLabel))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(tokens.textSecondary)
 
-                TextEditor(text: $payload)
-                    .font(.system(size: 12, design: kind == .javaScript ? .monospaced : .default))
-                    .frame(height: 110)
-                    .padding(4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(tokens.surfaceCard)
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(tokens.borderSubtle, lineWidth: 1)
-                    }
+                    TextEditor(text: $payload)
+                        .font(.system(size: 12, design: kind == .javaScript ? .monospaced : .default))
+                        .frame(height: 110)
+                        .padding(4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(tokens.surfaceCard)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(tokens.borderSubtle, lineWidth: 1)
+                        }
+                }
             }
 
             HStack(spacing: 18) {
@@ -142,18 +153,24 @@ struct TextBarCustomActionSheet: View {
                 name = existing.name
                 icon = existing.icon
                 kind = existing.kind
+                previousKind = existing.kind
                 payload = existing.payload
+                shortcutCombo = existing.shortcutCombo
                 askEachTime = existing.askEachTime
                 showAsCorrections = existing.showAsCorrections
                 selectedProviderID = existing.providerID
             } else {
+                previousKind = kind
                 payload = defaultPayload(for: kind)
             }
         }
         .onChange(of: kind) { newKind in
-            if existingAction == nil && payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let isEmpty = payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let isPreviousDefault = (payload == defaultPayload(for: previousKind))
+            if existingAction == nil && (isEmpty || isPreviousDefault) {
                 payload = defaultPayload(for: newKind)
             }
+            previousKind = newKind
         }
     }
 
@@ -206,6 +223,7 @@ struct TextBarCustomActionSheet: View {
             config.customActions[idx].icon = icon
             config.customActions[idx].kind = kind
             config.customActions[idx].payload = payload
+            config.customActions[idx].shortcutCombo = (kind == .pressShortcut) ? shortcutCombo : nil
             config.customActions[idx].askEachTime = askEachTime
             config.customActions[idx].showAsCorrections = showAsCorrections
             config.customActions[idx].providerID = selectedProviderID
@@ -217,7 +235,8 @@ struct TextBarCustomActionSheet: View {
                 payload: payload,
                 askEachTime: askEachTime,
                 showAsCorrections: showAsCorrections,
-                providerID: selectedProviderID
+                providerID: selectedProviderID,
+                shortcutCombo: (kind == .pressShortcut) ? shortcutCombo : nil
             )
             config.customActions.append(newAction)
             config.order.insert(.action(id: newAction.id), at: 0)

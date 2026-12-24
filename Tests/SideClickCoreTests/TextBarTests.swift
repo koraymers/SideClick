@@ -132,6 +132,34 @@ struct TextBarTests {
         #expect(encodedURL?.absoluteString.contains("a%26admin%3D1%23x") == true)
         let timedOut = TextTransformService.evaluateSandboxedJS(script: "function run(s){ while(true){} }", selectedText: "x", timeoutSeconds: 0.25)
         #expect(timedOut == .failure(.timedOut))
+
+        // PR #5 IronBee review regression guards
+        #expect(TextTransformService.sentenceCase("ßtest. ﬁnal") == "SStest. FInal")
+        let diffSegs = TextTransformService.diffWords(original: "a foo c", revised: "a bar baz c")
+        let addedText = diffSegs.filter { $0.kind == .added }.map(\.text).joined()
+        #expect(addedText.contains("bar") && addedText.contains("baz"))
+        let hex8 = TextSuggestionEngine.detectColor("#FF000080")
+        #expect(hex8?.displayText == "#FF000080")
+        #expect(hex8?.replacementText?.hasPrefix("rgba(255, 0, 0,") == true)
+
+        // Truncated key collision must not trap
+        let prefix64 = String(repeating: "a", count: 64)
+        var collideCfg = TextBarConfig()
+        collideCfg.actionCustomLabels = [prefix64 + "1": "One", prefix64 + "2": "Two"]
+        let collideClean = TextBarSanitizer.sanitize(collideCfg)
+        #expect(collideClean.actionCustomLabels.count == 1)
+
+        // Cloud provider URL must match vendor host
+        #expect(!TextBarSanitizer.isAllowedAIProviderURL("https://evil.example.com/v1", kind: .openAI))
+        #expect(TextBarSanitizer.isAllowedAIProviderURL("https://api.openai.com/v1", kind: .openAI))
+        #expect(TextBarSanitizer.isAllowedAIProviderURL("https://my-gateway.example.com/v1", kind: .customOpenAI))
+
+        // Lenient enum decoding + absent defaultAIProviderID fallback
+        let badEnumJSON = Data(#"{"theme":"futureUnknownTheme","fontSize":"xxl"}"#.utf8)
+        let lenient = try JSONDecoder().decode(TextBarConfig.self, from: badEnumJSON)
+        #expect(lenient.theme == .sideClickStudio)
+        #expect(lenient.fontSize == .s)
+        #expect(lenient.defaultAIProviderID == "local.ollama")
     }
 
     @Test("All 8 languages have non-empty Text Bar copy free of technical jargon")

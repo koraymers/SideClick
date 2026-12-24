@@ -115,7 +115,7 @@ struct TextBarWorkspaceView: View {
             )
         }
         .alert(TextBarStrings.text(.addNewGroup), isPresented: $showAddGroupAlert) {
-            TextField("Group", text: $newGroupName)
+            TextField(TextBarStrings.text(.addNewGroup), text: $newGroupName)
             Button(TextBarStrings.text(.cancelAction), role: .cancel) { newGroupName = "" }
             Button(TextBarStrings.text(.saveActionButton)) {
                 let clean = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -137,7 +137,13 @@ struct TextBarWorkspaceView: View {
             Button(TextBarStrings.text(.resetConfirmAction), role: .destructive) {
                 appState.updateTextBarConfig { cfg in
                     let keepEnabled = cfg.isEnabled
-                    cfg = TextBarConfig(isEnabled: keepEnabled)
+                    let keepProviders = cfg.aiProviders
+                    let keepDefaultProvider = cfg.defaultAIProviderID
+                    cfg = TextBarConfig(
+                        isEnabled: keepEnabled,
+                        aiProviders: keepProviders,
+                        defaultAIProviderID: keepDefaultProvider
+                    )
                 }
             }
             Button(TextBarStrings.text(.cancelAction), role: .cancel) {}

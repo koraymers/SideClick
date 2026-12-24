@@ -513,11 +513,10 @@ public enum SideClickBackupCodec: Sendable {
         for (tbIdx, action) in config.textBar.customActions.enumerated() {
             switch action.kind {
             case .javaScript, .appleShortcut, .pressShortcut, .openURL:
-                let kind: DangerousActionKind = (action.kind == .javaScript) ? .typeText : .typeText
                 findings.append(
                     DangerousImportFinding(
                         id: "textBar:\(tbIdx):\(action.id):\(action.kind.rawValue)",
-                        kind: kind,
+                        kind: .typeText,
                         sourceLabel: "Text Bar — \(action.name) (\(action.kind.rawValue))"
                     )
                 )

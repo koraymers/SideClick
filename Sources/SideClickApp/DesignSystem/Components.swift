@@ -259,9 +259,10 @@ struct SCThinSliderRow: View {
                     get: { value },
                     set: { newVal in
                         if let step, step > 0 {
-                            value = (newVal / step).rounded() * step
+                            let snapped = range.lowerBound + ((newVal - range.lowerBound) / step).rounded() * step
+                            value = min(max(snapped, range.lowerBound), range.upperBound)
                         } else {
-                            value = newVal
+                            value = min(max(newVal, range.lowerBound), range.upperBound)
                         }
                     }
                 ),

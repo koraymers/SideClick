@@ -312,6 +312,12 @@ final class TextBarPanelController {
             self?.openSubmenu(for: groupID, isOverflow: false)
         } onOpenOverflow: { [weak self] in
             self?.openSubmenu(for: nil, isOverflow: true)
+        } onHoverChanged: { [weak self] hovering in
+            if hovering {
+                self?.cancelScheduledSubmenuClose()
+            } else {
+                self?.scheduleSubmenuClose()
+            }
         }
 
         let hosting = NSHostingView(rootView: content)
@@ -336,6 +342,13 @@ final class TextBarPanelController {
             } else {
                 panel.alphaValue = 1.0
             }
+        } else {
+            // Cancel any in-flight fade-out animation immediately when re-showing.
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0
+                panel.animator().alphaValue = 1.0
+            }
+            panel.alphaValue = 1.0
         }
         installOutsideClickMonitor()
     }
@@ -407,10 +420,16 @@ final class TextBarPanelController {
         }
 
         let subPanel = ensureSubmenuPanel()
-        let host = NSHostingView(rootView: TextBarSubmenuHostView(runtime: runtime, items: items) { [weak self] actionID in
+        let host = NSHostingView(rootView: TextBarSubmenuHostView(runtime: runtime, items: items, onSelect: { [weak self] actionID in
             self?.closeSubmenu()
             runtime.runAction(id: actionID)
-        })
+        }, onHoverChanged: { [weak self] hovering in
+            if hovering {
+                self?.cancelScheduledSubmenuClose()
+            } else {
+                self?.scheduleSubmenuClose()
+            }
+        }))
         subPanel.contentView = host
         host.layoutSubtreeIfNeeded()
         let size = NSSize(width: max(200, min(280, host.fittingSize.width)), height: min(360, host.fittingSize.height))
@@ -427,8 +446,33 @@ final class TextBarPanelController {
         subPanel.orderFrontRegardless()
     }
 
+    func cancelScheduledSubmenuClose() {
+        submenuCloseTask?.cancel()
+        submenuCloseTask = nil
+    }
+
+    func scheduleSubmenuClose() {
+        submenuCloseTask?.cancel()
+        submenuCloseTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: TextBarMotionTokens.aimingGraceMilliseconds * 1_000_000)
+            guard !Task.isCancelled, let self else { return }
+            let loc = NSEvent.mouseLocation
+            if let sp = self.submenuPanel, sp.isVisible, sp.frame.contains(loc) { return }
+            if let p = self.panel, p.isVisible, p.frame.contains(loc) { return }
+            if let p = self.panel, let sp = self.submenuPanel, sp.isVisible {
+                let placement: TextBarAimingTriangle.Placement = (sp.frame.maxY <= p.frame.minY + 12) ? .below : .above
+                let anchor = CGPoint(x: p.frame.midX, y: placement == .below ? p.frame.minY : p.frame.maxY)
+                if TextBarAimingTriangle.contains(cursor: loc, anchorPointer: anchor, submenuFrame: sp.frame, placement: placement) {
+                    return
+                }
+            }
+            self.closeSubmenu()
+        }
+    }
+
     func closeSubmenu() {
         submenuCloseTask?.cancel()
+        submenuCloseTask = nil
         submenuPanel?.orderOut(nil)
         submenuPanel?.contentView = nil
         runtime?.activeSubmenuGroupID = nil
@@ -526,6 +570,7 @@ private struct TextBarFloatingHostView: View {
     @Environment(\.colorScheme) private var colorScheme
     let onOpenGroup: (UUID) -> Void
     let onOpenOverflow: () -> Void
+    let onHoverChanged: (Bool) -> Void
 
     var body: some View {
         let studioTokens = SideClickTokens.resolve(theme: runtime.liveThemeConfig, colorScheme: colorScheme)
@@ -556,6 +601,9 @@ private struct TextBarFloatingHostView: View {
             )
             // Audited 8pt transparent inset so SwiftUI shadows are never clipped with `hasShadow = false`
             .padding(10)
+            .onHover { hovering in
+                onHoverChanged(hovering)
+            }
         }
     }
 }
@@ -566,6 +614,7 @@ private struct TextBarSubmenuHostView: View {
     @Environment(\.colorScheme) private var colorScheme
     let items: [(id: String, title: String, icon: String)]
     let onSelect: (String) -> Void
+    let onHoverChanged: (Bool) -> Void
     @State private var hoveredID: String?
 
     var body: some View {
@@ -634,6 +683,9 @@ private struct TextBarSubmenuHostView: View {
         }
         .shadow(color: Color.black.opacity(bt.shadowOpacity), radius: bt.shadowRadius, x: 0, y: bt.shadowY)
         .padding(8)
+        .onHover { hovering in
+            onHoverChanged(hovering)
+        }
         .environment(\.colorScheme, bt.forcedColorScheme ?? (studioTokens.isDark ? .dark : .light))
     }
 }
