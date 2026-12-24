@@ -372,18 +372,15 @@ public enum MacConsoleActivityService: Sendable {
     }
 
     public static func quitApp(_ row: MacConsoleAppMemoryRow) {
-        if !row.pids.isEmpty {
-            for pid in row.pids where pid > 0 {
-                if let app = NSRunningApplication(processIdentifier: pid) {
-                    app.terminate()
-                } else {
-                    _ = kill(pid, SIGTERM)
-                }
+        if let bid = row.bundleIdentifier {
+            // Re-resolve live NSRunningApplication by bundleIdentifier (never SIGTERM cached PIDs).
+            for app in NSWorkspace.shared.runningApplications where app.bundleIdentifier == bid {
+                app.terminate()
             }
             return
         }
-        if let bid = row.bundleIdentifier {
-            for app in NSWorkspace.shared.runningApplications where app.bundleIdentifier == bid {
+        for pid in row.pids where pid > 0 {
+            if let app = NSRunningApplication(processIdentifier: pid) {
                 app.terminate()
             }
         }
@@ -633,6 +630,7 @@ public final class MacConsoleRuntime: ObservableObject {
         pollTask?.cancel()
         pollTask = nil
         previousTicks = nil
+        cpuLoad = nil
     }
 
     public func refreshAll() {
@@ -776,19 +774,21 @@ public final class MacConsoleRuntime: ObservableObject {
 
     private func startPolling() {
         pollTask?.cancel()
-        previousTicks = MacConsoleActivityService.cpuTicksNow()
-        sampleActivity()
+        previousTicks = nil
+        cpuLoad = nil
+        // Sample memory + top apps + baseline CPU ticks immediately without computing a 0ms CPU delta.
+        sampleActivity(computeCPU: false)
         pollTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard !Task.isCancelled else { break }
-                self?.sampleActivity()
+                self?.sampleActivity(computeCPU: true)
             }
         }
     }
 
-    private func sampleActivity() {
-        let prev = previousTicks
+    private func sampleActivity(computeCPU: Bool = true) {
+        let prev = computeCPU ? previousTicks : nil
         Task { @MainActor in
             let (mem, ticks, apps) = await Task.detached(priority: .utility) {
                 (
@@ -798,7 +798,7 @@ public final class MacConsoleRuntime: ObservableObject {
                 )
             }.value
             memoryUsed = mem
-            if let prev, let ticks, let load = ticks.usage(since: prev) {
+            if computeCPU, let prev, let ticks, let load = ticks.usage(since: prev) {
                 cpuLoad = load
             }
             if let ticks {

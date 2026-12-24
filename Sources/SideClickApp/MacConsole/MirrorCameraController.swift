@@ -67,6 +67,9 @@ public final class MirrorCameraController: ObservableObject {
     }
 
     public func stop(from surface: MirrorSurface? = nil) {
+        if ownerSurface == nil || ownerSurface == surface || surface == nil {
+            errorMessage = nil
+        }
         if let surface, ownerSurface != surface {
             return
         }
@@ -74,7 +77,6 @@ public final class MirrorCameraController: ObservableObject {
         ownerSurface = nil
         isStarting = false
         isActive = false
-        errorMessage = nil
         let sess = session
         sessionQueue.async {
             if sess.isRunning {
