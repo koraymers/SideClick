@@ -73,7 +73,7 @@ struct MenuBarHoverTests {
 
     @Test("AppConfig schema v13 defaults OFF, decodes v12 JSON, and ConfigStore + backup import reset consent")
     func configMigrationAndImportSafety() throws {
-        #expect(AppConfig.currentSchemaVersion == 13)
+        #expect(AppConfig.currentSchemaVersion >= 13)
         let fresh = AppConfig()
         #expect(fresh.menuBarShowItemsOnHover == false)
 

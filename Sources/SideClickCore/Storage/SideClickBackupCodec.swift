@@ -32,6 +32,7 @@ public enum DangerousActionKind: String, CaseIterable, Codable, Equatable, Hasha
     case forceQuit
     case lockScreen
     case typeText
+    case customTextBarAction
 
     public var title: String {
         localizedTitle(language: AppLanguage.current)
@@ -45,6 +46,8 @@ public enum DangerousActionKind: String, CaseIterable, Codable, Equatable, Hasha
             return BackupStrings.text(.dangerousActionLockScreen, language: language)
         case .typeText:
             return BackupStrings.text(.dangerousActionTypeText, language: language)
+        case .customTextBarAction:
+            return BackupStrings.text(.dangerousActionCustomTextBar, language: language)
         }
     }
 }
@@ -316,6 +319,8 @@ public enum SideClickBackupCodec: Sendable {
             imported.appWheelDynamicModes.clipboardAutoPaste = false
             imported.appWheelDynamicModes.downloadsRingEnabled = false
             imported.menuBarShowItemsOnHover = false
+            imported.textBar.isEnabled = false
+            imported.textBar.allowOnlineActions = false
             return sanitizeFullConfig(imported)
 
         case .appProfilesOnly:
@@ -505,6 +510,22 @@ public enum SideClickBackupCodec: Sendable {
                         )
                     )
                 }
+            }
+        }
+
+        // 8. Text Bar custom actions (scripts, shortcuts, external URLs, AI prompts)
+        for (tbIdx, action) in config.textBar.customActions.enumerated() {
+            switch action.kind {
+            case .javaScript, .appleShortcut, .pressShortcut, .openURL:
+                findings.append(
+                    DangerousImportFinding(
+                        id: "textBar:\(tbIdx):\(action.id):\(action.kind.rawValue)",
+                        kind: .customTextBarAction,
+                        sourceLabel: "Text Bar — \(action.name) (\(action.kind.rawValue))"
+                    )
+                )
+            case .aiPrompt:
+                break
             }
         }
 

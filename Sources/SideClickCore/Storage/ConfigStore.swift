@@ -186,6 +186,8 @@ public final class ConfigStore: @unchecked Sendable {
         decoded.appWheelDynamicModes.clipboardAutoPaste = false
         decoded.appWheelDynamicModes.downloadsRingEnabled = false
         decoded.menuBarShowItemsOnHover = false
+        decoded.textBar.isEnabled = false
+        decoded.textBar.allowOnlineActions = false
         return Self.sanitize(decoded)
     }
 
@@ -352,6 +354,8 @@ public final class ConfigStore: @unchecked Sendable {
         if result.radialLauncher.sourceMode == .downloads && !result.appWheelDynamicModes.downloadsRingEnabled {
             result.radialLauncher.sourceMode = .customItems
         }
+
+        result.textBar = TextBarSanitizer.sanitize(result.textBar)
 
         return result
     }
