@@ -62,6 +62,13 @@ struct MenuBarHoverTests {
         if case .permissionRequired = permRead {} else {
             Issue.record("Expected permissionRequired on blocked read")
         }
+
+        let failedRead = MenuBarHoverService { _ in
+            MenuBarDefaultsOutput(exitCode: -1, stderr: "Timed out running defaults command.")
+        }.readState()
+        if case .failed = failedRead {} else {
+            Issue.record("Expected failed on timed-out/unclassified read")
+        }
     }
 
     @Test("AppConfig schema v13 defaults OFF, decodes v12 JSON, and ConfigStore + backup import reset consent")

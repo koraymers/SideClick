@@ -30,6 +30,7 @@ public enum MenuBarHoverReadResult: Equatable, Sendable {
     case value(Bool)
     case notSet
     case permissionRequired(detail: String)
+    case failed(detail: String)
 }
 
 public enum MenuBarHoverPermissionIssue: Equatable, Sendable {
@@ -107,7 +108,7 @@ public struct MenuBarHoverService: Sendable {
         if Self.isPermissionError(message) {
             return .permissionRequired(detail: message)
         }
-        return .notSet
+        return .failed(detail: message)
     }
 
     private static func combinedMessage(_ output: MenuBarDefaultsOutput) -> String {
@@ -257,7 +258,7 @@ public enum MenuBarHoverAccess {
         panel.canCreateDirectories = false
         panel.showsHiddenFiles = true
         panel.prompt = MenuBarHoverStrings.text(.panelPrompt)
-        panel.directoryURL = targetToPick
+        panel.directoryURL = targetToPick.deletingLastPathComponent()
         panel.title = MenuBarHoverStrings.text(.cardTitle)
         panel.message = MenuBarHoverStrings.text(.permissionScopedBody)
 
@@ -316,6 +317,7 @@ public final class MenuBarHoverRuntime: ObservableObject {
     @Published public private(set) var desiredStatePendingPermission: Bool? = nil
 
     private let service: MenuBarHoverService
+    private var mutationGeneration: UInt64 = 0
 
     public init(service: MenuBarHoverService = MenuBarHoverService()) {
         self.service = service
@@ -325,11 +327,18 @@ public final class MenuBarHoverRuntime: ObservableObject {
     /// Returns the live system value when readable so `AppState` can keep persisted config in sync.
     @discardableResult
     public func refreshReadOnly(configuredEnabled: Bool) async -> Bool? {
+        guard !isBusy else { return nil }
+        let startGeneration = mutationGeneration
         MenuBarHoverAccess.restoreBookmark()
         let svc = self.service
         let result = await Task.detached(priority: .utility) {
             svc.readState()
         }.value
+
+        // Discard stale read results if a write started or finished while the read was in flight.
+        guard !isBusy && mutationGeneration == startGeneration else {
+            return nil
+        }
 
         switch result {
         case .value(let actual):
@@ -349,6 +358,10 @@ public final class MenuBarHoverRuntime: ObservableObject {
                 desiredStatePendingPermission = configuredEnabled
             }
             return nil
+        case .failed(let detail):
+            isEnabled = configuredEnabled
+            permissionIssue = .commandFailed(detail)
+            return nil
         }
     }
 
@@ -358,7 +371,11 @@ public final class MenuBarHoverRuntime: ObservableObject {
     public func setEnabled(_ targetEnabled: Bool) async -> Bool {
         guard !isBusy else { return false }
         isBusy = true
-        defer { isBusy = false }
+        mutationGeneration &+= 1
+        defer {
+            mutationGeneration &+= 1
+            isBusy = false
+        }
 
         MenuBarHoverAccess.restoreBookmark()
         let firstAttempt = await runApplyOffMain(targetEnabled)
@@ -413,7 +430,11 @@ public final class MenuBarHoverRuntime: ObservableObject {
     private func retryWithoutPrompt(targetEnabled: Bool) async -> Bool {
         guard !isBusy else { return false }
         isBusy = true
-        defer { isBusy = false }
+        mutationGeneration &+= 1
+        defer {
+            mutationGeneration &+= 1
+            isBusy = false
+        }
 
         MenuBarHoverAccess.restoreBookmark()
         let attempt = await runApplyOffMain(targetEnabled)

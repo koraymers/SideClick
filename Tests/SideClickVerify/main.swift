@@ -2035,9 +2035,10 @@ do {
     let mbhReadFalse = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0, stdout: "0\n") }.readState() == .value(false)
     let mbhReadNotSet = mbhMissing.readState() == .notSet
     let mbhReadPerm: Bool = { if case .permissionRequired = mbhPerm.readState() { return true }; return false }()
+    let mbhReadFailed: Bool = { if case .failed = mbhFail.readState() { return true }; return false }()
     check(
-        mbhReadTrue && mbhReadFalse && mbhReadNotSet && mbhReadPerm,
-        "MenuBarHoverService.readState: parses boolean outputs, notSet, and permissionRequired"
+        mbhReadTrue && mbhReadFalse && mbhReadNotSet && mbhReadPerm && mbhReadFailed,
+        "MenuBarHoverService.readState: parses boolean outputs, notSet, permissionRequired, and failed"
     )
     var mbhConfig = AppConfig()
     mbhConfig.menuBarShowItemsOnHover = true
