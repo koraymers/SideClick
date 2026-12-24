@@ -1806,30 +1806,54 @@ public final class AppState: ObservableObject {
         persistAndSync()
     }
 
+    public func refreshMenuBarHoverState() {
+        let configured = config.menuBarShowItemsOnHover
+        Task { @MainActor in
+            if let actual = await menuBarHoverRuntime.refreshReadOnly(configuredEnabled: configured),
+               actual != config.menuBarShowItemsOnHover {
+                config.menuBarShowItemsOnHover = actual
+                persistAndSync()
+            }
+        }
+    }
+
     public func setMenuBarShowItemsOnHover(_ enabled: Bool) {
-        let applied = menuBarHoverRuntime.setEnabled(enabled)
-        if applied {
-            config.menuBarShowItemsOnHover = enabled
-            persistAndSync()
-            statusMessage = enabled
-                ? MenuBarHoverStrings.text(.statusActive)
-                : MenuBarHoverStrings.text(.statusDefault)
+        Task { @MainActor in
+            if await menuBarHoverRuntime.setEnabled(enabled) {
+                config.menuBarShowItemsOnHover = enabled
+                persistAndSync()
+                statusMessage = enabled
+                    ? MenuBarHoverStrings.text(.statusActive)
+                    : MenuBarHoverStrings.text(.statusDefault)
+            }
         }
     }
 
     public func grantMenuBarHoverAccessAndRetry() {
-        let target = menuBarHoverRuntime.desiredStatePendingPermission
-        if menuBarHoverRuntime.grantScopedAccessAndRetry() {
-            config.menuBarShowItemsOnHover = target
-            persistAndSync()
+        let fallback = config.menuBarShowItemsOnHover
+        Task { @MainActor in
+            let target = menuBarHoverRuntime.desiredStatePendingPermission ?? fallback
+            if await menuBarHoverRuntime.grantScopedAccessAndRetry(fallbackTarget: fallback) {
+                config.menuBarShowItemsOnHover = target
+                persistAndSync()
+                statusMessage = target
+                    ? MenuBarHoverStrings.text(.statusActive)
+                    : MenuBarHoverStrings.text(.statusDefault)
+            }
         }
     }
 
     public func retryMenuBarHoverPendingAction() {
-        let target = menuBarHoverRuntime.desiredStatePendingPermission
-        if menuBarHoverRuntime.retryPendingAction() {
-            config.menuBarShowItemsOnHover = target
-            persistAndSync()
+        let fallback = config.menuBarShowItemsOnHover
+        Task { @MainActor in
+            let target = menuBarHoverRuntime.desiredStatePendingPermission ?? fallback
+            if await menuBarHoverRuntime.retryPendingAction(fallbackTarget: fallback) {
+                config.menuBarShowItemsOnHover = target
+                persistAndSync()
+                statusMessage = target
+                    ? MenuBarHoverStrings.text(.statusActive)
+                    : MenuBarHoverStrings.text(.statusDefault)
+            }
         }
     }
 
