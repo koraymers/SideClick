@@ -315,6 +315,7 @@ public enum SideClickBackupCodec: Sendable {
             imported.appWheelDynamicModes.clipboardRingEnabled = false
             imported.appWheelDynamicModes.clipboardAutoPaste = false
             imported.appWheelDynamicModes.downloadsRingEnabled = false
+            imported.menuBarShowItemsOnHover = false
             return sanitizeFullConfig(imported)
 
         case .appProfilesOnly:

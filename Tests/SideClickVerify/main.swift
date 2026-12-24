@@ -2010,15 +2010,15 @@ do {
         "ProtectionTrustEvaluator.shouldEscalateToMenuBarRestart: enforces launch, post-launch, budget & absence rules"
     )
 
-    // Menu Bar Hover Reveal tests
+    // Menu Bar Hover Reveal tests (-g / NSGlobalDomain)
     check(
-        MenuBarHoverService.enableArguments == ["-container", "com.apple.MenuBar", "write", "com.apple.MenuBar", "MenuBarShowMenuItemsOnHover", "-bool", "true"] &&
-        MenuBarHoverService.restoreDefaultArguments == ["-container", "com.apple.MenuBar", "delete", "com.apple.MenuBar", "MenuBarShowMenuItemsOnHover"] &&
-        MenuBarHoverService.readArguments == ["-container", "com.apple.MenuBar", "read", "com.apple.MenuBar", "MenuBarShowMenuItemsOnHover"],
-        "MenuBarHoverService: exact defaults -container com.apple.MenuBar arguments verified"
+        MenuBarHoverService.enableArguments == ["write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "true"] &&
+        MenuBarHoverService.restoreDefaultArguments == ["delete", "-g", "MenuBarShowMenuItemsOnHover"] &&
+        MenuBarHoverService.readArguments == ["read", "-g", "MenuBarShowMenuItemsOnHover"],
+        "MenuBarHoverService: exact defaults -g arguments verified"
     )
     let mbhOk = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0) }
-    let mbhMissing = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 1, stderr: "Domain 'com.apple.MenuBar' not found.") }
+    let mbhMissing = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 1, stderr: "Domain (kCFPreferencesAnyApplication) not found.") }
     let mbhPerm = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 1, stderr: "Could not write; Operation not permitted") }
     let mbhFail = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 2, stderr: "Unexpected error") }
     let mbhPermEnable: Bool = { if case .permissionRequired = mbhPerm.enable() { return true }; return false }()
@@ -2035,9 +2035,10 @@ do {
     let mbhReadFalse = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0, stdout: "0\n") }.readState() == .value(false)
     let mbhReadNotSet = mbhMissing.readState() == .notSet
     let mbhReadPerm: Bool = { if case .permissionRequired = mbhPerm.readState() { return true }; return false }()
+    let mbhReadFailed: Bool = { if case .failed = mbhFail.readState() { return true }; return false }()
     check(
-        mbhReadTrue && mbhReadFalse && mbhReadNotSet && mbhReadPerm,
-        "MenuBarHoverService.readState: parses boolean outputs, notSet, and permissionRequired"
+        mbhReadTrue && mbhReadFalse && mbhReadNotSet && mbhReadPerm && mbhReadFailed,
+        "MenuBarHoverService.readState: parses boolean outputs, notSet, permissionRequired, and failed"
     )
     var mbhConfig = AppConfig()
     mbhConfig.menuBarShowItemsOnHover = true
@@ -2048,14 +2049,21 @@ do {
     let mbhLegacy = try JSONDecoder().decode(AppConfig.self, from: JSONSerialization.data(withJSONObject: mbhJson))
     let mbhStore = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-mbh-verify.json"))
     let mbhImported = try mbhStore.importConfig(from: mbhEncoded)
+    let mbhBackupData = try SideClickBackupCodec.exportBackup(from: mbhConfig, scope: .fullBackup, appVersion: "2.0.0")
+    let mbhBackupPreview = try SideClickBackupCodec.inspectImport(from: mbhBackupData)
+    let mbhBackupApplied = try SideClickBackupCodec.applyImport(mbhBackupPreview, onto: AppConfig(), userConfirmedDangerousActions: true)
     check(
         AppConfig.currentSchemaVersion == 13 &&
         AppConfig().menuBarShowItemsOnHover == false &&
         mbhLegacy.menuBarShowItemsOnHover == false &&
-        mbhImported.menuBarShowItemsOnHover == false,
-        "AppConfig & ConfigStore: schema v13 defaults OFF, decodes v12 JSON, and import resets menuBarShowItemsOnHover"
+        mbhImported.menuBarShowItemsOnHover == false &&
+        mbhBackupApplied.menuBarShowItemsOnHover == false,
+        "AppConfig, ConfigStore & SideClickBackupCodec: schema v13 defaults OFF, decodes v12 JSON, and imports reset menuBarShowItemsOnHover"
     )
-    let mbhForbidden = ["defaults -container", "com.apple.MenuBar", "cfprefsd", "CGEvent", "event tap", "bundle ID", "PID"]
+    let mbhForbidden = [
+        "defaults ", "-g ", "NSGlobalDomain", ".GlobalPreferences",
+        "com.apple.MenuBar", "cfprefsd", "CGEvent", "event tap", "bundle ID", "PID"
+    ]
     let mbhLocOK = AppLanguage.allCases.allSatisfy { lang in
         MenuBarHoverStringKey.allCases.allSatisfy { key in
             let txt = MenuBarHoverStrings.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines)
