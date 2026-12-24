@@ -2009,6 +2009,60 @@ do {
         escalateLaunch && noEscalatePostLaunch && noEscalateNoBudget && noEscalateUntrustedAbsence,
         "ProtectionTrustEvaluator.shouldEscalateToMenuBarRestart: enforces launch, post-launch, budget & absence rules"
     )
+
+    // Menu Bar Hover Reveal tests
+    check(
+        MenuBarHoverService.enableArguments == ["-container", "com.apple.MenuBar", "write", "com.apple.MenuBar", "MenuBarShowMenuItemsOnHover", "-bool", "true"] &&
+        MenuBarHoverService.restoreDefaultArguments == ["-container", "com.apple.MenuBar", "delete", "com.apple.MenuBar", "MenuBarShowMenuItemsOnHover"] &&
+        MenuBarHoverService.readArguments == ["-container", "com.apple.MenuBar", "read", "com.apple.MenuBar", "MenuBarShowMenuItemsOnHover"],
+        "MenuBarHoverService: exact defaults -container com.apple.MenuBar arguments verified"
+    )
+    let mbhOk = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0) }
+    let mbhMissing = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 1, stderr: "Domain 'com.apple.MenuBar' not found.") }
+    let mbhPerm = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 1, stderr: "Could not write; Operation not permitted") }
+    let mbhFail = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 2, stderr: "Unexpected error") }
+    let mbhPermEnable: Bool = { if case .permissionRequired = mbhPerm.enable() { return true }; return false }()
+    let mbhPermRestore: Bool = { if case .permissionRequired = mbhPerm.restoreDefault() { return true }; return false }()
+    let mbhFailedEnable: Bool = { if case .failed = mbhFail.enable() { return true }; return false }()
+    check(
+        mbhOk.enable() == .applied(enabled: true) &&
+        mbhOk.restoreDefault() == .applied(enabled: false) &&
+        mbhMissing.restoreDefault() == .applied(enabled: false) &&
+        mbhPermEnable && mbhPermRestore && mbhFailedEnable,
+        "MenuBarHoverService: enable/restoreDefault classify success, missing domain, permission & failure accurately"
+    )
+    let mbhReadTrue = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0, stdout: "1\n") }.readState() == .value(true)
+    let mbhReadFalse = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0, stdout: "0\n") }.readState() == .value(false)
+    let mbhReadNotSet = mbhMissing.readState() == .notSet
+    let mbhReadPerm: Bool = { if case .permissionRequired = mbhPerm.readState() { return true }; return false }()
+    check(
+        mbhReadTrue && mbhReadFalse && mbhReadNotSet && mbhReadPerm,
+        "MenuBarHoverService.readState: parses boolean outputs, notSet, and permissionRequired"
+    )
+    var mbhConfig = AppConfig()
+    mbhConfig.menuBarShowItemsOnHover = true
+    let mbhEncoded = try JSONEncoder().encode(mbhConfig)
+    var mbhJson = (try JSONSerialization.jsonObject(with: mbhEncoded) as? [String: Any]) ?? [:]
+    mbhJson.removeValue(forKey: "menuBarShowItemsOnHover")
+    mbhJson["schemaVersion"] = 12
+    let mbhLegacy = try JSONDecoder().decode(AppConfig.self, from: JSONSerialization.data(withJSONObject: mbhJson))
+    let mbhStore = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-mbh-verify.json"))
+    let mbhImported = try mbhStore.importConfig(from: mbhEncoded)
+    check(
+        AppConfig.currentSchemaVersion == 13 &&
+        AppConfig().menuBarShowItemsOnHover == false &&
+        mbhLegacy.menuBarShowItemsOnHover == false &&
+        mbhImported.menuBarShowItemsOnHover == false,
+        "AppConfig & ConfigStore: schema v13 defaults OFF, decodes v12 JSON, and import resets menuBarShowItemsOnHover"
+    )
+    let mbhForbidden = ["defaults -container", "com.apple.MenuBar", "cfprefsd", "CGEvent", "event tap", "bundle ID", "PID"]
+    let mbhLocOK = AppLanguage.allCases.allSatisfy { lang in
+        MenuBarHoverStringKey.allCases.allSatisfy { key in
+            let txt = MenuBarHoverStrings.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines)
+            return !txt.isEmpty && mbhForbidden.allSatisfy { !txt.localizedCaseInsensitiveContains($0) }
+        }
+    }
+    check(mbhLocOK, "MenuBarHoverStrings: all 8 languages non-empty and free of technical jargon")
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

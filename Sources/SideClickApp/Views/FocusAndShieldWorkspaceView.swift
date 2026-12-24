@@ -27,6 +27,10 @@ struct FocusAndShieldWorkspaceView: View {
                 )
 
                 hoverToFocusCard
+                MenuBarHoverStudioCard(
+                    runtime: appState.menuBarHoverRuntime,
+                    tokens: tokens
+                )
                 exceptionsCard
                 ProtectionShieldStudioCard(
                     runtime: appState.protectionIndicatorRuntime,
@@ -191,6 +195,249 @@ struct FocusAndShieldWorkspaceView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct MenuBarHoverStudioCard: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var runtime: MenuBarHoverRuntime
+    let tokens: SideClickTokens
+
+    private var isEnabled: Bool { runtime.isEnabled }
+    private var hasPermissionIssue: Bool { runtime.permissionIssue != nil }
+
+    var body: some View {
+        let anim = SideClickTokens.Motion.resolve(
+            isEnabled ? SideClickTokens.Motion.gentle : SideClickTokens.Motion.gentleExit,
+            reduceMotion: reduceMotion,
+            opacityFallback: 0.12
+        )
+
+        SCSectionCard(tokens: tokens, padding: 20) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 10) {
+                    SCSectionOverline(title: MenuBarHoverStrings.text(.cardTitle), tokens: tokens)
+                    statusBadge
+                    Spacer()
+                    if isEnabled {
+                        Button(MenuBarHoverStrings.text(.restoreDefaultButton)) {
+                            appState.setMenuBarShowItemsOnHover(false)
+                        }
+                        .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                        .disabled(runtime.isBusy)
+                        .transition(.opacity)
+                    }
+                    Toggle("", isOn: Binding(
+                        get: { runtime.isEnabled },
+                        set: { on in appState.setMenuBarShowItemsOnHover(on) }
+                    ))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .disabled(runtime.isBusy)
+                    .accessibilityLabel(MenuBarHoverStrings.text(.toggleTitle))
+                }
+
+                SCSettingRow(
+                    title: MenuBarHoverStrings.text(.toggleTitle),
+                    subtitle: MenuBarHoverStrings.text(.toggleSubtitle),
+                    tokens: tokens
+                ) {
+                    EmptyView()
+                }
+
+                miniMenuBarPreview
+
+                if let issue = runtime.permissionIssue {
+                    permissionBanner(for: issue)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                }
+            }
+            .animation(anim, value: isEnabled)
+            .animation(
+                SideClickTokens.Motion.resolve(
+                    SideClickTokens.Motion.gentle,
+                    reduceMotion: reduceMotion,
+                    opacityFallback: 0.12
+                ),
+                value: runtime.permissionIssue
+            )
+        }
+        .onAppear {
+            runtime.refreshReadOnly(configuredEnabled: appState.config.menuBarShowItemsOnHover)
+        }
+    }
+
+    @ViewBuilder
+    private var statusBadge: some View {
+        if hasPermissionIssue {
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                Text(MenuBarHoverStrings.text(.statusPermissionNeeded))
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(tokens.statusWarningText)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(tokens.statusWarning.opacity(tokens.isDark ? 0.18 : 0.12)))
+        } else if isEnabled {
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                Text(MenuBarHoverStrings.text(.statusActive))
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(tokens.statusPositiveText)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(tokens.statusPositive.opacity(tokens.isDark ? 0.18 : 0.12)))
+        } else {
+            HStack(spacing: 4) {
+                Image(systemName: "menubar.rectangle")
+                    .font(.system(size: 10, weight: .semibold))
+                Text(MenuBarHoverStrings.text(.statusDefault))
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(tokens.textSecondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(tokens.surfaceControl))
+        }
+    }
+
+    private var miniMenuBarPreview: some View {
+        HStack(spacing: 12) {
+            ZStack(alignment: .trailing) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(
+                        tokens.isDark
+                            ? Color(red: 0x2B / 255.0, green: 0x2F / 255.0, blue: 0x3C / 255.0)
+                            : Color(red: 0xDC / 255.0, green: 0xE1 / 255.0, blue: 0xED / 255.0)
+                    )
+                    .frame(height: 34)
+
+                HStack(spacing: 10) {
+                    if isEnabled {
+                        HStack(spacing: 8) {
+                            Image(systemName: "cursorarrow")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(tokens.accentText)
+                            Image(systemName: "wifi")
+                                .font(.system(size: 10, weight: .medium))
+                            Image(systemName: "battery.100")
+                                .font(.system(size: 10, weight: .medium))
+                            Image(systemName: "switch.2")
+                                .font(.system(size: 10, weight: .medium))
+                        }
+                        .foregroundStyle(tokens.textPrimary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(tokens.accentSoft)
+                        )
+                        .overlay {
+                            Capsule(style: .continuous)
+                                .stroke(tokens.accentBorder, lineWidth: 1)
+                        }
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .trailing)))
+                    } else {
+                        HStack(spacing: 8) {
+                            Image(systemName: "wifi")
+                                .font(.system(size: 10, weight: .medium))
+                            Image(systemName: "battery.100")
+                                .font(.system(size: 10, weight: .medium))
+                            Image(systemName: "switch.2")
+                                .font(.system(size: 10, weight: .medium))
+                        }
+                        .foregroundStyle(tokens.textSecondary)
+                        .transition(.opacity)
+                    }
+
+                    Text("09:41")
+                        .font(.system(size: 11, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(tokens.textPrimary)
+                }
+                .padding(.trailing, 10)
+            }
+            .frame(maxWidth: .infinity)
+
+            Text(isEnabled ? MenuBarHoverStrings.text(.previewHoverHint) : MenuBarHoverStrings.text(.previewDefaultHint))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(isEnabled ? tokens.accentText : tokens.textMuted)
+                .lineLimit(2)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 148, alignment: .trailing)
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(tokens.surfaceControl)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(isEnabled ? tokens.accentBorder : tokens.borderSubtle, lineWidth: 1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(isEnabled ? MenuBarHoverStrings.text(.previewHoverHint) : MenuBarHoverStrings.text(.previewDefaultHint))
+    }
+
+    private func permissionBanner(for issue: MenuBarHoverPermissionIssue) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "lock.shield")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(tokens.statusWarningText)
+                    .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(MenuBarHoverStrings.text(.permissionBannerTitle))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(tokens.textPrimary)
+                    Text(
+                        issue == .needsScopedAccess
+                            ? MenuBarHoverStrings.text(.permissionScopedBody)
+                            : MenuBarHoverStrings.text(.permissionFullDiskBody)
+                    )
+                    .font(.system(size: 11))
+                    .foregroundStyle(tokens.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 8) {
+                if issue == .needsScopedAccess {
+                    Button(MenuBarHoverStrings.text(.grantAccessButton)) {
+                        appState.grantMenuBarHoverAccessAndRetry()
+                    }
+                    .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
+                } else {
+                    Button(MenuBarHoverStrings.text(.openPrivacyButton)) {
+                        appState.openMenuBarHoverPrivacySettings()
+                    }
+                    .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
+
+                    Button(MenuBarHoverStrings.text(.retryButton)) {
+                        appState.retryMenuBarHoverPendingAction()
+                    }
+                    .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                }
+                Spacer()
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(tokens.statusWarning.opacity(tokens.isDark ? 0.14 : 0.08))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(tokens.statusWarning.opacity(tokens.isDark ? 0.35 : 0.25), lineWidth: 1)
         }
     }
 }

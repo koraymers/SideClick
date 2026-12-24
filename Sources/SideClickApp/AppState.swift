@@ -285,6 +285,7 @@ public final class AppState: ObservableObject {
     public let iohidDeviceWatcher: IOHIDDeviceWatcher
     public let logitechController: LogitechOptionalController
     public let protectionIndicatorRuntime: ProtectionOverrideRuntime
+    public let menuBarHoverRuntime: MenuBarHoverRuntime
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -333,6 +334,7 @@ public final class AppState: ObservableObject {
         self.iohidDeviceWatcher = IOHIDDeviceWatcher()
         self.logitechController = LogitechOptionalController(config: loaded.logitechOptional)
         self.protectionIndicatorRuntime = ProtectionOverrideRuntime()
+        self.menuBarHoverRuntime = MenuBarHoverRuntime()
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
@@ -1787,6 +1789,37 @@ public final class AppState: ObservableObject {
         _ = protectionIndicatorRuntime.restoreMacOSDefaults()
         config.protectionIndicator = ProtectionIndicatorConfig()
         persistAndSync()
+    }
+
+    public func setMenuBarShowItemsOnHover(_ enabled: Bool) {
+        let applied = menuBarHoverRuntime.setEnabled(enabled)
+        if applied {
+            config.menuBarShowItemsOnHover = enabled
+            persistAndSync()
+            statusMessage = enabled
+                ? MenuBarHoverStrings.text(.statusActive)
+                : MenuBarHoverStrings.text(.statusDefault)
+        }
+    }
+
+    public func grantMenuBarHoverAccessAndRetry() {
+        let target = menuBarHoverRuntime.desiredStatePendingPermission
+        if menuBarHoverRuntime.grantScopedAccessAndRetry() {
+            config.menuBarShowItemsOnHover = target
+            persistAndSync()
+        }
+    }
+
+    public func retryMenuBarHoverPendingAction() {
+        let target = menuBarHoverRuntime.desiredStatePendingPermission
+        if menuBarHoverRuntime.retryPendingAction() {
+            config.menuBarShowItemsOnHover = target
+            persistAndSync()
+        }
+    }
+
+    public func openMenuBarHoverPrivacySettings() {
+        menuBarHoverRuntime.openPrivacySettings()
     }
 
     public func exportBackupWithPanel(scope: BackupExportScope) {

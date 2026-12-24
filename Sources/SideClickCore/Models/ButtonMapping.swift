@@ -218,7 +218,7 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
 
 /// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 12
+    public static let currentSchemaVersion = 13
     /// Varsayılan global duraklatma kısayolu: ⌃⌥⌘P
     public static let defaultPauseHotkey = KeyCombo(
         keyCode: UInt16(kVK_ANSI_P),
@@ -252,6 +252,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var screenEdgeScroll: ScreenEdgeScrollConfig
     public var logitechOptional: LogitechOptionalConfig
     public var protectionIndicator: ProtectionIndicatorConfig
+    public var menuBarShowItemsOnHover: Bool
 
     public init(
         schemaVersion: Int = AppConfig.currentSchemaVersion,
@@ -280,7 +281,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         horizontalTilt: HorizontalTiltConfig = HorizontalTiltConfig(),
         screenEdgeScroll: ScreenEdgeScrollConfig = ScreenEdgeScrollConfig(),
         logitechOptional: LogitechOptionalConfig = LogitechOptionalConfig(),
-        protectionIndicator: ProtectionIndicatorConfig = ProtectionIndicatorConfig()
+        protectionIndicator: ProtectionIndicatorConfig = ProtectionIndicatorConfig(),
+        menuBarShowItemsOnHover: Bool = false
     ) {
         self.schemaVersion = schemaVersion
         self.isPaused = isPaused
@@ -309,6 +311,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.screenEdgeScroll = screenEdgeScroll
         self.logitechOptional = logitechOptional
         self.protectionIndicator = protectionIndicator
+        self.menuBarShowItemsOnHover = menuBarShowItemsOnHover
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -339,6 +342,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case screenEdgeScroll
         case logitechOptional
         case protectionIndicator
+        case menuBarShowItemsOnHover
     }
 
     public init(from decoder: Decoder) throws {
@@ -384,6 +388,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.screenEdgeScroll = (try container.decodeIfPresent(ScreenEdgeScrollConfig.self, forKey: .screenEdgeScroll) ?? ScreenEdgeScrollConfig()).sanitized()
         self.logitechOptional = (try container.decodeIfPresent(LogitechOptionalConfig.self, forKey: .logitechOptional) ?? LogitechOptionalConfig()).sanitized()
         self.protectionIndicator = (try container.decodeIfPresent(ProtectionIndicatorConfig.self, forKey: .protectionIndicator) ?? ProtectionIndicatorConfig()).sanitized()
+        self.menuBarShowItemsOnHover = try container.decodeIfPresent(Bool.self, forKey: .menuBarShowItemsOnHover) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -417,6 +422,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         try container.encode(screenEdgeScroll, forKey: .screenEdgeScroll)
         try container.encode(logitechOptional, forKey: .logitechOptional)
         try container.encode(protectionIndicator, forKey: .protectionIndicator)
+        try container.encode(menuBarShowItemsOnHover, forKey: .menuBarShowItemsOnHover)
     }
 
     public static var defaultMappings: [ButtonMapping] {
