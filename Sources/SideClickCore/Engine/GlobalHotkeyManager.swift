@@ -26,6 +26,7 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     public private(set) var registeredTextBarSearchCombo: KeyCombo?
     public private(set) var registeredTextBarReopenCombo: KeyCombo?
     public private(set) var registeredTextBarActionCombos: [String: KeyCombo] = [:]
+    private var requestedTextBarActionCombos: [String: KeyCombo] = [:]
 
     /// Global duraklatma kısayolu basıldığında tetiklenir.
     public var onTriggered: (@Sendable () -> Void)?
@@ -173,8 +174,9 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
             (registeredTextBarShowCombo != show) ||
             (registeredTextBarSearchCombo != search) ||
             (registeredTextBarReopenCombo != reopen)
+        let actionsChanged = (requestedTextBarActionCombos != individualActions)
 
-        if singlesChanged || registeredTextBarActionCombos != individualActions {
+        if singlesChanged || actionsChanged {
             // Unregister individual hotkeys first so newly assigned single hotkeys never collide with stale ones.
             unregisterTextBarActionHotkeysOnly()
         }
@@ -198,9 +200,10 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
             currentRef: &textBarReopenHotKeyRef
         )
 
-        if !singlesChanged && registeredTextBarActionCombos == individualActions {
+        if !singlesChanged && !actionsChanged {
             return
         }
+        requestedTextBarActionCombos = individualActions
         var nextID = Self.textBarActionBaseID
         var usedCombos = Set<KeyCombo>()
         if let registeredCombo { usedCombos.insert(registeredCombo) }
@@ -308,6 +311,7 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         }
         textBarActionHotKeys.removeAll()
         registeredTextBarActionCombos.removeAll()
+        requestedTextBarActionCombos.removeAll()
     }
 
     private func unregisterPauseHotkeyOnly() {

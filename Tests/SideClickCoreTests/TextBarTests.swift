@@ -132,6 +132,15 @@ struct TextBarTests {
         #expect(encodedURL?.absoluteString.contains("a%26admin%3D1%23x") == true)
         let timedOut = TextTransformService.evaluateSandboxedJS(script: "function run(s){ while(true){} }", selectedText: "x", timeoutSeconds: 0.25)
         #expect(timedOut == .failure(.timedOut))
+        let nestedTimeout = TextTransformService.evaluateSandboxedJS(script: "function run(s){ while((true)){} }", selectedText: "x", timeoutSeconds: 0.25)
+        #expect(nestedTimeout == .failure(.timedOut))
+        let bracelessRejected = TextTransformService.evaluateSandboxedJS(script: "function run(s){ while(true); }", selectedText: "x", timeoutSeconds: 0.25)
+        #expect(bracelessRejected == .failure(.invalidScript))
+        var backupCfg = AppConfig()
+        backupCfg.textBar.customActions = [TextBarCustomAction(id: "custom.js", name: "JS", kind: .javaScript, payload: "function run(s){return s;}")]
+        let backupBytes = try SideClickBackupCodec.exportBackup(from: backupCfg, scope: .fullBackup, appVersion: "2.0.0")
+        let backupPreview = try SideClickBackupCodec.inspectImport(from: backupBytes)
+        #expect(backupPreview.dangerousFindings.contains { $0.kind == .customTextBarAction })
 
         // PR #5 IronBee review regression guards
         #expect(TextTransformService.sentenceCase("ßtest. ﬁnal") == "SStest. FInal")

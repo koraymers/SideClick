@@ -584,53 +584,55 @@ public struct TextBarConfig: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.isEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .isEnabled)) ?? false
-        self.allowOnlineActions = (try? c.decodeIfPresent(Bool.self, forKey: .allowOnlineActions)) ?? false
+        self.isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
+        self.allowOnlineActions = try c.decodeIfPresent(Bool.self, forKey: .allowOnlineActions) ?? false
+        // Lenient fallback strictly for scalar enums so unknown future enum raw values don't break decoding.
         self.mouseSelectionMode = (try? c.decodeIfPresent(TextBarTriggerMode.self, forKey: .mouseSelectionMode)) ?? .auto
         self.keyboardSelectionMode = (try? c.decodeIfPresent(TextBarTriggerMode.self, forKey: .keyboardSelectionMode)) ?? .shortcutOnly
-        self.instantAppearance = (try? c.decodeIfPresent(Bool.self, forKey: .instantAppearance)) ?? false
+        self.instantAppearance = try c.decodeIfPresent(Bool.self, forKey: .instantAppearance) ?? false
         self.placement = (try? c.decodeIfPresent(TextBarPlacement.self, forKey: .placement)) ?? .auto
-        self.offsetX = (try? c.decodeIfPresent(Double.self, forKey: .offsetX)) ?? 0
-        self.offsetY = (try? c.decodeIfPresent(Double.self, forKey: .offsetY)) ?? 0
-        self.widgetLength = (try? c.decodeIfPresent(Int.self, forKey: .widgetLength)) ?? Self.defaultWidgetLength
+        self.offsetX = try c.decodeIfPresent(Double.self, forKey: .offsetX) ?? 0
+        self.offsetY = try c.decodeIfPresent(Double.self, forKey: .offsetY) ?? 0
+        self.widgetLength = try c.decodeIfPresent(Int.self, forKey: .widgetLength) ?? Self.defaultWidgetLength
         self.theme = (try? c.decodeIfPresent(TextBarTheme.self, forKey: .theme)) ?? .sideClickStudio
-        self.glassTransparencyLevel = (try? c.decodeIfPresent(Int.self, forKey: .glassTransparencyLevel)) ?? 2
+        self.glassTransparencyLevel = try c.decodeIfPresent(Int.self, forKey: .glassTransparencyLevel) ?? 2
         self.fontSize = (try? c.decodeIfPresent(TextBarFontSize.self, forKey: .fontSize)) ?? .s
-        self.globalIconOnly = (try? c.decodeIfPresent(Bool.self, forKey: .globalIconOnly)) ?? false
-        self.openDropdownsOnHover = (try? c.decodeIfPresent(Bool.self, forKey: .openDropdownsOnHover)) ?? true
-        self.autoSuggestEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .autoSuggestEnabled)) ?? true
-        self.dividerAfterSuggestion = (try? c.decodeIfPresent(Bool.self, forKey: .dividerAfterSuggestion)) ?? true
-        self.showOriginalInConversion = (try? c.decodeIfPresent(Bool.self, forKey: .showOriginalInConversion)) ?? false
-        self.suggestColorPreview = (try? c.decodeIfPresent(Bool.self, forKey: .suggestColorPreview)) ?? true
-        self.suggestSpelling = (try? c.decodeIfPresent(Bool.self, forKey: .suggestSpelling)) ?? true
-        self.suggestUnits = (try? c.decodeIfPresent(Bool.self, forKey: .suggestUnits)) ?? true
-        self.suggestCurrency = (try? c.decodeIfPresent(Bool.self, forKey: .suggestCurrency)) ?? true
-        self.suggestConvertTime = (try? c.decodeIfPresent(Bool.self, forKey: .suggestConvertTime)) ?? true
-        self.showWordCount = (try? c.decodeIfPresent(Bool.self, forKey: .showWordCount)) ?? true
-        self.showCharacterCount = (try? c.decodeIfPresent(Bool.self, forKey: .showCharacterCount)) ?? true
-        self.order = (try? c.decodeIfPresent([TextBarOrderEntry].self, forKey: .order)) ?? Self.defaultOrder
-        self.disabledActionIDs = (try? c.decodeIfPresent(Set<String>.self, forKey: .disabledActionIDs)) ?? []
-        self.groups = (try? c.decodeIfPresent([TextBarGroup].self, forKey: .groups)) ?? Self.defaultGroups
-        self.actionDisplayStyles = (try? c.decodeIfPresent([String: TextBarDisplayStyle].self, forKey: .actionDisplayStyles)) ?? [:]
-        self.actionCustomLabels = (try? c.decodeIfPresent([String: String].self, forKey: .actionCustomLabels)) ?? [:]
-        self.actionCustomIcons = (try? c.decodeIfPresent([String: String].self, forKey: .actionCustomIcons)) ?? [:]
-        self.customActions = (try? c.decodeIfPresent([TextBarCustomAction].self, forKey: .customActions)) ?? []
-        self.aiProviders = (try? c.decodeIfPresent([TextBarAIProviderConfig].self, forKey: .aiProviders)) ?? Self.defaultAIProviders
+        self.globalIconOnly = try c.decodeIfPresent(Bool.self, forKey: .globalIconOnly) ?? false
+        self.openDropdownsOnHover = try c.decodeIfPresent(Bool.self, forKey: .openDropdownsOnHover) ?? true
+        self.autoSuggestEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoSuggestEnabled) ?? true
+        self.dividerAfterSuggestion = try c.decodeIfPresent(Bool.self, forKey: .dividerAfterSuggestion) ?? true
+        self.showOriginalInConversion = try c.decodeIfPresent(Bool.self, forKey: .showOriginalInConversion) ?? false
+        self.suggestColorPreview = try c.decodeIfPresent(Bool.self, forKey: .suggestColorPreview) ?? true
+        self.suggestSpelling = try c.decodeIfPresent(Bool.self, forKey: .suggestSpelling) ?? true
+        self.suggestUnits = try c.decodeIfPresent(Bool.self, forKey: .suggestUnits) ?? true
+        self.suggestCurrency = try c.decodeIfPresent(Bool.self, forKey: .suggestCurrency) ?? true
+        self.suggestConvertTime = try c.decodeIfPresent(Bool.self, forKey: .suggestConvertTime) ?? true
+        self.showWordCount = try c.decodeIfPresent(Bool.self, forKey: .showWordCount) ?? true
+        self.showCharacterCount = try c.decodeIfPresent(Bool.self, forKey: .showCharacterCount) ?? true
+        // Throw on malformed collections/records so ConfigStore can preserve a corrupt-config backup.
+        self.order = try c.decodeIfPresent([TextBarOrderEntry].self, forKey: .order) ?? Self.defaultOrder
+        self.disabledActionIDs = try c.decodeIfPresent(Set<String>.self, forKey: .disabledActionIDs) ?? []
+        self.groups = try c.decodeIfPresent([TextBarGroup].self, forKey: .groups) ?? Self.defaultGroups
+        self.actionDisplayStyles = try c.decodeIfPresent([String: TextBarDisplayStyle].self, forKey: .actionDisplayStyles) ?? [:]
+        self.actionCustomLabels = try c.decodeIfPresent([String: String].self, forKey: .actionCustomLabels) ?? [:]
+        self.actionCustomIcons = try c.decodeIfPresent([String: String].self, forKey: .actionCustomIcons) ?? [:]
+        self.customActions = try c.decodeIfPresent([TextBarCustomAction].self, forKey: .customActions) ?? []
+        self.aiProviders = try c.decodeIfPresent([TextBarAIProviderConfig].self, forKey: .aiProviders) ?? Self.defaultAIProviders
         self.defaultAIProviderID = c.contains(.defaultAIProviderID)
-            ? (try? c.decodeIfPresent(String.self, forKey: .defaultAIProviderID))
+            ? try c.decodeIfPresent(String.self, forKey: .defaultAIProviderID)
             : "local.ollama"
-        self.preferredTranslateLanguage = (try? c.decodeIfPresent(String.self, forKey: .preferredTranslateLanguage)) ?? "en"
+        self.preferredTranslateLanguage = try c.decodeIfPresent(String.self, forKey: .preferredTranslateLanguage) ?? "en"
         self.preferredNoteApp = (try? c.decodeIfPresent(TextBarNoteApp.self, forKey: .preferredNoteApp)) ?? .appleNotes
-        self.snippets = (try? c.decodeIfPresent([TextBarSnippet].self, forKey: .snippets)) ?? []
-        self.showWidgetHotkey = try? c.decodeIfPresent(KeyCombo.self, forKey: .showWidgetHotkey)
+        self.snippets = try c.decodeIfPresent([TextBarSnippet].self, forKey: .snippets) ?? []
+        self.showWidgetHotkey = try c.decodeIfPresent(KeyCombo.self, forKey: .showWidgetHotkey)
         self.searchActionsHotkey = c.contains(.searchActionsHotkey)
-            ? (try? c.decodeIfPresent(KeyCombo.self, forKey: .searchActionsHotkey))
+            ? try c.decodeIfPresent(KeyCombo.self, forKey: .searchActionsHotkey)
             : Self.defaultSearchHotkey
-        self.reopenLastResultHotkey = try? c.decodeIfPresent(KeyCombo.self, forKey: .reopenLastResultHotkey)
-        self.individualActionHotkeys = (try? c.decodeIfPresent([String: KeyCombo].self, forKey: .individualActionHotkeys)) ?? [:]
-        self.resultEditable = (try? c.decodeIfPresent(Bool.self, forKey: .resultEditable)) ?? true
-        self.resultCloseOnOutsideClick = (try? c.decodeIfPresent(Bool.self, forKey: .resultCloseOnOutsideClick)) ?? true
-        self.resultCopyReplaceShortcuts = (try? c.decodeIfPresent(Bool.self, forKey: .resultCopyReplaceShortcuts)) ?? true
-        self.excludedBundleIDs = (try? c.decodeIfPresent([String].self, forKey: .excludedBundleIDs)) ?? []
+        self.reopenLastResultHotkey = try c.decodeIfPresent(KeyCombo.self, forKey: .reopenLastResultHotkey)
+        self.individualActionHotkeys = try c.decodeIfPresent([String: KeyCombo].self, forKey: .individualActionHotkeys) ?? [:]
+        self.resultEditable = try c.decodeIfPresent(Bool.self, forKey: .resultEditable) ?? true
+        self.resultCloseOnOutsideClick = try c.decodeIfPresent(Bool.self, forKey: .resultCloseOnOutsideClick) ?? true
+        self.resultCopyReplaceShortcuts = try c.decodeIfPresent(Bool.self, forKey: .resultCopyReplaceShortcuts) ?? true
+        self.excludedBundleIDs = try c.decodeIfPresent([String].self, forKey: .excludedBundleIDs) ?? []
     }
 }

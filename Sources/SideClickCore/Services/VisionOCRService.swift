@@ -45,14 +45,48 @@ public enum VisionOCRService: Sendable {
         }
 
         final class ProcessBox: @unchecked Sendable {
-            let lock = NSLock()
-            var process: Process?
-            func set(_ p: Process?) { lock.lock(); process = p; lock.unlock() }
-            func terminate() {
+            private let lock = NSLock()
+            private var process: Process?
+            private var isCancelled = false
+
+            /// Atomically stores `p` only if cancellation has not already occurred.
+            func attach(_ p: Process) -> Bool {
                 lock.lock()
+                defer { lock.unlock() }
+                guard !isCancelled else { return false }
+                process = p
+                return true
+            }
+
+            func clear() {
+                lock.lock()
+                process = nil
+                lock.unlock()
+            }
+
+            func cancel() {
+                lock.lock()
+                isCancelled = true
                 let p = process
                 lock.unlock()
                 if let p, p.isRunning { p.terminate() }
+            }
+
+            func checkCancelledAfterRun() -> Bool {
+                lock.lock()
+                let cancelled = isCancelled
+                let p = process
+                lock.unlock()
+                if cancelled, let p, p.isRunning {
+                    p.terminate()
+                }
+                return cancelled
+            }
+
+            var cancelled: Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                return isCancelled
             }
         }
         let box = ProcessBox()
@@ -62,32 +96,31 @@ public enum VisionOCRService: Sendable {
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
                 proc.arguments = ["-i", "-x", tempURL.path]
-                box.set(proc)
-                if Task.isCancelled {
-                    box.set(nil)
+                guard box.attach(proc) else {
                     return false
                 }
                 do {
                     try proc.run()
-                    if Task.isCancelled {
-                        box.terminate()
+                    if box.checkCancelledAfterRun() {
                         proc.waitUntilExit()
-                        box.set(nil)
+                        box.clear()
                         return false
                     }
                     proc.waitUntilExit()
-                    box.set(nil)
-                    return proc.terminationStatus == 0
+                    let wasCancelled = box.cancelled
+                    box.clear()
+                    return !wasCancelled && proc.terminationStatus == 0
                 } catch {
-                    box.set(nil)
+                    box.clear()
                     return false
                 }
             }.value
         } onCancel: {
-            box.terminate()
+            box.cancel()
         }
 
         guard captured,
+              !box.cancelled,
               !Task.isCancelled,
               let values = try? tempURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
               values.isRegularFile == true,

@@ -180,6 +180,14 @@ private struct TextBarResultPopupView: View {
                 activeTab = .changes
             }
         }
+        .onChange(of: runtime.resultSession?.isLoading ?? false) { loading in
+            shimmerPhase = -1.0
+            if loading && !reduceMotion {
+                withAnimation(TextBarMotionTokens.shimmerLoop) {
+                    shimmerPhase = 1.0
+                }
+            }
+        }
     }
 
     private func headerBar(session: TextBarResultSession?) -> some View {

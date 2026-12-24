@@ -74,6 +74,7 @@ public final class MirrorCameraController: ObservableObject {
         ownerSurface = nil
         isStarting = false
         isActive = false
+        errorMessage = nil
         let sess = session
         sessionQueue.async {
             if sess.isRunning {
@@ -131,8 +132,11 @@ public final class MirrorCameraController: ObservableObject {
                     return
                 }
                 guard self.sessionToken == token, self.isStarting else {
-                    self.sessionQueue.async {
-                        if sess.isRunning { sess.stopRunning() }
+                    // Only stop the shared AVCaptureSession if no newer owner took it over.
+                    if !self.isActive && !self.isStarting {
+                        self.sessionQueue.async {
+                            if sess.isRunning { sess.stopRunning() }
+                        }
                     }
                     return
                 }

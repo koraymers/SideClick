@@ -33,16 +33,20 @@ jobs:
         id: config
         env:
           HAS_KEY: ${{ secrets.IRONBEE_API_KEY != '' }}
-          HAS_TARGET: ${{ vars.IRONBEE_APP_URL != '' }}
+          VERIFICATION_TYPE: ${{ vars.IRONBEE_VERIFICATION_TYPE || 'web' }}
+          APP_URL: ${{ vars.IRONBEE_APP_URL }}
         run: |
-          if [[ "${HAS_KEY}" == "true" && "${HAS_TARGET}" == "true" ]]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          elif [[ "${HAS_KEY}" == "true" ]]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::IronBee PR code review runs via the GitHub App; web tunnel verification activates when IRONBEE_APP_URL is configured (not applicable to native macOS builds)."
-          else
+          if [[ "${HAS_KEY}" != "true" ]]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "::notice::IRONBEE_API_KEY is not configured yet. Connect the IronBee GitHub App and add IRONBEE_API_KEY in Settings -> Secrets and variables -> Actions. See .github/AUTOMATION_SETUP.md."
+          elif [[ "${VERIFICATION_TYPE}" == "web" && -z "${APP_URL}" ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::IronBee PR code review runs via the GitHub App; web tunnel verification activates when IRONBEE_APP_URL is configured (not applicable to native macOS builds)."
+          elif [[ "${VERIFICATION_TYPE}" == "web" && ! "${APP_URL}" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/.*)?$ ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::IRONBEE_APP_URL must be a valid https:// URL with an allow-listed host. Skipping web verification."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Run IronBee AI verification

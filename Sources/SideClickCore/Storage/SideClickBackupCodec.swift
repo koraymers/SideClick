@@ -32,6 +32,7 @@ public enum DangerousActionKind: String, CaseIterable, Codable, Equatable, Hasha
     case forceQuit
     case lockScreen
     case typeText
+    case customTextBarAction
 
     public var title: String {
         localizedTitle(language: AppLanguage.current)
@@ -45,6 +46,8 @@ public enum DangerousActionKind: String, CaseIterable, Codable, Equatable, Hasha
             return BackupStrings.text(.dangerousActionLockScreen, language: language)
         case .typeText:
             return BackupStrings.text(.dangerousActionTypeText, language: language)
+        case .customTextBarAction:
+            return BackupStrings.text(.dangerousActionCustomTextBar, language: language)
         }
     }
 }
@@ -315,6 +318,7 @@ public enum SideClickBackupCodec: Sendable {
             imported.appWheelDynamicModes.clipboardRingEnabled = false
             imported.appWheelDynamicModes.clipboardAutoPaste = false
             imported.appWheelDynamicModes.downloadsRingEnabled = false
+            imported.menuBarShowItemsOnHover = false
             imported.textBar.isEnabled = false
             imported.textBar.allowOnlineActions = false
             return sanitizeFullConfig(imported)
@@ -516,7 +520,7 @@ public enum SideClickBackupCodec: Sendable {
                 findings.append(
                     DangerousImportFinding(
                         id: "textBar:\(tbIdx):\(action.id):\(action.kind.rawValue)",
-                        kind: .typeText,
+                        kind: .customTextBarAction,
                         sourceLabel: "Text Bar — \(action.name) (\(action.kind.rawValue))"
                     )
                 )

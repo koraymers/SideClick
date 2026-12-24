@@ -4,19 +4,16 @@ import Testing
 
 @Suite("Menu Bar Hover Reveal Tests")
 struct MenuBarHoverTests {
-    @Test("Exact defaults -container arguments match macOS MenuBar preference contract")
+    @Test("Exact defaults -g arguments match macOS global domain preference contract")
     func exactArguments() {
         #expect(MenuBarHoverService.enableArguments == [
-            "-container", "com.apple.MenuBar",
-            "write", "com.apple.MenuBar", "MenuBarShowMenuItemsOnHover", "-bool", "true"
+            "write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "true"
         ])
         #expect(MenuBarHoverService.restoreDefaultArguments == [
-            "-container", "com.apple.MenuBar",
-            "delete", "com.apple.MenuBar", "MenuBarShowMenuItemsOnHover"
+            "delete", "-g", "MenuBarShowMenuItemsOnHover"
         ])
         #expect(MenuBarHoverService.readArguments == [
-            "-container", "com.apple.MenuBar",
-            "read", "com.apple.MenuBar", "MenuBarShowMenuItemsOnHover"
+            "read", "-g", "MenuBarShowMenuItemsOnHover"
         ])
     }
 
@@ -27,12 +24,12 @@ struct MenuBarHoverTests {
         #expect(okService.restoreDefault() == .applied(enabled: false))
 
         let missingKeyService = MenuBarHoverService { _ in
-            MenuBarDefaultsOutput(exitCode: 1, stderr: "Domain (com.apple.MenuBar) not found.")
+            MenuBarDefaultsOutput(exitCode: 1, stderr: "Domain (kCFPreferencesAnyApplication) not found.")
         }
         #expect(missingKeyService.restoreDefault() == .applied(enabled: false))
 
         let permService = MenuBarHoverService { _ in
-            MenuBarDefaultsOutput(exitCode: 1, stderr: "Could not write domain com.apple.MenuBar; Operation not permitted")
+            MenuBarDefaultsOutput(exitCode: 1, stderr: "Could not write domain kCFPreferencesAnyApplication; Operation not permitted")
         }
         if case .permissionRequired = permService.enable() {} else {
             Issue.record("Expected permissionRequired on enable")
@@ -56,7 +53,7 @@ struct MenuBarHoverTests {
         #expect(MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0, stdout: "0\n") }.readState() == .value(false))
         #expect(MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0, stdout: "false") }.readState() == .value(false))
         #expect(MenuBarHoverService { _ in
-            MenuBarDefaultsOutput(exitCode: 1, stderr: "The domain/default pair of (com.apple.MenuBar, MenuBarShowMenuItemsOnHover) does not exist")
+            MenuBarDefaultsOutput(exitCode: 1, stderr: "The domain/default pair of (kCFPreferencesAnyApplication, MenuBarShowMenuItemsOnHover) does not exist")
         }.readState() == .notSet)
 
         let permRead = MenuBarHoverService { _ in
@@ -65,15 +62,21 @@ struct MenuBarHoverTests {
         if case .permissionRequired = permRead {} else {
             Issue.record("Expected permissionRequired on blocked read")
         }
+
+        let failedRead = MenuBarHoverService { _ in
+            MenuBarDefaultsOutput(exitCode: -1, stderr: "Timed out running defaults command.")
+        }.readState()
+        if case .failed = failedRead {} else {
+            Issue.record("Expected failed on timed-out/unclassified read")
+        }
     }
 
-    @Test("AppConfig schema v13 defaults OFF, decodes v12 JSON, and ConfigStore import resets consent")
+    @Test("AppConfig schema v13 defaults OFF, decodes v12 JSON, and ConfigStore + backup import reset consent")
     func configMigrationAndImportSafety() throws {
         #expect(AppConfig.currentSchemaVersion >= 13)
         let fresh = AppConfig()
         #expect(fresh.menuBarShowItemsOnHover == false)
 
-        // Round-trip true value through Codable
         var enabledCfg = AppConfig()
         enabledCfg.menuBarShowItemsOnHover = true
         let encoded = try JSONEncoder().encode(enabledCfg)
@@ -88,15 +91,24 @@ struct MenuBarHoverTests {
         let migrated = try JSONDecoder().decode(AppConfig.self, from: legacyData)
         #expect(migrated.menuBarShowItemsOnHover == false)
 
-        // Untrusted import resets menuBarShowItemsOnHover to false (local consent invariant)
+        // Untrusted ConfigStore import resets menuBarShowItemsOnHover to false
         let store = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-mbh-test.json"))
         let imported = try store.importConfig(from: encoded)
         #expect(imported.menuBarShowItemsOnHover == false)
+
+        // Full backup import also resets menuBarShowItemsOnHover to false
+        let backupData = try SideClickBackupCodec.exportBackup(from: enabledCfg, scope: .fullBackup, appVersion: "2.0.0")
+        let inspected = try SideClickBackupCodec.inspectImport(from: backupData)
+        let applied = try SideClickBackupCodec.applyImport(inspected, onto: AppConfig(), userConfirmedDangerousActions: true)
+        #expect(applied.menuBarShowItemsOnHover == false)
     }
 
     @Test("MenuBarHoverStrings covers all 8 languages with zero forbidden jargon")
     func localizationAndJargonGuard() {
-        let forbidden = ["defaults -container", "com.apple.MenuBar", "cfprefsd", "CGEvent", "event tap", "bundle ID", "PID"]
+        let forbidden = [
+            "defaults ", "-g ", "NSGlobalDomain", ".GlobalPreferences",
+            "com.apple.MenuBar", "cfprefsd", "CGEvent", "event tap", "bundle ID", "PID"
+        ]
         for language in AppLanguage.allCases {
             for key in MenuBarHoverStringKey.allCases {
                 let value = MenuBarHoverStrings.text(key, language: language).trimmingCharacters(in: .whitespacesAndNewlines)

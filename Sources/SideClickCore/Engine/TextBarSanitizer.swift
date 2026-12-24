@@ -131,15 +131,15 @@ public enum TextBarSanitizer: Sendable {
             result.preferredTranslateLanguage = "en"
         }
 
-        // Labels & icons (merge safely so truncated key collisions never trap)
+        // Labels & icons (sort before prefix/merge so truncation is deterministic and never traps)
         result.actionCustomLabels = Dictionary(
-            result.actionCustomLabels.prefix(256).map {
+            result.actionCustomLabels.sorted(by: { $0.key < $1.key }).prefix(256).map {
                 (String($0.key.prefix(64)), String($0.value.prefix(64)))
             },
             uniquingKeysWith: { first, _ in first }
         )
         result.actionCustomIcons = Dictionary(
-            result.actionCustomIcons.prefix(256).compactMap { key, val in
+            result.actionCustomIcons.sorted(by: { $0.key < $1.key }).prefix(256).compactMap { key, val in
                 let cleanKey = String(key.prefix(64))
                 let cleanIcon = sanitizeSymbolName(val, fallback: "")
                 return cleanIcon.isEmpty ? nil : (cleanKey, cleanIcon)

@@ -168,26 +168,169 @@ public enum TextTransformService: Sendable {
 
     public static let maxJSOutputChars = 65_536
 
-    /// Injects cooperative timeout/step guards into loop and function bodies so runaway scripts
-    /// throw `__SC_TIMEOUT__` and actually terminate instead of leaking a worker thread.
-    private static func instrumentJSScript(_ script: String) -> String {
-        let patterns = [
-            #"(\b(?:while|for)\s*\([^)]*\)\s*\{)"#,
-            #"(\bdo\s*\{)"#,
-            #"(\bfunction\b[^{]*\{)"#
-        ]
-        var instrumented = script
-        for pattern in patterns {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
-                let range = NSRange(instrumented.startIndex..., in: instrumented)
-                instrumented = regex.stringByReplacingMatches(
-                    in: instrumented,
-                    range: range,
-                    withTemplate: "$1 __sc_tick();"
-                )
-            }
+    /// Character-aware JS instrumentation that skips strings/comments, handles nested parentheses
+    /// in `while(...)`/`for(...)`, injects `__sc_tick();` into loop/do/function/arrow bodies, and
+    /// returns `nil` for braceless `while`/`for` loops so no loop can bypass active termination.
+    private static func instrumentJSScript(_ script: String) -> String? {
+        let chars = Array(script)
+        var out = ""
+        out.reserveCapacity(chars.count + 64)
+        var i = 0
+        let n = chars.count
+
+        func isIdentChar(_ c: Character) -> Bool {
+            c.isLetter || c.isNumber || c == "_" || c == "$"
         }
-        return instrumented
+
+        func skipWhitespace(from start: Int) -> Int {
+            var k = start
+            while k < n {
+                if chars[k].isWhitespace {
+                    out.append(chars[k])
+                    k += 1
+                } else if k + 1 < n && chars[k] == "/" && chars[k + 1] == "/" {
+                    while k < n && chars[k] != "\n" {
+                        out.append(chars[k])
+                        k += 1
+                    }
+                } else if k + 1 < n && chars[k] == "/" && chars[k + 1] == "*" {
+                    out.append(chars[k]); out.append(chars[k + 1]); k += 2
+                    while k + 1 < n && !(chars[k] == "*" && chars[k + 1] == "/") {
+                        out.append(chars[k]); k += 1
+                    }
+                    if k + 1 < n { out.append(chars[k]); out.append(chars[k + 1]); k += 2 }
+                } else {
+                    break
+                }
+            }
+            return k
+        }
+
+        while i < n {
+            let c = chars[i]
+            // Strings & template literals
+            if c == "\"" || c == "'" || c == "`" {
+                let quote = c
+                out.append(c); i += 1
+                while i < n {
+                    out.append(chars[i])
+                    if chars[i] == "\\" && i + 1 < n {
+                        i += 1
+                        out.append(chars[i])
+                    } else if chars[i] == quote {
+                        i += 1
+                        break
+                    }
+                    i += 1
+                }
+                continue
+            }
+            // Line comments
+            if c == "/" && i + 1 < n && chars[i + 1] == "/" {
+                while i < n && chars[i] != "\n" {
+                    out.append(chars[i]); i += 1
+                }
+                continue
+            }
+            // Block comments
+            if c == "/" && i + 1 < n && chars[i + 1] == "*" {
+                out.append(chars[i]); out.append(chars[i + 1]); i += 2
+                while i + 1 < n && !(chars[i] == "*" && chars[i + 1] == "/") {
+                    out.append(chars[i]); i += 1
+                }
+                if i + 1 < n { out.append(chars[i]); out.append(chars[i + 1]); i += 2 }
+                continue
+            }
+            // Arrow function `=> {`
+            if c == "=" && i + 1 < n && chars[i + 1] == ">" {
+                out.append(c); out.append(chars[i + 1]); i += 2
+                i = skipWhitespace(from: i)
+                if i < n && chars[i] == "{" {
+                    out.append("{ __sc_tick();")
+                    i += 1
+                }
+                continue
+            }
+            // Keywords
+            if isIdentChar(c) && (i == 0 || !isIdentChar(chars[i - 1])) {
+                var end = i
+                while end < n && isIdentChar(chars[end]) { end += 1 }
+                let word = String(chars[i..<end])
+                out.append(word)
+                i = end
+
+                if word == "while" || word == "for" {
+                    let afterKw = skipWhitespace(from: i)
+                    guard afterKw < n && chars[afterKw] == "(" else {
+                        return nil
+                    }
+                    // Consume balanced parentheses `(...)` (respecting strings/comments)
+                    var depth = 0
+                    var k = afterKw
+                    while k < n {
+                        let ch = chars[k]
+                        if ch == "\"" || ch == "'" || ch == "`" {
+                            let q = ch
+                            out.append(ch); k += 1
+                            while k < n {
+                                out.append(chars[k])
+                                if chars[k] == "\\" && k + 1 < n {
+                                    k += 1; out.append(chars[k])
+                                } else if chars[k] == q {
+                                    k += 1; break
+                                }
+                                k += 1
+                            }
+                            continue
+                        }
+                        out.append(ch)
+                        if ch == "(" { depth += 1 }
+                        else if ch == ")" {
+                            depth -= 1
+                            k += 1
+                            if depth == 0 { break }
+                            continue
+                        }
+                        k += 1
+                    }
+                    guard depth == 0 else { return nil }
+                    k = skipWhitespace(from: k)
+                    // Require braced loop body `{ ... }` so braceless infinite loops cannot bypass __sc_tick().
+                    guard k < n && chars[k] == "{" else {
+                        return nil
+                    }
+                    out.append("{ __sc_tick();")
+                    i = k + 1
+                    continue
+                } else if word == "do" {
+                    let afterDo = skipWhitespace(from: i)
+                    if afterDo < n && chars[afterDo] == "{" {
+                        out.append("{ __sc_tick();")
+                        i = afterDo + 1
+                    } else {
+                        return nil
+                    }
+                    continue
+                } else if word == "function" {
+                    var k = i
+                    while k < n && chars[k] != "{" && chars[k] != ";" {
+                        out.append(chars[k]); k += 1
+                    }
+                    if k < n && chars[k] == "{" {
+                        out.append("{ __sc_tick();")
+                        i = k + 1
+                    } else {
+                        i = k
+                    }
+                    continue
+                }
+                continue
+            }
+
+            out.append(c)
+            i += 1
+        }
+        return out
     }
 
     /// Runs user-authored `function run(selected_text) { ... }` inside a fresh, isolated `JSContext`
@@ -205,7 +348,9 @@ public enum TextTransformService: Sendable {
 
         let effectiveTimeout = max(0.2, min(timeoutSeconds, 5.0))
         let deadline = ProcessInfo.processInfo.systemUptime + effectiveTimeout
-        let guardedScript = instrumentJSScript(trimmed)
+        guard let guardedScript = instrumentJSScript(trimmed) else {
+            return .failure(.invalidScript)
+        }
 
         final class Box: @unchecked Sendable {
             var result: Result<String, TextBarTransformError> = .failure(.timedOut)

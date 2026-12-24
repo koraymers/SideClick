@@ -132,7 +132,9 @@ struct TextBarCustomActionSheet: View {
                 } label: {
                     Text(isTesting ? TextBarStrings.text(.resultWorking) : TextBarStrings.text(.runTestButton))
                 }
-                .disabled(isTesting || payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(
+                    isTesting || (kind == .pressShortcut ? shortcutCombo == nil : payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                )
 
                 Spacer()
 
@@ -142,7 +144,9 @@ struct TextBarCustomActionSheet: View {
                     onDismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(
+                    name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (kind == .pressShortcut && shortcutCombo == nil)
+                )
             }
         }
         .padding(20)

@@ -30,30 +30,30 @@ public enum MenuBarHoverReadResult: Equatable, Sendable {
     case value(Bool)
     case notSet
     case permissionRequired(detail: String)
+    case failed(detail: String)
 }
 
 public enum MenuBarHoverPermissionIssue: Equatable, Sendable {
     case needsScopedAccess
     case needsFullDiskAccess
+    case commandFailed(String)
 }
 
-/// Runs the exact macOS `defaults -container com.apple.MenuBar` commands without shell interpolation.
+/// Runs macOS `defaults` against the global user domain (`-g` / `NSGlobalDomain`)
+/// without shell interpolation, keeping `MenuBarShowMenuItemsOnHover` synced with
+/// `~/Library/Preferences/.GlobalPreferences.plist`.
 public struct MenuBarHoverService: Sendable {
-    public static let containerIdentifier = "com.apple.MenuBar"
-    public static let domainName = "com.apple.MenuBar"
+    public static let domainFlag = "-g"
     public static let preferenceKey = "MenuBarShowMenuItemsOnHover"
 
     public static let enableArguments: [String] = [
-        "-container", containerIdentifier,
-        "write", domainName, preferenceKey, "-bool", "true"
+        "write", domainFlag, preferenceKey, "-bool", "true"
     ]
     public static let restoreDefaultArguments: [String] = [
-        "-container", containerIdentifier,
-        "delete", domainName, preferenceKey
+        "delete", domainFlag, preferenceKey
     ]
     public static let readArguments: [String] = [
-        "-container", containerIdentifier,
-        "read", domainName, preferenceKey
+        "read", domainFlag, preferenceKey
     ]
 
     private let runner: MenuBarDefaultsRunner
@@ -108,7 +108,7 @@ public struct MenuBarHoverService: Sendable {
         if Self.isPermissionError(message) {
             return .permissionRequired(detail: message)
         }
-        return .notSet
+        return .failed(detail: message)
     }
 
     private static func combinedMessage(_ output: MenuBarDefaultsOutput) -> String {
@@ -134,8 +134,13 @@ public struct MenuBarHoverService: Sendable {
             || lower.contains("not found")
     }
 
-    /// Executes `/usr/bin/defaults` directly with bounded pipe reading.
+    /// Executes `/usr/bin/defaults` directly with concurrent bounded pipe draining
+    /// and a strict 5-second timeout so a stuck child process can never hang a worker thread.
     public static func runLiveDefaults(arguments: [String]) -> MenuBarDefaultsOutput {
+        runLiveDefaults(arguments: arguments, timeout: 5.0)
+    }
+
+    public static func runLiveDefaults(arguments: [String], timeout: TimeInterval) -> MenuBarDefaultsOutput {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
         process.arguments = arguments
@@ -145,6 +150,11 @@ public struct MenuBarHoverService: Sendable {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
+        let doneSemaphore = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in
+            doneSemaphore.signal()
+        }
+
         do {
             try process.run()
         } catch {
@@ -152,12 +162,36 @@ public struct MenuBarHoverService: Sendable {
         }
 
         let maxBytes = 65_536
-        let outData = stdoutPipe.fileHandleForReading.readData(ofLength: maxBytes)
-        let errData = stderrPipe.fileHandleForReading.readData(ofLength: maxBytes)
-        process.waitUntilExit()
+        let outStorage = OSAllocatedUnfairLock<Data>(initialState: Data())
+        let errStorage = OSAllocatedUnfairLock<Data>(initialState: Data())
+        let drainGroup = DispatchGroup()
 
-        let stdout = String(decoding: outData, as: UTF8.self)
-        let stderr = String(decoding: errData, as: UTF8.self)
+        drainGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = stdoutPipe.fileHandleForReading.readData(ofLength: maxBytes)
+            outStorage.withLock { $0 = data }
+            drainGroup.leave()
+        }
+
+        drainGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = stderrPipe.fileHandleForReading.readData(ofLength: maxBytes)
+            errStorage.withLock { $0 = data }
+            drainGroup.leave()
+        }
+
+        let waitResult = doneSemaphore.wait(timeout: .now() + timeout)
+        if waitResult == .timedOut {
+            if process.isRunning {
+                process.terminate()
+            }
+            _ = drainGroup.wait(timeout: .now() + 0.5)
+            return MenuBarDefaultsOutput(exitCode: -1, stderr: "Timed out running defaults command.")
+        }
+
+        _ = drainGroup.wait(timeout: .now() + 1.0)
+        let stdout = String(decoding: outStorage.withLock { $0 }, as: UTF8.self)
+        let stderr = String(decoding: errStorage.withLock { $0 }, as: UTF8.self)
         return MenuBarDefaultsOutput(
             exitCode: process.terminationStatus,
             stdout: stdout,
@@ -167,7 +201,7 @@ public struct MenuBarHoverService: Sendable {
 }
 
 @MainActor
-private final class MenuBarFolderPanelDelegate: NSObject, NSOpenSavePanelDelegate {
+private final class MenuBarFilePanelDelegate: NSObject, NSOpenSavePanelDelegate {
     let targetPath: String
 
     init(targetPath: String) {
@@ -179,15 +213,13 @@ private final class MenuBarFolderPanelDelegate: NSObject, NSOpenSavePanelDelegat
     }
 }
 
-/// Manages Just-in-Time scoped access to `~/Library/Group Containers/com.apple.MenuBar/Library/Preferences`
+/// Manages Just-in-Time scoped access to `~/Library/Preferences/.GlobalPreferences.plist`
 /// with a security-scoped bookmark, plus a hardcoded System Settings deep link for Full Disk Access fallback.
 public enum MenuBarHoverAccess {
-    public static let preferencesDirectoryURL: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Group Containers/com.apple.MenuBar/Library/Preferences", isDirectory: true)
-    public static let containerDirectoryURL: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Group Containers/com.apple.MenuBar", isDirectory: true)
+    public static let globalPreferencesFileURL: URL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Preferences/.GlobalPreferences.plist", isDirectory: false)
 
-    private static let bookmarkKey = "SideClick.MenuBarHover.bookmark"
+    private static let bookmarkKey = "SideClick.MenuBarHover.globalBookmark"
     private static let activeScopedURL = OSAllocatedUnfairLock<URL?>(initialState: nil)
 
     public static func restoreBookmark() {
@@ -214,28 +246,26 @@ public enum MenuBarHoverAccess {
     @MainActor
     @discardableResult
     public static func requestScopedAccess() -> Bool {
-        let target = preferencesDirectoryURL.standardizedFileURL
-        let fm = FileManager.default
-        let targetToPick = fm.fileExists(atPath: target.path) ? target : containerDirectoryURL.standardizedFileURL
+        let targetToPick = globalPreferencesFileURL.standardizedFileURL
 
         NSApp.activate(ignoringOtherApps: true)
-        let fd = open(targetToPick.path, O_RDONLY)
-        if fd >= 0 { close(fd) }
-
-        let delegate = MenuBarFolderPanelDelegate(targetPath: targetToPick.path)
+        let delegate = MenuBarFilePanelDelegate(targetPath: targetToPick.path)
         let panel = NSOpenPanel()
         panel.delegate = delegate
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
         panel.showsHiddenFiles = true
         panel.prompt = MenuBarHoverStrings.text(.panelPrompt)
-        panel.directoryURL = targetToPick
+        panel.directoryURL = targetToPick.deletingLastPathComponent()
         panel.title = MenuBarHoverStrings.text(.cardTitle)
         panel.message = MenuBarHoverStrings.text(.permissionScopedBody)
 
-        guard panel.runModal() == .OK,
+        let response = withExtendedLifetime(delegate) {
+            panel.runModal()
+        }
+        guard response == .OK,
               let picked = panel.url?.standardizedFileURL,
               picked.path == targetToPick.path else {
             return false
@@ -261,67 +291,100 @@ public enum MenuBarHoverAccess {
     }
 
     private static func retainScopedAccess(_ url: URL) {
-        if url.startAccessingSecurityScopedResource() {
-            let previous = activeScopedURL.withLock { current -> URL? in
-                let old = current
-                current = url
-                return old
-            }
-            if let previous, previous != url {
-                previous.stopAccessingSecurityScopedResource()
-            }
+        if activeScopedURL.withLock({ $0 == url }) {
+            return
+        }
+        guard url.startAccessingSecurityScopedResource() else { return }
+        let previous = activeScopedURL.withLock { current -> URL? in
+            let old = current
+            current = url
+            return old
+        }
+        if let previous, previous != url {
+            previous.stopAccessingSecurityScopedResource()
         }
     }
 }
 
 /// Observable runtime controller backing the Focus & Shield switch.
-/// Strictly zero writes and zero prompts until the user flips the switch.
+/// Strictly zero writes and zero prompts until the user flips the switch;
+/// all `defaults` subprocess work runs off the main actor so the UI stays responsive.
 @MainActor
 public final class MenuBarHoverRuntime: ObservableObject {
     @Published public private(set) var isEnabled: Bool = false
     @Published public private(set) var permissionIssue: MenuBarHoverPermissionIssue? = nil
     @Published public private(set) var isBusy: Bool = false
-    @Published public private(set) var desiredStatePendingPermission: Bool = false
+    @Published public private(set) var desiredStatePendingPermission: Bool? = nil
 
     private let service: MenuBarHoverService
+    private var mutationGeneration: UInt64 = 0
 
     public init(service: MenuBarHoverService = MenuBarHoverService()) {
         self.service = service
     }
 
-    /// Reads current macOS state without prompting or modifying any file.
-    public func refreshReadOnly(configuredEnabled: Bool) {
+    /// Reads current macOS state off the main actor without prompting or modifying any file.
+    /// Returns the live system value when readable so `AppState` can keep persisted config in sync.
+    @discardableResult
+    public func refreshReadOnly(configuredEnabled: Bool) async -> Bool? {
+        guard !isBusy else { return nil }
+        let startGeneration = mutationGeneration
         MenuBarHoverAccess.restoreBookmark()
-        switch service.readState() {
+        let svc = self.service
+        let result = await Task.detached(priority: .utility) {
+            svc.readState()
+        }.value
+
+        // Discard stale read results if a write started or finished while the read was in flight.
+        guard !isBusy && mutationGeneration == startGeneration else {
+            return nil
+        }
+
+        switch result {
         case .value(let actual):
             isEnabled = actual
             permissionIssue = nil
-            desiredStatePendingPermission = false
+            desiredStatePendingPermission = nil
+            return actual
         case .notSet:
             isEnabled = false
             permissionIssue = nil
-            desiredStatePendingPermission = false
+            desiredStatePendingPermission = nil
+            return false
         case .permissionRequired:
             isEnabled = configuredEnabled
             permissionIssue = .needsScopedAccess
+            if desiredStatePendingPermission == nil {
+                desiredStatePendingPermission = configuredEnabled
+            }
+            return nil
+        case .failed(let detail):
+            isEnabled = configuredEnabled
+            permissionIssue = .commandFailed(detail)
+            return nil
         }
     }
 
-    /// Applies `true` (write `-bool true`) or `false` (delete key to restore macOS default).
-    /// Automatically asks for scoped folder access when macOS rejects the change due to missing permission.
+    /// Applies `true` (`write -g ... -bool true`) or `false` (`delete -g ...` to restore macOS default).
+    /// Automatically asks for scoped file access when macOS rejects the change due to missing permission.
     @discardableResult
-    public func setEnabled(_ targetEnabled: Bool) -> Bool {
+    public func setEnabled(_ targetEnabled: Bool) async -> Bool {
+        guard !isBusy else { return false }
         isBusy = true
-        defer { isBusy = false }
+        mutationGeneration &+= 1
+        defer {
+            mutationGeneration &+= 1
+            isBusy = false
+        }
 
         MenuBarHoverAccess.restoreBookmark()
-        let firstAttempt = apply(targetEnabled)
+        let firstAttempt = await runApplyOffMain(targetEnabled)
 
         switch firstAttempt {
         case .applied(let appliedEnabled):
             isEnabled = appliedEnabled
             permissionIssue = nil
-            desiredStatePendingPermission = false
+            desiredStatePendingPermission = nil
             return true
 
         case .permissionRequired:
@@ -332,68 +395,74 @@ public final class MenuBarHoverRuntime: ObservableObject {
                 return false
             }
 
-            let secondAttempt = apply(targetEnabled)
-            switch secondAttempt {
-            case .applied(let appliedEnabled):
-                isEnabled = appliedEnabled
-                permissionIssue = nil
-                desiredStatePendingPermission = false
-                return true
-            case .permissionRequired:
-                permissionIssue = .needsFullDiskAccess
-                return false
-            case .failed:
-                permissionIssue = .needsFullDiskAccess
-                return false
-            }
+            let secondAttempt = await runApplyOffMain(targetEnabled)
+            return handleFinalAttempt(secondAttempt, fallbackTarget: targetEnabled)
 
-        case .failed:
+        case .failed(let detail):
             desiredStatePendingPermission = targetEnabled
-            permissionIssue = .needsFullDiskAccess
+            permissionIssue = .commandFailed(detail)
             return false
         }
     }
 
     @discardableResult
-    public func grantScopedAccessAndRetry() -> Bool {
-        let target = desiredStatePendingPermission
+    public func grantScopedAccessAndRetry(fallbackTarget: Bool) async -> Bool {
+        let target = desiredStatePendingPermission ?? fallbackTarget
+        desiredStatePendingPermission = target
         guard MenuBarHoverAccess.requestScopedAccess() else {
             permissionIssue = .needsScopedAccess
             return false
         }
-        return retryWithoutPrompt(targetEnabled: target)
+        return await retryWithoutPrompt(targetEnabled: target)
     }
 
     @discardableResult
-    public func retryPendingAction() -> Bool {
-        retryWithoutPrompt(targetEnabled: desiredStatePendingPermission)
+    public func retryPendingAction(fallbackTarget: Bool) async -> Bool {
+        let target = desiredStatePendingPermission ?? fallbackTarget
+        desiredStatePendingPermission = target
+        return await retryWithoutPrompt(targetEnabled: target)
     }
 
     public func openPrivacySettings() {
         MenuBarHoverAccess.openFullDiskAccessSettings()
     }
 
-    private func retryWithoutPrompt(targetEnabled: Bool) -> Bool {
+    private func retryWithoutPrompt(targetEnabled: Bool) async -> Bool {
+        guard !isBusy else { return false }
         isBusy = true
-        defer { isBusy = false }
+        mutationGeneration &+= 1
+        defer {
+            mutationGeneration &+= 1
+            isBusy = false
+        }
 
         MenuBarHoverAccess.restoreBookmark()
-        switch apply(targetEnabled) {
+        let attempt = await runApplyOffMain(targetEnabled)
+        return handleFinalAttempt(attempt, fallbackTarget: targetEnabled)
+    }
+
+    private func handleFinalAttempt(_ attempt: MenuBarHoverApplyResult, fallbackTarget: Bool) -> Bool {
+        switch attempt {
         case .applied(let appliedEnabled):
             isEnabled = appliedEnabled
             permissionIssue = nil
-            desiredStatePendingPermission = false
+            desiredStatePendingPermission = nil
             return true
         case .permissionRequired:
+            desiredStatePendingPermission = fallbackTarget
             permissionIssue = .needsFullDiskAccess
             return false
-        case .failed:
-            permissionIssue = .needsFullDiskAccess
+        case .failed(let detail):
+            desiredStatePendingPermission = fallbackTarget
+            permissionIssue = .commandFailed(detail)
             return false
         }
     }
 
-    private func apply(_ enabled: Bool) -> MenuBarHoverApplyResult {
-        enabled ? service.enable() : service.restoreDefault()
+    private func runApplyOffMain(_ enabled: Bool) async -> MenuBarHoverApplyResult {
+        let svc = self.service
+        return await Task.detached(priority: .userInitiated) {
+            enabled ? svc.enable() : svc.restoreDefault()
+        }.value
     }
 }
