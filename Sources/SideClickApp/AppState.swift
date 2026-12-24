@@ -14,6 +14,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
     case appWheel
     case automations
     case focusAndShield
+    case macConsole
     case settings
     // Future slot: case touchpad
 
@@ -26,6 +27,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .appWheel: return StudioV2Strings.text(.wsAppWheel)
         case .automations: return StudioV2Strings.text(.wsAutomations)
         case .focusAndShield: return StudioV2Strings.text(.wsFocusAndShield)
+        case .macConsole: return MacConsoleStrings.text(.workspaceTitle)
         case .settings: return StudioV2Strings.text(.wsSettings)
         }
     }
@@ -37,6 +39,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .appWheel: return StudioV2Strings.text(.wsAppWheelSubtitle)
         case .automations: return StudioV2Strings.text(.wsAutomationsSubtitle)
         case .focusAndShield: return StudioV2Strings.text(.wsFocusAndShieldSubtitle)
+        case .macConsole: return MacConsoleStrings.text(.workspaceSubtitle)
         case .settings: return StudioV2Strings.text(.wsSettingsSubtitle)
         }
     }
@@ -48,6 +51,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .appWheel: return "dial.medium.fill"
         case .automations: return "hand.draw"
         case .focusAndShield: return "macwindow.on.rectangle"
+        case .macConsole: return "macbook"
         case .settings: return "gearshape"
         }
     }
@@ -213,6 +217,8 @@ public final class AppState: ObservableObject {
                 case .exceptions: selectedTab = .exceptions
                 case .protectionIndicator: selectedTab = .protectionIndicator
                 }
+            case .macConsole:
+                break
             case .settings:
                 switch settingsSubtab {
                 case .general: selectedTab = .general
@@ -286,6 +292,9 @@ public final class AppState: ObservableObject {
     public let logitechController: LogitechOptionalController
     public let protectionIndicatorRuntime: ProtectionOverrideRuntime
     public let menuBarHoverRuntime: MenuBarHoverRuntime
+    public let macConsoleRuntime: MacConsoleRuntime
+    public let mirrorCameraController: MirrorCameraController
+    public let flashlightController: FlashlightOverlayController
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -335,6 +344,9 @@ public final class AppState: ObservableObject {
         self.logitechController = LogitechOptionalController(config: loaded.logitechOptional)
         self.protectionIndicatorRuntime = ProtectionOverrideRuntime()
         self.menuBarHoverRuntime = MenuBarHoverRuntime()
+        self.macConsoleRuntime = MacConsoleRuntime()
+        self.mirrorCameraController = MirrorCameraController()
+        self.flashlightController = FlashlightOverlayController()
 
         if !initialPermissions.minimumGranted {
             self.selectedTab = .permissions
@@ -434,6 +446,9 @@ public final class AppState: ObservableObject {
         gestureCompassHUDController.dismiss(animated: false)
         pointerControlManager.restoreSystemDefaults()
         protectionIndicatorRuntime.stopAllWatchers()
+        mirrorCameraController.stop()
+        flashlightController.turnOff()
+        macConsoleRuntime.shutdown()
         hudController.dismiss(animated: false)
         eventTapManager.stop()
 

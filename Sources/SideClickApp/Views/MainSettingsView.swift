@@ -262,6 +262,8 @@ struct MainSettingsView: View {
             AutomationsWorkspaceView()
         case .focusAndShield:
             FocusAndShieldWorkspaceView()
+        case .macConsole:
+            MacConsoleWorkspaceView()
         case .settings:
             StudioSettingsWorkspaceView()
         }

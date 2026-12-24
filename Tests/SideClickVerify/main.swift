@@ -2063,6 +2063,59 @@ do {
         }
     }
     check(mbhLocOK, "MenuBarHoverStrings: all 8 languages non-empty and free of technical jargon")
+
+    // System Tools / Mac Console tests
+    let mcBytesOK = MacConsoleBytesFormatter.format(512, unit: .file) == "512 B"
+        && MacConsoleBytesFormatter.format(2_500_000_000, unit: .file) == "2.5 GB"
+        && MacConsoleBytesFormatter.format(1_024 * 1_024 * 1_024, unit: .memory) == "1.0 GB"
+        && MacConsoleBytesFormatter.fraction(8 * 1_024 * 1_024 * 1_024, of: 16 * 1_024 * 1_024 * 1_024, unit: .memory) == "8.0 / 16 GB"
+    check(mcBytesOK, "MacConsoleBytesFormatter: binary memory and decimal file units accurate")
+
+    let tickA = MacConsoleCPUTicks(user: 100, system: 50, idle: 850, nice: 0)
+    let tickB = MacConsoleCPUTicks(user: 150, system: 75, idle: 1025, nice: 0)
+    let wrapBefore = MacConsoleCPUTicks(user: UInt32.max - 10, system: 0, idle: UInt32.max - 10, nice: 0)
+    let wrapAfter = MacConsoleCPUTicks(user: 9, system: 0, idle: 9, nice: 0)
+    check(
+        abs(tickB.usage(since: tickA) - 0.3) < 0.001 &&
+        abs(wrapAfter.usage(since: wrapBefore) - 0.5) < 0.001 &&
+        tickA.usage(since: tickA) == 0,
+        "MacConsoleCPUTicks: delta math and 32-bit wraparound verified"
+    )
+
+    let mcRoot = FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-mc-verify-\(UUID().uuidString)", isDirectory: true)
+    let mcInside = mcRoot.appendingPathComponent("Caches/app", isDirectory: true)
+    let mcOutside = FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-outside-verify-\(UUID().uuidString)", isDirectory: true)
+    let mcLink = mcRoot.appendingPathComponent("Caches/link", isDirectory: true)
+    try FileManager.default.createDirectory(at: mcInside, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: mcOutside, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: mcLink, withDestinationURL: mcOutside)
+    defer {
+        try? FileManager.default.removeItem(at: mcRoot)
+        try? FileManager.default.removeItem(at: mcOutside)
+    }
+    let mcRecentFile = mcInside.appendingPathComponent("active.tmp")
+    try Data(repeating: 1, count: 4096).write(to: mcRecentFile)
+    let mcRecentNil = MacConsoleStorageService.idleDirectorySize(at: mcInside, now: Date(), recentThreshold: 600) == nil
+    try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-3600)], ofItemAtPath: mcRecentFile.path)
+    let mcOldSize = (MacConsoleStorageService.idleDirectorySize(at: mcInside, now: Date(), recentThreshold: 600) ?? 0) > 0
+    check(
+        MacConsoleStorageService.isPlainDirectory(mcInside, inside: mcRoot) &&
+        !MacConsoleStorageService.isPlainDirectory(mcOutside, inside: mcRoot) &&
+        !MacConsoleStorageService.isPlainDirectory(mcLink, inside: mcRoot) &&
+        mcRecentNil && mcOldSize,
+        "MacConsoleStorageService: symlink/root boundary checks and idle-threshold size checks verified"
+    )
+
+    let mcForbidden = ["IOPMAssertion", "CoreDock", "SLSSetMenuBar", "rusage", "CGEvent", "event tap", "bundle ID"]
+    let mcLocOK = AppLanguage.allCases.allSatisfy { lang in
+        MacConsoleStringKey.allCases.allSatisfy { key in
+            let txt = MacConsoleStrings.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines)
+            return !txt.isEmpty
+                && mcForbidden.allSatisfy { !txt.localizedCaseInsensitiveContains($0) }
+                && txt.range(of: #"\bPID\b"#, options: [.regularExpression, .caseInsensitive]) == nil
+        }
+    }
+    check(mcLocOK, "MacConsoleStrings: all 8 languages non-empty and free of technical jargon")
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

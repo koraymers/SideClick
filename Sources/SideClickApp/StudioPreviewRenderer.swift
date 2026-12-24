@@ -108,6 +108,10 @@ enum StudioPreviewRenderer {
             state.selectedWorkspace = .focusAndShield
             render("07_focus_and_shield_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
 
+            state.macConsoleRuntime.seedPreviewSample()
+            state.selectedWorkspace = .macConsole
+            render("10_mac_console_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
+
             state.selectedWorkspace = .settings
             render("08_settings_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
 
