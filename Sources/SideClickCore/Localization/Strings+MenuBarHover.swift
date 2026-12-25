@@ -18,7 +18,6 @@ public enum MenuBarHoverStringKey: String, CaseIterable, Sendable {
     case grantAccessButton
     case openPrivacyButton
     case retryButton
-    case restoreDefaultButton
     case panelPrompt
 }
 
@@ -60,7 +59,6 @@ public enum MenuBarHoverStrings: Sendable {
         case .grantAccessButton: return "Grant Access"
         case .openPrivacyButton: return "Open Privacy Settings"
         case .retryButton: return "Try Again"
-        case .restoreDefaultButton: return "Restore Default"
         case .panelPrompt: return "Allow"
         }
     }
@@ -83,7 +81,6 @@ public enum MenuBarHoverStrings: Sendable {
         case .grantAccessButton: return "İzin Ver"
         case .openPrivacyButton: return "Gizlilik Ayarlarını Aç"
         case .retryButton: return "Tekrar Dene"
-        case .restoreDefaultButton: return "Varsayılana Dön"
         case .panelPrompt: return "İzin Ver"
         }
     }
@@ -106,7 +103,6 @@ public enum MenuBarHoverStrings: Sendable {
         case .grantAccessButton: return "Conceder acceso"
         case .openPrivacyButton: return "Abrir privacidad"
         case .retryButton: return "Reintentar"
-        case .restoreDefaultButton: return "Restaurar"
         case .panelPrompt: return "Permitir"
         }
     }
@@ -129,7 +125,6 @@ public enum MenuBarHoverStrings: Sendable {
         case .grantAccessButton: return "授予权限"
         case .openPrivacyButton: return "打开隐私设置"
         case .retryButton: return "重试"
-        case .restoreDefaultButton: return "恢复默认"
         case .panelPrompt: return "允许"
         }
     }
@@ -152,7 +147,6 @@ public enum MenuBarHoverStrings: Sendable {
         case .grantAccessButton: return "Zugriff erlauben"
         case .openPrivacyButton: return "Datenschutz öffnen"
         case .retryButton: return "Erneut versuchen"
-        case .restoreDefaultButton: return "Zurücksetzen"
         case .panelPrompt: return "Erlauben"
         }
     }
@@ -175,7 +169,6 @@ public enum MenuBarHoverStrings: Sendable {
         case .grantAccessButton: return "Autoriser l'accès"
         case .openPrivacyButton: return "Ouvrir Confidentialité"
         case .retryButton: return "Réessayer"
-        case .restoreDefaultButton: return "Rétablir"
         case .panelPrompt: return "Autoriser"
         }
     }
@@ -198,7 +191,6 @@ public enum MenuBarHoverStrings: Sendable {
         case .grantAccessButton: return "Concedi accesso"
         case .openPrivacyButton: return "Apri Privacy"
         case .retryButton: return "Riprova"
-        case .restoreDefaultButton: return "Ripristina"
         case .panelPrompt: return "Consenti"
         }
     }
@@ -221,7 +213,6 @@ public enum MenuBarHoverStrings: Sendable {
         case .grantAccessButton: return "Предоставить доступ"
         case .openPrivacyButton: return "Открыть Конфиденциальность"
         case .retryButton: return "Повторить"
-        case .restoreDefaultButton: return "Сбросить"
         case .panelPrompt: return "Разрешить"
         }
     }

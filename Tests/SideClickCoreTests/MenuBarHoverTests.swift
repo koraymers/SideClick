@@ -9,10 +9,7 @@ struct MenuBarHoverTests {
         #expect(MenuBarHoverService.enableArguments == [
             "write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "true"
         ])
-        #expect(MenuBarHoverService.disableWriteArguments == [
-            "write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "false"
-        ])
-        #expect(MenuBarHoverService.restoreDefaultArguments == [
+        #expect(MenuBarHoverService.disableArguments == [
             "delete", "-g", "MenuBarShowMenuItemsOnHover"
         ])
         #expect(MenuBarHoverService.readArguments == [
@@ -20,41 +17,36 @@ struct MenuBarHoverTests {
         ])
     }
 
-    @Test("restoreDefault writes false, deletes key, and triggers MenuBar reloader")
-    func restoreWritesFalseDeletesAndReloads() {
+    @Test("enable and disable each execute only their single exact defaults command")
+    func singleCommandEnableAndDisable() {
         final class Recorder: @unchecked Sendable {
             private let lock = NSLock()
             var commands: [[String]] = []
-            var reloadCount = 0
             func append(_ cmd: [String]) { lock.lock(); commands.append(cmd); lock.unlock() }
-            func markReload() { lock.lock(); reloadCount += 1; lock.unlock() }
         }
         let rec = Recorder()
-        let service = MenuBarHoverService(
-            runner: { args in
-                rec.append(args)
-                return MenuBarDefaultsOutput(exitCode: 0)
-            },
-            reloader: { rec.markReload() }
-        )
-        #expect(service.restoreDefault() == .applied(enabled: false))
+        let service = MenuBarHoverService { args in
+            rec.append(args)
+            return MenuBarDefaultsOutput(exitCode: 0)
+        }
+        #expect(service.enable() == .applied(enabled: true))
+        #expect(service.disable() == .applied(enabled: false))
         #expect(rec.commands == [
-            MenuBarHoverService.disableWriteArguments,
-            MenuBarHoverService.restoreDefaultArguments
+            MenuBarHoverService.enableArguments,
+            MenuBarHoverService.disableArguments
         ])
-        #expect(rec.reloadCount == 1)
     }
 
-    @Test("Enable and restoreDefault handle success, missing key, permission denied, and errors")
+    @Test("Enable and disable handle success, missing key, permission denied, and errors")
     func applyResults() {
         let okService = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0) }
         #expect(okService.enable() == .applied(enabled: true))
-        #expect(okService.restoreDefault() == .applied(enabled: false))
+        #expect(okService.disable() == .applied(enabled: false))
 
         let missingKeyService = MenuBarHoverService { _ in
             MenuBarDefaultsOutput(exitCode: 1, stderr: "Domain (kCFPreferencesAnyApplication) not found.")
         }
-        #expect(missingKeyService.restoreDefault() == .applied(enabled: false))
+        #expect(missingKeyService.disable() == .applied(enabled: false))
 
         let permService = MenuBarHoverService { _ in
             MenuBarDefaultsOutput(exitCode: 1, stderr: "Could not write domain kCFPreferencesAnyApplication; Operation not permitted")
@@ -62,8 +54,8 @@ struct MenuBarHoverTests {
         if case .permissionRequired = permService.enable() {} else {
             Issue.record("Expected permissionRequired on enable")
         }
-        if case .permissionRequired = permService.restoreDefault() {} else {
-            Issue.record("Expected permissionRequired on restoreDefault")
+        if case .permissionRequired = permService.disable() {} else {
+            Issue.record("Expected permissionRequired on disable")
         }
 
         let failService = MenuBarHoverService { _ in
@@ -71,6 +63,9 @@ struct MenuBarHoverTests {
         }
         if case .failed = failService.enable() {} else {
             Issue.record("Expected failed on generic non-zero exit")
+        }
+        if case .failed = failService.disable() {} else {
+            Issue.record("Expected failed on generic non-zero exit for disable")
         }
     }
 
