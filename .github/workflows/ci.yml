@@ -22,6 +22,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Select Xcode 26+ (Swift 6.2)
+        run: |
+          XCODE_APP="$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -n "$XCODE_APP" ]]; then
+            echo "Selecting $XCODE_APP"
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          else
+            echo "No Xcode 26+ found; installed Xcode bundles:"
+            for app in /Applications/Xcode*.app; do
+              echo "  $app -> $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || echo unknown)"
+            done
+            exit 1
+          fi
+
       - name: Print Swift toolchain version
         run: swift --version
 
