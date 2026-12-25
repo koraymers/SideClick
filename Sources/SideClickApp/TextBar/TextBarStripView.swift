@@ -320,7 +320,7 @@ final class TextBarPanelController {
             }
         }
 
-        let hosting = NSHostingView(rootView: content)
+        let hosting = TextBarClickThroughHostingView(rootView: content)
         panel.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
         let fitting = hosting.fittingSize
@@ -420,7 +420,7 @@ final class TextBarPanelController {
         }
 
         let subPanel = ensureSubmenuPanel()
-        let host = NSHostingView(rootView: TextBarSubmenuHostView(runtime: runtime, items: items, onSelect: { [weak self] actionID in
+        let host = TextBarClickThroughHostingView(rootView: TextBarSubmenuHostView(runtime: runtime, items: items, onSelect: { [weak self] actionID in
             self?.closeSubmenu()
             runtime.runAction(id: actionID)
         }, onHoverChanged: { [weak self] hovering in
@@ -438,8 +438,8 @@ final class TextBarPanelController {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         var x = parentPanel.frame.midX - size.width / 2
         x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
-        let belowY = parentPanel.frame.minY - size.height + 6
-        let aboveY = parentPanel.frame.maxY - 6
+        let belowY = parentPanel.frame.minY - size.height + 12
+        let aboveY = parentPanel.frame.maxY - 12
         let y = (belowY >= visible.minY + 8) ? belowY : min(aboveY, visible.maxY - size.height - 8)
 
         subPanel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
@@ -506,7 +506,7 @@ final class TextBarPanelController {
             backing: .buffered,
             defer: false
         )
-        p.level = .statusBar
+        p.level = .popUpMenu
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
@@ -630,40 +630,48 @@ private struct TextBarSubmenuHostView: View {
             metrics: metrics
         )
 
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(items, id: \.id) { item in
-                    let isHovered = (hoveredID == item.id)
-                    let nativeHover = runtime.liveTextBarConfig.theme == .nativeMenu && isHovered
-                    Button {
-                        onSelect(item.id)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: item.icon)
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(nativeHover ? .white : bt.foregroundSecondary)
-                                .frame(width: 18)
-                            Text(item.title)
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(nativeHover ? .white : bt.foregroundPrimary)
-                                .lineLimit(1)
-                            Spacer(minLength: 4)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 28)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isHovered ? bt.hoverFill : Color.clear)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        let contentStack = VStack(alignment: .leading, spacing: 2) {
+            ForEach(items, id: \.id) { item in
+                let isHovered = (hoveredID == item.id)
+                let nativeHover = runtime.liveTextBarConfig.theme == .nativeMenu && isHovered
+                Button {
+                    onSelect(item.id)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: item.icon)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(nativeHover ? .white : bt.foregroundSecondary)
+                            .frame(width: 18)
+                        Text(item.title)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(nativeHover ? .white : bt.foregroundPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
                     }
-                    .buttonStyle(.plain)
-                    .onHover { hovering in
-                        hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
-                    }
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(isHovered ? bt.hoverFill : Color.clear)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
                 }
             }
-            .padding(6)
+        }
+        .padding(6)
+
+        Group {
+            if items.count <= 10 {
+                contentStack
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    contentStack
+                }
+            }
         }
         .background {
             ZStack {
@@ -689,5 +697,11 @@ private struct TextBarSubmenuHostView: View {
             onHoverChanged(hovering)
         }
         .environment(\.colorScheme, bt.forcedColorScheme ?? (studioTokens.isDark ? .dark : .light))
+    }
+}
+
+private final class TextBarClickThroughHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
     }
 }

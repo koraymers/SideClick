@@ -117,6 +117,32 @@ extension TextBarStrings {
         }
     }
 
+    public static func translateEmptyInputError(language: AppLanguage = AppLanguage.current) -> String {
+        switch language {
+        case .english: return "Select some text first to translate."
+        case .turkish: return "Çevirmek için önce bir metin seçin."
+        case .spanish: return "Selecciona primero un texto para traducir."
+        case .simplifiedChinese: return "请先选择要翻译的文本。"
+        case .german: return "Wähle zuerst einen Text zum Übersetzen aus."
+        case .french: return "Sélectionnez d’abord du texte à traduire."
+        case .italian: return "Seleziona prima del testo da tradurre."
+        case .russian: return "Сначала выделите текст для перевода."
+        }
+    }
+
+    public static func retryActionLabel(language: AppLanguage = AppLanguage.current) -> String {
+        switch language {
+        case .english: return "Try Again"
+        case .turkish: return "Tekrar Dene"
+        case .spanish: return "Reintentar"
+        case .simplifiedChinese: return "重试"
+        case .german: return "Erneut versuchen"
+        case .french: return "Réessayer"
+        case .italian: return "Riprova"
+        case .russian: return "Повторить"
+        }
+    }
+
     private struct LocalizedTuple: Sendable {
         let tr: String
         let es: String

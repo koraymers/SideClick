@@ -556,18 +556,65 @@ public final class TextBarRuntime: ObservableObject {
         }
     }
 
+    public func retryCurrentResultAction() {
+        guard let session = resultSession else { return }
+        let sourceText = session.originalText
+        if session.sourceActionID == "language.translate" {
+            runTranslateAction(
+                actionID: session.sourceActionID,
+                text: sourceText,
+                canReplace: session.canReplaceInSource
+            )
+        } else {
+            runAction(id: session.sourceActionID)
+        }
+    }
+
     private func runTranslateAction(actionID: String, text: String, canReplace: Bool) {
         let targetLang = AppLanguage.current
-        let detected = TextTranslationService.detectLanguageCode(for: text)
         let title = actionDisplayTitle(id: actionID)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !trimmed.isEmpty else {
+            presentError(
+                title: title,
+                message: TextBarStrings.translateEmptyInputError(),
+                original: text,
+                sourceActionID: actionID
+            )
+            return
+        }
+
+        let detected = TextTranslationService.detectLanguageCode(for: trimmed)
         let initialBadge = TextTranslationService.badgeText(sourceCode: detected, targetLanguage: targetLang)
         let allowOnline = liveTextBarConfig.allowOnlineActions
-        let targetName = targetLang.nativeName
+
+        guard allowOnline else {
+            resultGeneration &+= 1
+            activeAsyncTask?.cancel()
+            activeAsyncTask = nil
+            resultSession = TextBarResultSession(
+                title: title,
+                sourceBadge: initialBadge,
+                originalText: trimmed,
+                resultText: "",
+                isLoading: false,
+                errorMessage: TextBarStrings.translateOnlineNeededError(),
+                showCorrections: false,
+                canReplaceInSource: canReplace,
+                followUpDraft: "",
+                isAIAction: false,
+                sourceActionID: actionID,
+                needsOnlinePermission: true
+            )
+            resultController.show(near: activeContext?.mouseLocation ?? NSEvent.mouseLocation)
+            return
+        }
 
         presentLoading(
             title: title,
             sourceBadge: initialBadge,
-            original: text,
+            original: trimmed,
             showCorrections: false,
             canReplace: canReplace,
             isAI: false,
@@ -575,55 +622,32 @@ public final class TextBarRuntime: ObservableObject {
         )
 
         let gen = resultGeneration
-        let fallbackProvider = resolveAIProvider(preferredID: nil)
         activeAsyncTask?.cancel()
         activeAsyncTask = Task { [weak self] in
             guard let self else { return }
-            if allowOnline {
-                let outcome = await TextTranslationService.translate(
-                    text: text,
-                    targetLanguage: targetLang,
-                    allowOnlineActions: true
+            let outcome = await TextTranslationService.translate(
+                text: trimmed,
+                targetLanguage: targetLang,
+                allowOnlineActions: true
+            )
+            guard !Task.isCancelled, self.resultGeneration == gen else { return }
+            switch outcome {
+            case .success(let result):
+                self.finishAsyncResult(
+                    result.translatedText,
+                    sourceBadge: result.engineLabel,
+                    expectedGeneration: gen
                 )
-                guard !Task.isCancelled, self.resultGeneration == gen else { return }
-                switch outcome {
-                case .success(let result):
-                    self.finishAsyncResult(
-                        result.translatedText,
-                        sourceBadge: result.engineLabel,
-                        expectedGeneration: gen
-                    )
-                    return
-                case .failure:
-                    break
-                }
-            }
-
-            // Local Ollama (or enabled AI fallback when online is allowed)
-            if let provider = fallbackProvider,
-               (provider.kind == .ollamaLocal || allowOnline) {
-                let prompt = "Translate the following text into \(targetName). Return only the translation:\n\n{{selected_text}}"
-                let aiOutcome = await AIProviderService.runPrompt(
-                    prompt: prompt,
-                    selectedText: text,
-                    provider: provider,
-                    allowOnlineActions: allowOnline
-                )
-                guard !Task.isCancelled, self.resultGeneration == gen else { return }
-                if case .success(let output) = aiOutcome {
-                    self.finishAsyncResult(output, sourceBadge: provider.kind.localizedTitle(), expectedGeneration: gen)
-                    return
-                }
-            }
-
-            if allowOnline {
-                self.failAsyncResult(TextBarStrings.translateFailedError(), expectedGeneration: gen)
-            } else {
+            case .failure(.emptyInput):
+                self.failAsyncResult(TextBarStrings.translateEmptyInputError(), expectedGeneration: gen)
+            case .failure(.onlineActionsDisabled):
                 self.failAsyncResult(
                     TextBarStrings.translateOnlineNeededError(),
                     needsOnlinePermission: true,
                     expectedGeneration: gen
                 )
+            case .failure(.networkFailed):
+                self.failAsyncResult(TextBarStrings.translateFailedError(), expectedGeneration: gen)
             }
         }
     }

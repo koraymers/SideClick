@@ -65,6 +65,7 @@ final class TextBarSearchPanelController {
         p.backgroundColor = .clear
         p.hasShadow = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        p.hidesOnDeactivate = false
         p.becomesKeyOnlyIfNeeded = false
         self.panel = p
         return p

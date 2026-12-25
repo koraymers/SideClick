@@ -185,22 +185,56 @@ struct MainSettingsView: View {
         let showPaused = isControlsEnabled && appState.config.isPaused
 
         return VStack(alignment: .leading, spacing: 0) {
-            // Tier 1: Status dot + full single-line status label (152pt text budget)
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(status.color)
-                    .frame(width: 6, height: 6)
-                    .animation(statusColorAnim, value: deviceStatusTier)
-                    .accessibilityHidden(true)
+            // Tier 1: Status dot + full single-line status label (clickable when setup is needed)
+            if !isControlsEnabled {
+                Button {
+                    SideClickPermissionFlowBridge.shared.requestAccessibility()
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(status.color)
+                            .frame(width: 6, height: 6)
+                            .animation(statusColorAnim, value: deviceStatusTier)
+                            .accessibilityHidden(true)
 
-                Text(status.label)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(status.textColor)
-                    .contentTransition(.opacity)
-                    .animation(statusColorAnim, value: deviceStatusTier)
-                    .lineLimit(1)
+                        Text(status.label)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(status.textColor)
+                            .contentTransition(.opacity)
+                            .animation(statusColorAnim, value: deviceStatusTier)
+                            .lineLimit(1)
 
-                Spacer(minLength: 0)
+                        Spacer(minLength: 4)
+
+                        Image(systemName: "arrow.up.forward")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(status.textColor.opacity(0.85))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 24)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L10n.text(.mappingsOpenPermissions))
+                .accessibilityLabel(status.label)
+                .accessibilityHint(L10n.text(.mappingsOpenPermissions))
+            } else {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(status.color)
+                        .frame(width: 6, height: 6)
+                        .animation(statusColorAnim, value: deviceStatusTier)
+                        .accessibilityHidden(true)
+
+                    Text(status.label)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(status.textColor)
+                        .contentTransition(.opacity)
+                        .animation(statusColorAnim, value: deviceStatusTier)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 0)
+                }
             }
 
             Spacer().frame(height: SideClickTokens.Space.xxs)

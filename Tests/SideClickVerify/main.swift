@@ -2011,11 +2011,27 @@ do {
     )
 
     // Menu Bar Hover Reveal tests (-g / NSGlobalDomain)
+    final class MBHRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        var commands: [[String]] = []
+        var reloadCount = 0
+        func append(_ cmd: [String]) { lock.lock(); commands.append(cmd); lock.unlock() }
+        func markReload() { lock.lock(); reloadCount += 1; lock.unlock() }
+    }
+    let mbhRec = MBHRecorder()
+    let mbhSequenceSvc = MenuBarHoverService(
+        runner: { args in mbhRec.append(args); return MenuBarDefaultsOutput(exitCode: 0) },
+        reloader: { mbhRec.markReload() }
+    )
+    _ = mbhSequenceSvc.restoreDefault()
     check(
         MenuBarHoverService.enableArguments == ["write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "true"] &&
+        MenuBarHoverService.disableWriteArguments == ["write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "false"] &&
         MenuBarHoverService.restoreDefaultArguments == ["delete", "-g", "MenuBarShowMenuItemsOnHover"] &&
-        MenuBarHoverService.readArguments == ["read", "-g", "MenuBarShowMenuItemsOnHover"],
-        "MenuBarHoverService: exact defaults -g arguments verified"
+        MenuBarHoverService.readArguments == ["read", "-g", "MenuBarShowMenuItemsOnHover"] &&
+        mbhRec.commands == [MenuBarHoverService.disableWriteArguments, MenuBarHoverService.restoreDefaultArguments] &&
+        mbhRec.reloadCount == 1,
+        "MenuBarHoverService: exact defaults -g arguments + write-false -> delete -> reload sequence verified"
     )
     let mbhOk = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0) }
     let mbhMissing = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 1, stderr: "Domain (kCFPreferencesAnyApplication) not found.") }
@@ -2396,8 +2412,19 @@ do {
         zhURL?.absoluteString.contains("tl=zh-CN") == true &&
         TextTranslationService.buildGoogleTranslateURL(text: "   ", targetLanguage: .turkish) == nil &&
         parsedTranslate?.translatedText == "Merhaba dünya!" &&
-        parsedTranslate?.detectedSourceCode == "en",
-        "TextBarCatalog & TextTranslationService: 36 actions/5 groups/7 categories localized in 8 languages + Google Translate URL/parser verified"
+        parsedTranslate?.detectedSourceCode == "en" &&
+        TextTranslationService.buildClients5URL(text: "Good morning", targetLanguage: .turkish)?.host == "clients5.google.com" &&
+        TextTranslationService.parseClients5Response(Data(#"[["Günaydın","en"]]"#.utf8))?.translatedText == "Günaydın" &&
+        TextTranslationService.buildMyMemoryURL(text: "Good morning", sourceCode: "en", targetLanguage: .turkish)?.host == "api.mymemory.translated.net" &&
+        TextTranslationService.parseMyMemoryResponse(Data(#"{"responseStatus":200,"responseData":{"translatedText":"Günaydın"}}"#.utf8))?.translatedText == "Günaydın" &&
+        TextTranslationService.parseMyMemoryResponse(Data(#"{"responseStatus":200,"responseData":{"translatedText":"MYMEMORY WARNING: LIMIT"}}"#.utf8)) == nil &&
+        StudioV2Strings.text(.noDeviceConnected, language: .turkish) == "Aygıt bağlı değil" &&
+        AppLanguage.allCases.allSatisfy {
+            !TextBarStrings.translateEmptyInputError(language: $0).isEmpty &&
+            !TextBarStrings.retryActionLabel(language: $0).isEmpty &&
+            !StudioV2Strings.text(.noDeviceConnected, language: $0).isEmpty
+        },
+        "TextBarCatalog & TextTranslationService: 36 actions/5 groups/7 categories localized in 8 languages + 3-engine URL/parser & noDeviceConnected verified"
     )
 } catch {
     failed += 1

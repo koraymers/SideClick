@@ -162,9 +162,9 @@ struct StudioSettingsWorkspaceView: View {
                     tokens: tokens
                 ) {
                     SCStatusPill(
-                        title: appState.detectedPrimaryMouse != nil ? L10n.text(.active) : StudioV2Strings.text(.setupNeeded),
-                        color: appState.detectedPrimaryMouse != nil ? tokens.statusPositive : tokens.statusWarning,
-                        textColor: appState.detectedPrimaryMouse != nil ? tokens.statusPositiveText : tokens.statusWarningText,
+                        title: appState.detectedPrimaryMouse != nil ? L10n.text(.active) : StudioV2Strings.text(.noDeviceConnected),
+                        color: appState.detectedPrimaryMouse != nil ? tokens.statusPositive : tokens.textSecondary,
+                        textColor: appState.detectedPrimaryMouse != nil ? tokens.statusPositiveText : tokens.textSecondary,
                         tokens: tokens
                     )
                 }

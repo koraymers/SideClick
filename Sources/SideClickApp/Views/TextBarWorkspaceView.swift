@@ -56,12 +56,29 @@ struct TextBarWorkspaceView: View {
                     tokens: tokens
                 ) {
                     HStack(spacing: 10) {
-                        SCStatusPill(
-                            title: status.title,
-                            color: status.color,
-                            textColor: status.textColor,
-                            tokens: tokens
-                        )
+                        if !appState.permissionStatus.minimumGranted {
+                            Button {
+                                SideClickPermissionFlowBridge.shared.requestAccessibility()
+                            } label: {
+                                SCStatusPill(
+                                    title: status.title,
+                                    color: status.color,
+                                    textColor: status.textColor,
+                                    tokens: tokens
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .help(L10n.text(.mappingsOpenPermissions))
+                            .accessibilityLabel(status.title)
+                            .accessibilityHint(L10n.text(.mappingsOpenPermissions))
+                        } else {
+                            SCStatusPill(
+                                title: status.title,
+                                color: status.color,
+                                textColor: status.textColor,
+                                tokens: tokens
+                            )
+                        }
                         Toggle("", isOn: textBarBinding.isEnabled)
                             .labelsHidden()
                             .toggleStyle(.switch)

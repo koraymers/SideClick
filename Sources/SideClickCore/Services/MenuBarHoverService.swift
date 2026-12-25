@@ -49,22 +49,39 @@ public struct MenuBarHoverService: Sendable {
     public static let enableArguments: [String] = [
         "write", domainFlag, preferenceKey, "-bool", "true"
     ]
+    public static let disableWriteArguments: [String] = [
+        "write", domainFlag, preferenceKey, "-bool", "false"
+    ]
     public static let restoreDefaultArguments: [String] = [
         "delete", domainFlag, preferenceKey
+    ]
+    public static let legacyContainerDeleteArguments: [String] = [
+        "-container", "com.apple.MenuBar", "delete", "com.apple.MenuBar", preferenceKey
     ]
     public static let readArguments: [String] = [
         "read", domainFlag, preferenceKey
     ]
 
     private let runner: MenuBarDefaultsRunner
+    private let reloader: @Sendable () -> Void
 
-    public init(runner: @escaping MenuBarDefaultsRunner = MenuBarHoverService.runLiveDefaults) {
+    public init() {
+        self.runner = Self.runLiveDefaults
+        self.reloader = Self.reloadMenuBarAfterRestore
+    }
+
+    public init(
+        runner: @escaping MenuBarDefaultsRunner,
+        reloader: @escaping @Sendable () -> Void = {}
+    ) {
         self.runner = runner
+        self.reloader = reloader
     }
 
     public func enable() -> MenuBarHoverApplyResult {
         let output = runner(Self.enableArguments)
         if output.exitCode == 0 {
+            CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
             return .applied(enabled: true)
         }
         let message = Self.combinedMessage(output)
@@ -75,18 +92,56 @@ public struct MenuBarHoverService: Sendable {
     }
 
     public func restoreDefault() -> MenuBarHoverApplyResult {
+        // Step 1: Write explicit `false` so cfprefsd broadcasts a concrete OFF update to MenuBarAgent.
+        let writeFalse = runner(Self.disableWriteArguments)
+        if writeFalse.exitCode != 0 {
+            let writeMessage = Self.combinedMessage(writeFalse)
+            if Self.isPermissionError(writeMessage) {
+                return .permissionRequired(detail: writeMessage)
+            }
+        }
+
+        // Step 2: Delete the key to restore macOS's factory default state.
         let output = runner(Self.restoreDefaultArguments)
         if output.exitCode == 0 {
+            reloader()
             return .applied(enabled: false)
         }
         let message = Self.combinedMessage(output)
         if Self.isMissingKeyOrDomain(message) {
+            reloader()
             return .applied(enabled: false)
         }
         if Self.isPermissionError(message) {
             return .permissionRequired(detail: message)
         }
         return .failed(detail: message)
+    }
+
+    /// Flushes preferences, clears any legacy container key, and cleanly reloads `MenuBarAgent`
+    /// so macOS immediately restores standard Menu Bar behavior when switched off.
+    public static func reloadMenuBarAfterRestore() {
+        _ = runLiveDefaults(arguments: legacyContainerDeleteArguments, timeout: 2.0)
+        CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
+
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").isEmpty else {
+            return
+        }
+        let killProc = Process()
+        killProc.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+        killProc.arguments = ["MenuBarAgent"]
+        killProc.standardOutput = Pipe()
+        killProc.standardError = Pipe()
+        let done = DispatchSemaphore(value: 0)
+        killProc.terminationHandler = { _ in done.signal() }
+        do {
+            try killProc.run()
+            if done.wait(timeout: .now() + 2.0) == .timedOut, killProc.isRunning {
+                killProc.terminate()
+            }
+        } catch {
+            // Best-effort refresh only; preference write/delete already succeeded.
+        }
     }
 
     public func readState() -> MenuBarHoverReadResult {

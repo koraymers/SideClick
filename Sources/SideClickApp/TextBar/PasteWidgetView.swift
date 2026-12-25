@@ -75,6 +75,7 @@ final class PasteWidgetPanelController {
         p.backgroundColor = .clear
         p.hasShadow = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        p.hidesOnDeactivate = false
         self.panel = p
         return p
     }

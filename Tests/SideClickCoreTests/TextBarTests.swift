@@ -241,5 +241,27 @@ struct TextBarTests {
 
         let blocked = await TextTranslationService.translate(text: "Hello", targetLanguage: .turkish, allowOnlineActions: false)
         #expect(blocked == .failure(.onlineActionsDisabled))
+
+        // Clients5 & MyMemory builders + parsers
+        let c5URL = TextTranslationService.buildClients5URL(text: "Good morning", targetLanguage: .turkish)
+        #expect(c5URL?.host == "clients5.google.com")
+        #expect(c5URL?.absoluteString.contains("tl=tr") == true)
+        let c5Parsed = TextTranslationService.parseClients5Response(Data(#"[["Günaydın","en"]]"#.utf8))
+        #expect(c5Parsed?.translatedText == "Günaydın")
+        #expect(c5Parsed?.detectedSourceCode == "en")
+
+        let mmURL = TextTranslationService.buildMyMemoryURL(text: "Good morning", sourceCode: "en", targetLanguage: .turkish)
+        #expect(mmURL?.host == "api.mymemory.translated.net")
+        let mmParsed = TextTranslationService.parseMyMemoryResponse(Data(#"{"responseStatus":200,"responseData":{"translatedText":"Günaydın"}}"#.utf8))
+        #expect(mmParsed?.translatedText == "Günaydın")
+        let mmWarn = TextTranslationService.parseMyMemoryResponse(Data(#"{"responseStatus":200,"responseData":{"translatedText":"MYMEMORY WARNING: LIMIT EXCEEDED"}}"#.utf8))
+        #expect(mmWarn == nil)
+
+        for lang in AppLanguage.allCases {
+            #expect(!TextBarStrings.translateEmptyInputError(language: lang).isEmpty)
+            #expect(!TextBarStrings.retryActionLabel(language: lang).isEmpty)
+            #expect(!StudioV2Strings.text(.noDeviceConnected, language: lang).isEmpty)
+        }
+        #expect(StudioV2Strings.text(.noDeviceConnected, language: .turkish) == "Aygıt bağlı değil")
     }
 }

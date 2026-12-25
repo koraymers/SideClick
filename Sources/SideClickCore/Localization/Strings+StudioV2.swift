@@ -41,6 +41,7 @@ public enum StudioV2StringKey: String, CaseIterable, Sendable {
     case addSelected
     case starterTemplatesHeader
     case noExternalMouse
+    case noDeviceConnected
     case setupNeeded
     case captureButton
     case appearanceSection
@@ -166,6 +167,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Add Selected"
         case .starterTemplatesHeader: return "Starter Templates"
         case .noExternalMouse: return "No External Mouse"
+        case .noDeviceConnected: return "No Device Connected"
         case .setupNeeded: return "Setup Needed"
         case .captureButton: return "Capture Button"
         case .appearanceSection: return "Appearance"
@@ -240,6 +242,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Seçilenleri Ekle"
         case .starterTemplatesHeader: return "Başlangıç Şablonları"
         case .noExternalMouse: return "Harici Fare Yok"
+        case .noDeviceConnected: return "Aygıt bağlı değil"
         case .setupNeeded: return "Kurulum Gerekli"
         case .captureButton: return "Tuş Yakala"
         case .appearanceSection: return "Görünüm"
@@ -314,6 +317,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Añadir selección"
         case .starterTemplatesHeader: return "Plantillas iniciales"
         case .noExternalMouse: return "Sin ratón externo"
+        case .noDeviceConnected: return "Sin dispositivo"
         case .setupNeeded: return "Requiere ajuste"
         case .captureButton: return "Capturar botón"
         case .appearanceSection: return "Apariencia"
@@ -388,6 +392,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "添加所选"
         case .starterTemplatesHeader: return "起始模板"
         case .noExternalMouse: return "未连接外置鼠标"
+        case .noDeviceConnected: return "未连接设备"
         case .setupNeeded: return "需要设置"
         case .captureButton: return "捕获按键"
         case .appearanceSection: return "外观"
@@ -462,6 +467,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Auswahl hinzufügen"
         case .starterTemplatesHeader: return "Startvorlagen"
         case .noExternalMouse: return "Keine externe Maus"
+        case .noDeviceConnected: return "Kein Gerät verbunden"
         case .setupNeeded: return "Einrichtung nötig"
         case .captureButton: return "Taste erfassen"
         case .appearanceSection: return "Darstellung"
@@ -536,6 +542,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Ajouter la sélection"
         case .starterTemplatesHeader: return "Modèles de départ"
         case .noExternalMouse: return "Aucune souris externe"
+        case .noDeviceConnected: return "Aucun appareil"
         case .setupNeeded: return "Config. requise"
         case .captureButton: return "Capturer un bouton"
         case .appearanceSection: return "Apparence"
@@ -610,6 +617,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Aggiungi selezionate"
         case .starterTemplatesHeader: return "Modelli rapidi"
         case .noExternalMouse: return "Nessun mouse esterno"
+        case .noDeviceConnected: return "Nessun dispositivo"
         case .setupNeeded: return "Configura"
         case .captureButton: return "Cattura pulsante"
         case .appearanceSection: return "Aspetto"
@@ -684,6 +692,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Добавить выбранные"
         case .starterTemplatesHeader: return "Шаблоны"
         case .noExternalMouse: return "Внешняя мышь не найдена"
+        case .noDeviceConnected: return "Нет устройства"
         case .setupNeeded: return "Нужна настройка"
         case .captureButton: return "Захват кнопки"
         case .appearanceSection: return "Оформление"

@@ -292,13 +292,21 @@ struct MappingsListView: View {
 
     private var permissionBanner: some View {
         HStack(alignment: .center, spacing: SideClickTokens.Space.sm) {
-            SCStatusPill(
-                title: StudioV2Strings.text(.setupNeeded),
-                color: tokens.statusWarning,
-                textColor: tokens.statusWarningText,
-                tokens: tokens
-            )
+            Button {
+                SideClickPermissionFlowBridge.shared.requestAccessibility()
+            } label: {
+                SCStatusPill(
+                    title: StudioV2Strings.text(.setupNeeded),
+                    color: tokens.statusWarning,
+                    textColor: tokens.statusWarningText,
+                    tokens: tokens
+                )
+            }
+            .buttonStyle(.plain)
             .fixedSize(horizontal: true, vertical: false)
+            .help(L10n.text(.mappingsOpenPermissions))
+            .accessibilityLabel(StudioV2Strings.text(.setupNeeded))
+            .accessibilityHint(L10n.text(.mappingsOpenPermissions))
 
             Text(L10n.text(.mappingsPermissionBanner))
                 .font(.system(size: 12))
