@@ -193,4 +193,75 @@ struct TextBarTests {
             }
         }
     }
+
+    @Test("Built-in actions, default groups, and categories localize across all 8 languages")
+    func builtInCatalogLocalized() {
+        for lang in AppLanguage.allCases {
+            for def in TextBarBuiltInRegistry.allActions {
+                #expect(!def.localizedTitle(language: lang).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            for group in TextBarConfig.defaultGroups {
+                #expect(!group.localizedName(language: lang).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            for cat in TextBarActionCategory.allCases {
+                #expect(!TextBarStrings.localizedCategoryTitle(cat, language: lang).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            #expect(!TextBarStrings.translateOnlineNeededError(language: lang).isEmpty)
+            #expect(!TextBarStrings.translateEnableOnlineAndRetry(language: lang).isEmpty)
+            #expect(!TextBarStrings.translateFailedError(language: lang).isEmpty)
+            #expect(!TextBarStrings.defaultOptionLabel(language: lang).isEmpty)
+        }
+
+        // Turkish specific checks
+        #expect(TextBarBuiltInRegistry.definition(for: "root.copy")?.localizedTitle(language: .turkish) == "Kopyala")
+        #expect(TextBarBuiltInRegistry.definition(for: "language.translate")?.localizedTitle(language: .turkish) == "Çevir")
+        #expect(TextBarConfig.defaultGroups.first(where: { $0.id == TextBarConfig.defaultGroupFormatID })?.localizedName(language: .turkish) == "Biçim")
+        #expect(TextBarConfig.defaultGroups.first(where: { $0.id == TextBarConfig.defaultGroupLanguageID })?.localizedName(language: .turkish) == "Dil")
+        #expect(TextBarConfig.defaultGroups.first(where: { $0.id == TextBarConfig.defaultGroupToolsID })?.localizedName(language: .turkish) == "Araçlar")
+
+        // Renamed / custom group preserves user name
+        let customGroup = TextBarGroup(id: TextBarConfig.defaultGroupToolsID, name: "My Custom Group")
+        #expect(customGroup.localizedName(language: .turkish) == "My Custom Group")
+    }
+
+    @Test("TextTranslationService builds safe URLs, parses multi-segment responses, and gates online access")
+    func translationServiceChecks() async {
+        let trURL = TextTranslationService.buildGoogleTranslateURL(text: "Hello world", targetLanguage: .turkish)
+        #expect(trURL?.absoluteString.contains("sl=auto") == true)
+        #expect(trURL?.absoluteString.contains("tl=tr") == true)
+        #expect(trURL?.absoluteString.contains("Hello%20world") == true)
+        let zhURL = TextTranslationService.buildGoogleTranslateURL(text: "Hello", targetLanguage: .simplifiedChinese)
+        #expect(zhURL?.absoluteString.contains("tl=zh-CN") == true)
+        #expect(TextTranslationService.buildGoogleTranslateURL(text: "   ", targetLanguage: .turkish) == nil)
+
+        let sampleJSON = Data(#"[[["Merhaba ","Hello ",null,null,1],["dünya!","world!",null,null,1]],null,"en"]"#.utf8)
+        let parsed = TextTranslationService.parseGoogleTranslateResponse(sampleJSON)
+        #expect(parsed?.translatedText == "Merhaba dünya!")
+        #expect(parsed?.detectedSourceCode == "en")
+
+        let blocked = await TextTranslationService.translate(text: "Hello", targetLanguage: .turkish, allowOnlineActions: false)
+        #expect(blocked == .failure(.onlineActionsDisabled))
+
+        // Clients5 & MyMemory builders + parsers
+        let c5URL = TextTranslationService.buildClients5URL(text: "Good morning", targetLanguage: .turkish)
+        #expect(c5URL?.host == "clients5.google.com")
+        #expect(c5URL?.absoluteString.contains("tl=tr") == true)
+        let c5Parsed = TextTranslationService.parseClients5Response(Data(#"[["Günaydın","en"]]"#.utf8))
+        #expect(c5Parsed?.translatedText == "Günaydın")
+        #expect(c5Parsed?.detectedSourceCode == "en")
+
+        let mmURL = TextTranslationService.buildMyMemoryURL(text: "Good morning", sourceCode: "en", targetLanguage: .turkish)
+        #expect(mmURL?.host == "api.mymemory.translated.net")
+        let mmParsed = TextTranslationService.parseMyMemoryResponse(Data(#"{"responseStatus":200,"responseData":{"translatedText":"Günaydın"}}"#.utf8))
+        #expect(mmParsed?.translatedText == "Günaydın")
+        let mmWarn = TextTranslationService.parseMyMemoryResponse(Data(#"{"responseStatus":200,"responseData":{"translatedText":"MYMEMORY WARNING: LIMIT EXCEEDED"}}"#.utf8))
+        #expect(mmWarn == nil)
+
+        for lang in AppLanguage.allCases {
+            #expect(!TextBarStrings.translateEmptyInputError(language: lang).isEmpty)
+            #expect(!TextBarStrings.retryActionLabel(language: lang).isEmpty)
+            #expect(!StudioV2Strings.text(.noDeviceConnected, language: lang).isEmpty)
+        }
+        #expect(StudioV2Strings.text(.noDeviceConnected, language: .turkish) == "Aygıt bağlı değil")
+    }
 }

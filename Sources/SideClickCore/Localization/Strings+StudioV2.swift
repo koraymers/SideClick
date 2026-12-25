@@ -41,6 +41,7 @@ public enum StudioV2StringKey: String, CaseIterable, Sendable {
     case addSelected
     case starterTemplatesHeader
     case noExternalMouse
+    case noDeviceConnected
     case setupNeeded
     case captureButton
     case appearanceSection
@@ -67,10 +68,53 @@ public enum StudioV2StringKey: String, CaseIterable, Sendable {
     case btnThumbShort
     case btnTopShort
     case btnThumbWheelShort
+
+    // App Picker Drawer & Onboarding Skip
+    case runningAppsHeader
+    case installedAppsHeader
+    case appProfileAlreadyAdded
+    case scanningInstalledApps
+    case noAppsFoundTitle
+    case noAppsFoundHint
+    case clearSearch
+    case missingAppHint
+    case skipForNow
 }
 
 /// 8-language (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`) plain-language copy for Studio v2.0.
 public enum StudioV2Strings: Sendable {
+    public static func selectedAppsCount(
+        _ count: Int,
+        language: AppLanguage = AppLanguage.current
+    ) -> String {
+        switch language {
+        case .english: return "\(count) selected"
+        case .turkish: return "\(count) seçildi"
+        case .spanish: return count == 1 ? "1 seleccionada" : "\(count) seleccionadas"
+        case .simplifiedChinese: return "已选 \(count) 项"
+        case .german: return "\(count) ausgewählt"
+        case .french: return count == 1 ? "1 sélectionnée" : "\(count) sélectionnées"
+        case .italian: return count == 1 ? "1 selezionata" : "\(count) selezionate"
+        case .russian: return "Выбрано: \(count)"
+        }
+    }
+
+    public static func languagesCount(
+        _ count: Int,
+        language: AppLanguage = AppLanguage.current
+    ) -> String {
+        switch language {
+        case .english: return "\(count) languages"
+        case .turkish: return "\(count) dil"
+        case .spanish: return "\(count) idiomas"
+        case .simplifiedChinese: return "\(count) 种语言"
+        case .german: return "\(count) Sprachen"
+        case .french: return "\(count) langues"
+        case .italian: return "\(count) lingue"
+        case .russian: return "\(count) языков"
+        }
+    }
+
     public static func text(
         _ key: StudioV2StringKey,
         language: AppLanguage = AppLanguage.current
@@ -123,6 +167,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Add Selected"
         case .starterTemplatesHeader: return "Starter Templates"
         case .noExternalMouse: return "No External Mouse"
+        case .noDeviceConnected: return "No Device Connected"
         case .setupNeeded: return "Setup Needed"
         case .captureButton: return "Capture Button"
         case .appearanceSection: return "Appearance"
@@ -149,6 +194,15 @@ public enum StudioV2Strings: Sendable {
         case .btnThumbShort: return "Thumb Button"
         case .btnTopShort: return "Top Button"
         case .btnThumbWheelShort: return "Thumb Wheel"
+        case .runningAppsHeader: return "Running"
+        case .installedAppsHeader: return "Installed Apps"
+        case .appProfileAlreadyAdded: return "Added"
+        case .scanningInstalledApps: return "Finding installed apps..."
+        case .noAppsFoundTitle: return "No matching apps"
+        case .noAppsFoundHint: return "Try another name, or open an app in a custom folder to see it here."
+        case .clearSearch: return "Clear Search"
+        case .missingAppHint: return "Standard apps appear automatically. Open an app in a custom folder first to add it."
+        case .skipForNow: return "Skip for Now"
         }
     }
 
@@ -188,6 +242,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Seçilenleri Ekle"
         case .starterTemplatesHeader: return "Başlangıç Şablonları"
         case .noExternalMouse: return "Harici Fare Yok"
+        case .noDeviceConnected: return "Aygıt bağlı değil"
         case .setupNeeded: return "Kurulum Gerekli"
         case .captureButton: return "Tuş Yakala"
         case .appearanceSection: return "Görünüm"
@@ -214,6 +269,15 @@ public enum StudioV2Strings: Sendable {
         case .btnThumbShort: return "Başparmak Tuşu"
         case .btnTopShort: return "Üst Tuş"
         case .btnThumbWheelShort: return "Başparmak Tekerleği"
+        case .runningAppsHeader: return "Çalışan"
+        case .installedAppsHeader: return "Yüklü Uygulamalar"
+        case .appProfileAlreadyAdded: return "Eklendi"
+        case .scanningInstalledApps: return "Yüklü uygulamalar taranıyor..."
+        case .noAppsFoundTitle: return "Eşleşen uygulama yok"
+        case .noAppsFoundHint: return "Farklı bir ad deneyin veya özel klasördeki bir uygulamayı açıp buradan ekleyin."
+        case .clearSearch: return "Aramayı Temizle"
+        case .missingAppHint: return "Standart uygulamalar otomatik listelenir. Özel klasördeki bir uygulamayı eklemek için önce açın."
+        case .skipForNow: return "Şimdilik Geç"
         }
     }
 
@@ -253,6 +317,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Añadir selección"
         case .starterTemplatesHeader: return "Plantillas iniciales"
         case .noExternalMouse: return "Sin ratón externo"
+        case .noDeviceConnected: return "Sin dispositivo"
         case .setupNeeded: return "Requiere ajuste"
         case .captureButton: return "Capturar botón"
         case .appearanceSection: return "Apariencia"
@@ -279,6 +344,15 @@ public enum StudioV2Strings: Sendable {
         case .btnThumbShort: return "Botón pulgar"
         case .btnTopShort: return "Botón superior"
         case .btnThumbWheelShort: return "Rueda pulgar"
+        case .runningAppsHeader: return "En ejecución"
+        case .installedAppsHeader: return "Apps instaladas"
+        case .appProfileAlreadyAdded: return "Añadida"
+        case .scanningInstalledApps: return "Buscando apps instaladas..."
+        case .noAppsFoundTitle: return "No se encontraron apps"
+        case .noAppsFoundHint: return "Prueba otro nombre o abre una app de otra carpeta para verla aquí."
+        case .clearSearch: return "Borrar búsqueda"
+        case .missingAppHint: return "Las apps estándar aparecen automáticamente. Abre primero una de otra carpeta para añadirla."
+        case .skipForNow: return "Más tarde"
         }
     }
 
@@ -318,6 +392,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "添加所选"
         case .starterTemplatesHeader: return "起始模板"
         case .noExternalMouse: return "未连接外置鼠标"
+        case .noDeviceConnected: return "未连接设备"
         case .setupNeeded: return "需要设置"
         case .captureButton: return "捕获按键"
         case .appearanceSection: return "外观"
@@ -344,6 +419,15 @@ public enum StudioV2Strings: Sendable {
         case .btnThumbShort: return "拇指键"
         case .btnTopShort: return "顶部键"
         case .btnThumbWheelShort: return "拇指滚轮"
+        case .runningAppsHeader: return "正在运行"
+        case .installedAppsHeader: return "已安装的应用"
+        case .appProfileAlreadyAdded: return "已添加"
+        case .scanningInstalledApps: return "正在查找已安装的应用…"
+        case .noAppsFoundTitle: return "未找到匹配的应用"
+        case .noAppsFoundHint: return "请尝试其他名称，或先打开自定义文件夹中的应用后再在此处查看。"
+        case .clearSearch: return "清除搜索"
+        case .missingAppHint: return "常规应用会自动列出。如需添加其他文件夹中的应用，请先打开它。"
+        case .skipForNow: return "暂时跳过"
         }
     }
 
@@ -383,6 +467,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Auswahl hinzufügen"
         case .starterTemplatesHeader: return "Startvorlagen"
         case .noExternalMouse: return "Keine externe Maus"
+        case .noDeviceConnected: return "Kein Gerät verbunden"
         case .setupNeeded: return "Einrichtung nötig"
         case .captureButton: return "Taste erfassen"
         case .appearanceSection: return "Darstellung"
@@ -409,6 +494,15 @@ public enum StudioV2Strings: Sendable {
         case .btnThumbShort: return "Daumentaste"
         case .btnTopShort: return "Obere Taste"
         case .btnThumbWheelShort: return "Daumenrad"
+        case .runningAppsHeader: return "Aktiv"
+        case .installedAppsHeader: return "Installierte Apps"
+        case .appProfileAlreadyAdded: return "Hinzugefügt"
+        case .scanningInstalledApps: return "Installierte Apps werden gesucht..."
+        case .noAppsFoundTitle: return "Keine passenden Apps"
+        case .noAppsFoundHint: return "Versuche einen anderen Namen oder öffne eine App aus einem eigenen Ordner, damit sie erscheint."
+        case .clearSearch: return "Suche löschen"
+        case .missingAppHint: return "Standard-Apps erscheinen automatisch. Öffne Apps aus eigenen Ordnern zuerst, um sie hinzuzufügen."
+        case .skipForNow: return "Später"
         }
     }
 
@@ -448,6 +542,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Ajouter la sélection"
         case .starterTemplatesHeader: return "Modèles de départ"
         case .noExternalMouse: return "Aucune souris externe"
+        case .noDeviceConnected: return "Aucun appareil"
         case .setupNeeded: return "Config. requise"
         case .captureButton: return "Capturer un bouton"
         case .appearanceSection: return "Apparence"
@@ -474,6 +569,15 @@ public enum StudioV2Strings: Sendable {
         case .btnThumbShort: return "Bouton pouce"
         case .btnTopShort: return "Bouton haut"
         case .btnThumbWheelShort: return "Molette pouce"
+        case .runningAppsHeader: return "En cours"
+        case .installedAppsHeader: return "Apps installées"
+        case .appProfileAlreadyAdded: return "Ajoutée"
+        case .scanningInstalledApps: return "Recherche des apps installées..."
+        case .noAppsFoundTitle: return "Aucune app trouvée"
+        case .noAppsFoundHint: return "Essayez un autre nom ou ouvrez une app d’un autre dossier pour la voir ici."
+        case .clearSearch: return "Effacer la recherche"
+        case .missingAppHint: return "Les apps standard s’affichent automatiquement. Ouvrez d’abord une app d’un autre dossier pour l’ajouter."
+        case .skipForNow: return "Passer"
         }
     }
 
@@ -513,6 +617,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Aggiungi selezionate"
         case .starterTemplatesHeader: return "Modelli rapidi"
         case .noExternalMouse: return "Nessun mouse esterno"
+        case .noDeviceConnected: return "Nessun dispositivo"
         case .setupNeeded: return "Configura"
         case .captureButton: return "Cattura pulsante"
         case .appearanceSection: return "Aspetto"
@@ -539,6 +644,15 @@ public enum StudioV2Strings: Sendable {
         case .btnThumbShort: return "Tasto pollice"
         case .btnTopShort: return "Tasto superiore"
         case .btnThumbWheelShort: return "Rotella pollice"
+        case .runningAppsHeader: return "In esecuzione"
+        case .installedAppsHeader: return "App installate"
+        case .appProfileAlreadyAdded: return "Aggiunta"
+        case .scanningInstalledApps: return "Ricerca app installate..."
+        case .noAppsFoundTitle: return "Nessuna app trovata"
+        case .noAppsFoundHint: return "Prova un altro nome oppure apri un’app in un’altra cartella per vederla qui."
+        case .clearSearch: return "Cancella ricerca"
+        case .missingAppHint: return "Le app standard appaiono automaticamente. Apri prima un’app in un’altra cartella per aggiungerla."
+        case .skipForNow: return "Salta per ora"
         }
     }
 
@@ -578,6 +692,7 @@ public enum StudioV2Strings: Sendable {
         case .addSelected: return "Добавить выбранные"
         case .starterTemplatesHeader: return "Шаблоны"
         case .noExternalMouse: return "Внешняя мышь не найдена"
+        case .noDeviceConnected: return "Нет устройства"
         case .setupNeeded: return "Нужна настройка"
         case .captureButton: return "Захват кнопки"
         case .appearanceSection: return "Оформление"
@@ -604,6 +719,15 @@ public enum StudioV2Strings: Sendable {
         case .btnThumbShort: return "Боковая кнопка"
         case .btnTopShort: return "Верхняя кнопка"
         case .btnThumbWheelShort: return "Колесо для пальца"
+        case .runningAppsHeader: return "Запущенные"
+        case .installedAppsHeader: return "Установленные приложения"
+        case .appProfileAlreadyAdded: return "Добавлено"
+        case .scanningInstalledApps: return "Поиск установленных приложений..."
+        case .noAppsFoundTitle: return "Приложения не найдены"
+        case .noAppsFoundHint: return "Попробуйте другое название или откройте приложение из другой папки, чтобы увидеть его здесь."
+        case .clearSearch: return "Очистить поиск"
+        case .missingAppHint: return "Обычные приложения видны автоматически. Приложение из другой папки сначала откройте."
+        case .skipForNow: return "Пропустить"
         }
     }
 }

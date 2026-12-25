@@ -2011,11 +2011,27 @@ do {
     )
 
     // Menu Bar Hover Reveal tests (-g / NSGlobalDomain)
+    final class MBHRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        var commands: [[String]] = []
+        var reloadCount = 0
+        func append(_ cmd: [String]) { lock.lock(); commands.append(cmd); lock.unlock() }
+        func markReload() { lock.lock(); reloadCount += 1; lock.unlock() }
+    }
+    let mbhRec = MBHRecorder()
+    let mbhSequenceSvc = MenuBarHoverService(
+        runner: { args in mbhRec.append(args); return MenuBarDefaultsOutput(exitCode: 0) },
+        reloader: { mbhRec.markReload() }
+    )
+    _ = mbhSequenceSvc.restoreDefault()
     check(
         MenuBarHoverService.enableArguments == ["write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "true"] &&
+        MenuBarHoverService.disableWriteArguments == ["write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "false"] &&
         MenuBarHoverService.restoreDefaultArguments == ["delete", "-g", "MenuBarShowMenuItemsOnHover"] &&
-        MenuBarHoverService.readArguments == ["read", "-g", "MenuBarShowMenuItemsOnHover"],
-        "MenuBarHoverService: exact defaults -g arguments verified"
+        MenuBarHoverService.readArguments == ["read", "-g", "MenuBarShowMenuItemsOnHover"] &&
+        mbhRec.commands == [MenuBarHoverService.disableWriteArguments, MenuBarHoverService.restoreDefaultArguments] &&
+        mbhRec.reloadCount == 1,
+        "MenuBarHoverService: exact defaults -g arguments + write-false -> delete -> reload sequence verified"
     )
     let mbhOk = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0) }
     let mbhMissing = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 1, stderr: "Domain (kCFPreferencesAnyApplication) not found.") }
@@ -2299,6 +2315,116 @@ do {
         TextTransformService.buildWebSearchURL(query: "demo", engine: .youtube)?.absoluteString == "https://www.youtube.com/results?search_query=demo" &&
         TextTransformService.buildWebSearchURL(query: "   ", engine: .google) == nil,
         "TextBarSearchEngine: Google default + Perplexity, DuckDuckGo, YouTube URL encoding verified"
+    )
+
+    // InstalledApplicationScanner & Studio v2.0 UX Polish checks
+    print("\n[InstalledApplicationScanner & Studio v2.0 UX Polish]")
+    let scanRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sideclick-scan-\(UUID().uuidString)", isDirectory: true)
+    let scanUtils = scanRoot.appendingPathComponent("Utilities", isDirectory: true)
+    let scanDeep = scanUtils.appendingPathComponent("Deep", isDirectory: true)
+    try FileManager.default.createDirectory(at: scanDeep, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: scanRoot) }
+
+    func writeMockApp(_ url: URL, bid: String, displayName: String? = nil, name: String? = nil) throws {
+        let contents = url.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        var plist: [String: Any] = ["CFBundleIdentifier": bid]
+        if let displayName { plist["CFBundleDisplayName"] = displayName }
+        if let name { plist["CFBundleName"] = name }
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try data.write(to: contents.appendingPathComponent("Info.plist"))
+    }
+    try writeMockApp(scanRoot.appendingPathComponent("Zebra.app"), bid: "com.test.zebra", displayName: "Zebra App")
+    try writeMockApp(scanRoot.appendingPathComponent("Alpha.app"), bid: "com.test.alpha", name: "Alpha Editor")
+    try writeMockApp(scanRoot.appendingPathComponent("Fallback.app"), bid: "com.test.fallback")
+    try writeMockApp(scanRoot.appendingPathComponent("SideClick.app"), bid: "com.sideclick.app", displayName: "SideClick")
+    try writeMockApp(scanUtils.appendingPathComponent("ConsoleTool.app"), bid: "com.test.console", displayName: "Console Tool")
+    try writeMockApp(scanDeep.appendingPathComponent("HiddenDeep.app"), bid: "com.test.deep", displayName: "Deep App")
+
+    let scannedApps = InstalledApplicationScanner.scanInstalledApplications(
+        in: [scanRoot],
+        excludingBundleIdentifier: "com.sideclick.app"
+    )
+    let mergedApps = InstalledApplicationScanner.merge(
+        running: [
+            FrontmostAppInfo(bundleIdentifier: "COM.TEST.ZEBRA", appName: "Zebra App", bundlePath: nil),
+            FrontmostAppInfo(bundleIdentifier: "com.apple.Finder", appName: "Finder", bundlePath: "/System/Library/CoreServices/Finder.app"),
+            FrontmostAppInfo(bundleIdentifier: "com.sideclick.app", appName: "SideClick", bundlePath: nil)
+        ],
+        installed: scannedApps,
+        excludingBundleIdentifier: "com.sideclick.app"
+    )
+    let mergedById = Dictionary(uniqueKeysWithValues: mergedApps.map { ($0.bundleIdentifier, $0) })
+    check(
+        scannedApps.map(\.bundleIdentifier) == ["com.test.alpha", "com.test.console", "com.test.fallback", "com.test.zebra"] &&
+        scannedApps.map(\.appName) == ["Alpha Editor", "Console Tool", "Fallback", "Zebra App"] &&
+        mergedApps.count == 5 &&
+        mergedById["com.test.zebra"]?.isRunning == true &&
+        mergedById["com.test.zebra"]?.bundlePath != nil &&
+        mergedById["com.test.alpha"]?.isRunning == false &&
+        mergedById["com.apple.Finder"]?.isRunning == true &&
+        mergedById["com.sideclick.app"] == nil,
+        "InstalledApplicationScanner: scans depth 2, excludes self, deduplicates & flags running apps"
+    )
+
+    let newStudioKeys: [StudioV2StringKey] = [
+        .runningAppsHeader, .installedAppsHeader, .appProfileAlreadyAdded,
+        .scanningInstalledApps, .noAppsFoundTitle, .noAppsFoundHint,
+        .clearSearch, .missingAppHint, .skipForNow
+    ]
+    let newStudioLocOK = AppLanguage.allCases.allSatisfy { lang in
+        newStudioKeys.allSatisfy { key in
+            let txt = StudioV2Strings.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines)
+            return !txt.isEmpty && !txt.contains("TCC") && !txt.contains("Bundle")
+        } &&
+        !StudioV2Strings.selectedAppsCount(1, language: lang).isEmpty &&
+        !StudioV2Strings.selectedAppsCount(4, language: lang).isEmpty
+    }
+    check(newStudioLocOK, "StudioV2Strings: 9 new UX keys + selectedAppsCount localized in all 8 languages")
+
+    // Text Bar 8-language catalog & auto-detect translation service checks
+    let tbCatalogOK = AppLanguage.allCases.allSatisfy { lang in
+        TextBarBuiltInRegistry.allActions.allSatisfy { !$0.localizedTitle(language: lang).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
+        TextBarConfig.defaultGroups.allSatisfy { !$0.localizedName(language: lang).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
+        TextBarActionCategory.allCases.allSatisfy { !TextBarStrings.localizedCategoryTitle($0, language: lang).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
+        !TextBarStrings.translateOnlineNeededError(language: lang).isEmpty &&
+        !TextBarStrings.translateEnableOnlineAndRetry(language: lang).isEmpty &&
+        !TextBarStrings.translateFailedError(language: lang).isEmpty &&
+        !TextBarStrings.defaultOptionLabel(language: lang).isEmpty
+    }
+    let renamedGroup = TextBarGroup(id: TextBarConfig.defaultGroupToolsID, name: "Benim Grubum")
+    let trURL = TextTranslationService.buildGoogleTranslateURL(text: "Hello world", targetLanguage: .turkish)
+    let zhURL = TextTranslationService.buildGoogleTranslateURL(text: "Hello", targetLanguage: .simplifiedChinese)
+    let sampleTranslateJSON = Data(#"[[["Merhaba ","Hello ",null,null,1],["dünya!","world!",null,null,1]],null,"en"]"#.utf8)
+    let parsedTranslate = TextTranslationService.parseGoogleTranslateResponse(sampleTranslateJSON)
+    check(
+        tbCatalogOK &&
+        TextBarBuiltInRegistry.definition(for: "root.copy")?.localizedTitle(language: .turkish) == "Kopyala" &&
+        TextBarBuiltInRegistry.definition(for: "language.translate")?.localizedTitle(language: .turkish) == "Çevir" &&
+        TextBarBuiltInRegistry.definition(for: "language.translate")?.isAI == false &&
+        TextBarConfig.defaultGroups.first(where: { $0.id == TextBarConfig.defaultGroupFormatID })?.localizedName(language: .turkish) == "Biçim" &&
+        TextBarConfig.defaultGroups.first(where: { $0.id == TextBarConfig.defaultGroupLanguageID })?.localizedName(language: .turkish) == "Dil" &&
+        TextBarConfig.defaultGroups.first(where: { $0.id == TextBarConfig.defaultGroupToolsID })?.localizedName(language: .turkish) == "Araçlar" &&
+        renamedGroup.localizedName(language: .turkish) == "Benim Grubum" &&
+        trURL?.absoluteString.contains("tl=tr") == true &&
+        trURL?.absoluteString.contains("sl=auto") == true &&
+        zhURL?.absoluteString.contains("tl=zh-CN") == true &&
+        TextTranslationService.buildGoogleTranslateURL(text: "   ", targetLanguage: .turkish) == nil &&
+        parsedTranslate?.translatedText == "Merhaba dünya!" &&
+        parsedTranslate?.detectedSourceCode == "en" &&
+        TextTranslationService.buildClients5URL(text: "Good morning", targetLanguage: .turkish)?.host == "clients5.google.com" &&
+        TextTranslationService.parseClients5Response(Data(#"[["Günaydın","en"]]"#.utf8))?.translatedText == "Günaydın" &&
+        TextTranslationService.buildMyMemoryURL(text: "Good morning", sourceCode: "en", targetLanguage: .turkish)?.host == "api.mymemory.translated.net" &&
+        TextTranslationService.parseMyMemoryResponse(Data(#"{"responseStatus":200,"responseData":{"translatedText":"Günaydın"}}"#.utf8))?.translatedText == "Günaydın" &&
+        TextTranslationService.parseMyMemoryResponse(Data(#"{"responseStatus":200,"responseData":{"translatedText":"MYMEMORY WARNING: LIMIT"}}"#.utf8)) == nil &&
+        StudioV2Strings.text(.noDeviceConnected, language: .turkish) == "Aygıt bağlı değil" &&
+        AppLanguage.allCases.allSatisfy {
+            !TextBarStrings.translateEmptyInputError(language: $0).isEmpty &&
+            !TextBarStrings.retryActionLabel(language: $0).isEmpty &&
+            !StudioV2Strings.text(.noDeviceConnected, language: $0).isEmpty
+        },
+        "TextBarCatalog & TextTranslationService: 36 actions/5 groups/7 categories localized in 8 languages + 3-engine URL/parser & noDeviceConnected verified"
     )
 } catch {
     failed += 1

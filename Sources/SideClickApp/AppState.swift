@@ -14,8 +14,8 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
     case appWheel
     case automations
     case focusAndShield
-    case macConsole
     case textBar
+    case macConsole
     case settings
     // Future slot: case touchpad
 
@@ -261,6 +261,8 @@ public final class AppState: ObservableObject {
     @Published public var scrollToAboutContactToken: Int = 0
     @Published public var livePressedButtons: Set<Int> = []
     @Published public var isCheckingForUpdates: Bool = false
+    @Published public private(set) var installedApplications: [FrontmostAppInfo] = []
+    @Published public private(set) var hasLoadedInstalledApplications: Bool = false
     @Published public var clipboardEntries: [ClipboardHistoryEntry] = []
     @Published public var recentDownloads: [RecentDownloadEntry] = []
     @Published public var downloadsAccessStatus: DownloadsAccessStatus = .inactive
@@ -356,10 +358,6 @@ public final class AppState: ObservableObject {
         self.flashlightController = FlashlightOverlayController()
         self.textBarRuntime = TextBarRuntime()
 
-        if !initialPermissions.minimumGranted {
-            self.selectedTab = .permissions
-        }
-
         configureCallbacks()
         self.mouseHardwareDetector.startMonitoring()
         self.detectedMice = self.mouseHardwareDetector.detectedMice
@@ -421,8 +419,8 @@ public final class AppState: ObservableObject {
     public func completeOnboarding() {
         UserDefaults.standard.set(true, forKey: Self.onboardingCompletedKey)
         didStartInteractiveOnboarding = false
-        showOnboarding = false
         selectedTab = .mappings
+        showOnboarding = false
         syncDynamicWheelWatchers()
         startEngineIfPermitted()
     }
@@ -1133,6 +1131,7 @@ public final class AppState: ObservableObject {
     // MARK: - Mapping Mutations
 
     public func togglePaused() {
+        guard permissionStatus.minimumGranted else { return }
         config.isPaused.toggle()
         persistAndSync()
         showHudIfEnabled(.pauseStateChanged(isPaused: config.isPaused))
@@ -1334,9 +1333,18 @@ public final class AppState: ObservableObject {
     }
 
     public func runningUserApplications() -> [FrontmostAppInfo] {
-        let ownBundleId = Bundle.main.bundleIdentifier
+        let ownBundleIdLower = (Bundle.main.bundleIdentifier ?? "com.sideclick.app").lowercased()
+        let ownPID = ProcessInfo.processInfo.processIdentifier
         let apps = NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil && $0.bundleIdentifier != ownBundleId }
+            .filter { app in
+                guard app.activationPolicy == .regular,
+                      app.processIdentifier != ownPID,
+                      let bid = app.bundleIdentifier,
+                      bid.lowercased() != ownBundleIdLower else {
+                    return false
+                }
+                return true
+            }
             .map { app in
                 FrontmostAppInfo(
                     bundleIdentifier: app.bundleIdentifier,
@@ -1348,10 +1356,37 @@ public final class AppState: ObservableObject {
         var seen = Set<String>()
         return apps.filter { info in
             guard let id = info.bundleIdentifier else { return false }
-            return seen.insert(id).inserted
+            return seen.insert(id.lowercased()).inserted
         }
         .sorted { $0.appName.localizedCaseInsensitiveCompare($1.appName) == .orderedAscending }
     }
+
+    /// Scans standard macOS application folders off the main thread and caches the result.
+    public func refreshInstalledApplications() async {
+        let ownBundleId = Bundle.main.bundleIdentifier ?? "com.sideclick.app"
+        let scanned = await Task.detached(priority: .userInitiated) {
+            InstalledApplicationScanner.scanInstalledApplications(excludingBundleIdentifier: ownBundleId)
+        }.value
+        guard !Task.isCancelled else { return }
+        self.installedApplications = scanned
+        self.hasLoadedInstalledApplications = true
+    }
+
+    /// Merged, deduplicated catalog of running user apps and cached installed macOS bundles.
+    public func discoveredApplicationsForPicker() -> [DiscoveredAppInfo] {
+        InstalledApplicationScanner.merge(
+            running: runningUserApplications(),
+            installed: installedApplications,
+            excludingBundleIdentifier: Bundle.main.bundleIdentifier ?? "com.sideclick.app"
+        )
+    }
+
+    #if DEBUG
+    func seedPreviewInstalledApplications(_ apps: [FrontmostAppInfo]) {
+        self.installedApplications = apps
+        self.hasLoadedInstalledApplications = true
+    }
+    #endif
 
     // MARK: - App Wheel (Radial Launcher)
 

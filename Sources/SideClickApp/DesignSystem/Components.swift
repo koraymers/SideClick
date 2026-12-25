@@ -310,19 +310,25 @@ struct SCPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(tokens.onAccent)
+            .foregroundStyle(isEnabled ? tokens.onAccent : tokens.textMuted)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
                     .fill(isEnabled ? tokens.accent.opacity(configuration.isPressed ? 0.88 : 1.0) : tokens.surfaceControl)
             )
+            .overlay {
+                if !isEnabled {
+                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                        .stroke(tokens.borderSubtle, lineWidth: 1)
+                }
+            }
             .scaleEffect((configuration.isPressed && isEnabled && !reduceMotion) ? 0.96 : 1.0)
             .animation(
                 SideClickTokens.Motion.resolve(SideClickTokens.Motion.snappy, reduceMotion: reduceMotion),
                 value: configuration.isPressed
             )
-            .opacity(isEnabled ? 1.0 : 0.55)
+            .opacity(isEnabled ? 1.0 : 0.72)
     }
 }
 
@@ -621,6 +627,63 @@ struct SCAppIconBadge: View {
             }
             .frame(width: size, height: size)
         }
+    }
+}
+
+/// Full-width capsule control button for the sidebar 3-tier device status card.
+/// macOS 13+ compatible, zero bounce, strictly suppresses hover/press feedback when disabled.
+struct SCDeviceControlButtonStyle: ButtonStyle {
+    let tokens: SideClickTokens
+    let isPaused: Bool
+    let isHovered: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let activeFill: Color = {
+            if !isEnabled {
+                return tokens.surfaceControl.opacity(tokens.isDark ? 0.50 : 0.60)
+            }
+            if isPaused {
+                return configuration.isPressed
+                    ? tokens.accentSoft.opacity(0.78)
+                    : (isHovered ? tokens.accentSoft.opacity(0.92) : tokens.accentSoft)
+            }
+            return tokens.surfaceControl.opacity(
+                configuration.isPressed ? 0.78 : (isHovered ? 0.92 : 1.0)
+            )
+        }()
+
+        let activeBorder: Color = {
+            if !isEnabled {
+                return tokens.borderSubtle.opacity(0.60)
+            }
+            if isPaused {
+                return tokens.accentBorder
+            }
+            return isHovered ? tokens.borderStrong : tokens.borderSubtle
+        }()
+
+        let activeForeground: Color = {
+            if !isEnabled { return tokens.textMuted }
+            return isPaused ? tokens.accentText : tokens.textPrimary
+        }()
+
+        configuration.label
+            .foregroundStyle(activeForeground)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 28)
+            .background(Capsule().fill(activeFill))
+            .overlay {
+                Capsule().stroke(activeBorder, lineWidth: 1)
+            }
+            .scaleEffect((configuration.isPressed && isEnabled && !reduceMotion) ? 0.96 : 1.0)
+            .animation(
+                SideClickTokens.Motion.resolve(SideClickTokens.Motion.snappy, reduceMotion: reduceMotion),
+                value: configuration.isPressed
+            )
+            .opacity(isEnabled ? 1.0 : 0.72)
+            .contentShape(Capsule())
     }
 }
 

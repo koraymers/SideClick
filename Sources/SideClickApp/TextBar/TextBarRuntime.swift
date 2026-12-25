@@ -527,17 +527,128 @@ public final class TextBarRuntime: ObservableObject {
             )
         case "language.translate":
             dismissBar(animated: true)
-            let target = liveTextBarConfig.preferredTranslateLanguage
-            runAIAction(
+            runTranslateAction(
                 actionID: actionID,
-                title: actionDisplayTitle(id: actionID),
-                prompt: "Translate the following text into \(target). Return only the translation:\n\n{{selected_text}}",
-                selectedText: text,
-                showCorrections: false,
+                text: text,
                 canReplace: context.sourcePID != nil
             )
         default:
             dismissBar(animated: true)
+        }
+    }
+
+    public func enableOnlineActionsAndRetryCurrentAction() {
+        configUpdater? { cfg in
+            cfg.textBar.allowOnlineActions = true
+        }
+        syncSnapshot()
+        guard let session = resultSession else { return }
+        let sourceText = session.originalText
+        guard !sourceText.isEmpty else { return }
+        if session.sourceActionID == "language.translate" {
+            runTranslateAction(
+                actionID: session.sourceActionID,
+                text: sourceText,
+                canReplace: session.canReplaceInSource
+            )
+        } else {
+            runAction(id: session.sourceActionID)
+        }
+    }
+
+    public func retryCurrentResultAction() {
+        guard let session = resultSession else { return }
+        let sourceText = session.originalText
+        if session.sourceActionID == "language.translate" {
+            runTranslateAction(
+                actionID: session.sourceActionID,
+                text: sourceText,
+                canReplace: session.canReplaceInSource
+            )
+        } else {
+            runAction(id: session.sourceActionID)
+        }
+    }
+
+    private func runTranslateAction(actionID: String, text: String, canReplace: Bool) {
+        let targetLang = AppLanguage.current
+        let title = actionDisplayTitle(id: actionID)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !trimmed.isEmpty else {
+            presentError(
+                title: title,
+                message: TextBarStrings.translateEmptyInputError(),
+                original: text,
+                sourceActionID: actionID
+            )
+            return
+        }
+
+        let detected = TextTranslationService.detectLanguageCode(for: trimmed)
+        let initialBadge = TextTranslationService.badgeText(sourceCode: detected, targetLanguage: targetLang)
+        let allowOnline = liveTextBarConfig.allowOnlineActions
+
+        guard allowOnline else {
+            resultGeneration &+= 1
+            activeAsyncTask?.cancel()
+            activeAsyncTask = nil
+            resultSession = TextBarResultSession(
+                title: title,
+                sourceBadge: initialBadge,
+                originalText: trimmed,
+                resultText: "",
+                isLoading: false,
+                errorMessage: TextBarStrings.translateOnlineNeededError(),
+                showCorrections: false,
+                canReplaceInSource: canReplace,
+                followUpDraft: "",
+                isAIAction: false,
+                sourceActionID: actionID,
+                needsOnlinePermission: true
+            )
+            resultController.show(near: activeContext?.mouseLocation ?? NSEvent.mouseLocation)
+            return
+        }
+
+        presentLoading(
+            title: title,
+            sourceBadge: initialBadge,
+            original: trimmed,
+            showCorrections: false,
+            canReplace: canReplace,
+            isAI: false,
+            sourceActionID: actionID
+        )
+
+        let gen = resultGeneration
+        activeAsyncTask?.cancel()
+        activeAsyncTask = Task { [weak self] in
+            guard let self else { return }
+            let outcome = await TextTranslationService.translate(
+                text: trimmed,
+                targetLanguage: targetLang,
+                allowOnlineActions: true
+            )
+            guard !Task.isCancelled, self.resultGeneration == gen else { return }
+            switch outcome {
+            case .success(let result):
+                self.finishAsyncResult(
+                    result.translatedText,
+                    sourceBadge: result.engineLabel,
+                    expectedGeneration: gen
+                )
+            case .failure(.emptyInput):
+                self.failAsyncResult(TextBarStrings.translateEmptyInputError(), expectedGeneration: gen)
+            case .failure(.onlineActionsDisabled):
+                self.failAsyncResult(
+                    TextBarStrings.translateOnlineNeededError(),
+                    needsOnlinePermission: true,
+                    expectedGeneration: gen
+                )
+            case .failure(.networkFailed):
+                self.failAsyncResult(TextBarStrings.translateFailedError(), expectedGeneration: gen)
+            }
         }
     }
 
@@ -678,7 +789,7 @@ public final class TextBarRuntime: ObservableObject {
 
     private func runVisionOCR(near point: CGPoint) {
         presentLoading(
-            title: TextBarBuiltInRegistry.definition(for: "tools.screenshotOCR")?.defaultTitle ?? "OCR",
+            title: TextBarBuiltInRegistry.definition(for: "tools.screenshotOCR")?.localizedTitle() ?? "OCR",
             sourceBadge: "Vision",
             original: "",
             showCorrections: false,
@@ -843,20 +954,38 @@ public final class TextBarRuntime: ObservableObject {
         resultController.show(near: activeContext?.mouseLocation ?? NSEvent.mouseLocation)
     }
 
-    private func finishAsyncResult(_ output: String, clearDraft: Bool = false, expectedGeneration: UInt64) {
+    private func finishAsyncResult(_ output: String, sourceBadge: String? = nil, clearDraft: Bool = false, expectedGeneration: UInt64) {
         guard expectedGeneration == resultGeneration, var session = resultSession else { return }
         session.resultText = output
         session.isLoading = false
         session.errorMessage = nil
+        session.needsOnlinePermission = false
         if clearDraft { session.followUpDraft = "" }
+        if let sourceBadge, !sourceBadge.isEmpty {
+            session = TextBarResultSession(
+                title: session.title,
+                sourceBadge: sourceBadge,
+                originalText: session.originalText,
+                resultText: session.resultText,
+                isLoading: false,
+                errorMessage: nil,
+                showCorrections: session.showCorrections,
+                canReplaceInSource: session.canReplaceInSource,
+                followUpDraft: session.followUpDraft,
+                isAIAction: session.isAIAction,
+                sourceActionID: session.sourceActionID,
+                needsOnlinePermission: false
+            )
+        }
         resultSession = session
         lastCompletedResult = session
     }
 
-    private func failAsyncResult(_ message: String, expectedGeneration: UInt64) {
+    private func failAsyncResult(_ message: String, needsOnlinePermission: Bool = false, expectedGeneration: UInt64) {
         guard expectedGeneration == resultGeneration, var session = resultSession else { return }
         session.isLoading = false
         session.errorMessage = message
+        session.needsOnlinePermission = needsOnlinePermission
         // Draft stays preserved so user can retry without retyping
         resultSession = session
     }
@@ -865,7 +994,7 @@ public final class TextBarRuntime: ObservableObject {
         if let customLabel = liveTextBarConfig.actionCustomLabels[id], !customLabel.isEmpty {
             return customLabel
         }
-        return TextBarBuiltInRegistry.definition(for: id, customActions: liveTextBarConfig.customActions)?.defaultTitle ?? id
+        return TextBarBuiltInRegistry.definition(for: id, customActions: liveTextBarConfig.customActions)?.localizedTitle() ?? id
     }
 
     public func actionIconName(id: String) -> String {

@@ -77,14 +77,99 @@ enum StudioPreviewRenderer {
         }
 
         let onlyTextBar = args.contains("--only-text-bar")
+        let onlyUxPolish = args.contains("--only-ux-polish")
+
+        if onlyUxPolish {
+            state.seedPreviewInstalledApplications([
+                FrontmostAppInfo(bundleIdentifier: "com.apple.Safari", appName: "Safari", bundlePath: "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"),
+                FrontmostAppInfo(bundleIdentifier: "com.figma.Desktop", appName: "Figma", bundlePath: "/Applications/Figma.app"),
+                FrontmostAppInfo(bundleIdentifier: "com.google.Chrome", appName: "Google Chrome", bundlePath: "/Applications/Google Chrome.app"),
+                FrontmostAppInfo(bundleIdentifier: "com.microsoft.VSCode", appName: "Visual Studio Code", bundlePath: "/Applications/Visual Studio Code.app"),
+                FrontmostAppInfo(bundleIdentifier: "com.spotify.client", appName: "Spotify", bundlePath: "/Applications/Spotify.app"),
+                FrontmostAppInfo(bundleIdentifier: "com.apple.Notes", appName: "Notes", bundlePath: "/System/Applications/Notes.app"),
+                FrontmostAppInfo(bundleIdentifier: "com.apple.Terminal", appName: "Terminal", bundlePath: "/System/Applications/Utilities/Terminal.app")
+            ])
+            state.detectedPrimaryMouse = DetectedMouseHardware(
+                productName: "ProtoArc EM11 NL",
+                transport: "Bluetooth",
+                vendorID: 0x046D,
+                productID: 0xB034,
+                supportedButtonNumbers: [0, 1, 2, 3, 4, 5]
+            )
+
+            // Turkish: Setup Needed (minimumGranted = false) — Light & Dark
+            state.config.theme.languageOverride = .turkish
+            AppLanguage.setOverride(.turkish)
+            state.permissionStatus = PermissionStatus(accessibilityGranted: false, inputMonitoringGranted: false)
+            state.config.isPaused = false
+            state.selectedWorkspace = .buttons
+            for scheme in [ColorScheme.dark, ColorScheme.light] {
+                let suffix = (scheme == .dark) ? "dark" : "light"
+                state.config.theme.surfaceStyle = (scheme == .dark) ? .frostedDark : .frostedLight
+                render("ux_01_buttons_tr_setup_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
+            }
+
+            // Turkish: Paused (minimumGranted = true, isPaused = true) — Dark
+            state.permissionStatus = PermissionStatus(accessibilityGranted: true, inputMonitoringGranted: true, canCreateEventTap: true)
+            state.config.isPaused = true
+            state.config.theme.surfaceStyle = .frostedDark
+            render("ux_02_buttons_tr_paused_dark", scheme: .dark, view: AnyView(MainSettingsView().environmentObject(state)))
+
+            // App Picker Drawer — Turkish Dark & English Light
+            state.config.isPaused = false
+            state.config.theme.languageOverride = .turkish
+            AppLanguage.setOverride(.turkish)
+            state.config.theme.surfaceStyle = .frostedDark
+            render("ux_03_drawer_tr_dark", scheme: .dark, view: AnyView(
+                MappingsListView(initialAppDrawerOpen: true)
+                    .environmentObject(state)
+                    .background(Color(red: 0x11/255, green: 0x12/255, blue: 0x16/255))
+            ))
+
+            state.config.theme.languageOverride = .english
+            AppLanguage.setOverride(.english)
+            state.config.theme.surfaceStyle = .frostedLight
+            render("ux_03_drawer_en_light", scheme: .light, view: AnyView(
+                MappingsListView(initialAppDrawerOpen: true)
+                    .environmentObject(state)
+                    .background(Color(red: 0xF4/255, green: 0xF5/255, blue: 0xF8/255))
+            ))
+
+            // Onboarding Modal with Skip for Now — Turkish Dark & English Light
+            state.permissionStatus = PermissionStatus(accessibilityGranted: false, inputMonitoringGranted: false)
+            state.config.theme.languageOverride = .turkish
+            AppLanguage.setOverride(.turkish)
+            state.config.theme.surfaceStyle = .frostedDark
+            render("ux_04_onboarding_tr_dark", scheme: .dark, view: AnyView(
+                OnboardingView()
+                    .environmentObject(state)
+                    .environmentObject(permStore)
+            ))
+
+            state.config.theme.languageOverride = .english
+            AppLanguage.setOverride(.english)
+            state.config.theme.surfaceStyle = .frostedLight
+            render("ux_04_onboarding_en_light", scheme: .light, view: AnyView(
+                OnboardingView()
+                    .environmentObject(state)
+                    .environmentObject(permStore)
+            ))
+
+            window.orderOut(nil)
+            exit(0)
+        }
+
         for scheme in [ColorScheme.light, ColorScheme.dark] {
             let suffix = (scheme == .dark) ? "dark" : "light"
             state.config.theme.surfaceStyle = (scheme == .dark) ? .frostedDark : .frostedLight
 
             if onlyTextBar {
+                state.config.theme.languageOverride = .turkish
+                AppLanguage.setOverride(.turkish)
+                state.permissionStatus = PermissionStatus(accessibilityGranted: true, inputMonitoringGranted: true, canCreateEventTap: true)
                 state.config.textBar.isEnabled = true
                 state.selectedWorkspace = .textBar
-                render("11_text_bar_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
+                render("11_text_bar_tr_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
                 continue
             }
 

@@ -9,12 +9,40 @@ struct MenuBarHoverTests {
         #expect(MenuBarHoverService.enableArguments == [
             "write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "true"
         ])
+        #expect(MenuBarHoverService.disableWriteArguments == [
+            "write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "false"
+        ])
         #expect(MenuBarHoverService.restoreDefaultArguments == [
             "delete", "-g", "MenuBarShowMenuItemsOnHover"
         ])
         #expect(MenuBarHoverService.readArguments == [
             "read", "-g", "MenuBarShowMenuItemsOnHover"
         ])
+    }
+
+    @Test("restoreDefault writes false, deletes key, and triggers MenuBar reloader")
+    func restoreWritesFalseDeletesAndReloads() {
+        final class Recorder: @unchecked Sendable {
+            private let lock = NSLock()
+            var commands: [[String]] = []
+            var reloadCount = 0
+            func append(_ cmd: [String]) { lock.lock(); commands.append(cmd); lock.unlock() }
+            func markReload() { lock.lock(); reloadCount += 1; lock.unlock() }
+        }
+        let rec = Recorder()
+        let service = MenuBarHoverService(
+            runner: { args in
+                rec.append(args)
+                return MenuBarDefaultsOutput(exitCode: 0)
+            },
+            reloader: { rec.markReload() }
+        )
+        #expect(service.restoreDefault() == .applied(enabled: false))
+        #expect(rec.commands == [
+            MenuBarHoverService.disableWriteArguments,
+            MenuBarHoverService.restoreDefaultArguments
+        ])
+        #expect(rec.reloadCount == 1)
     }
 
     @Test("Enable and restoreDefault handle success, missing key, permission denied, and errors")

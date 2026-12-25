@@ -121,7 +121,7 @@ struct StudioSettingsWorkspaceView: View {
 
                 SCSettingRow(
                     title: L10n.text(.generalLanguageLabel),
-                    subtitle: "\(AppLanguage.allCases.count) languages",
+                    subtitle: StudioV2Strings.languagesCount(AppLanguage.allCases.count),
                     tokens: tokens
                 ) {
                     Menu {
@@ -162,9 +162,9 @@ struct StudioSettingsWorkspaceView: View {
                     tokens: tokens
                 ) {
                     SCStatusPill(
-                        title: appState.detectedPrimaryMouse != nil ? L10n.text(.active) : StudioV2Strings.text(.setupNeeded),
-                        color: appState.detectedPrimaryMouse != nil ? tokens.statusPositive : tokens.statusWarning,
-                        textColor: appState.detectedPrimaryMouse != nil ? tokens.statusPositiveText : tokens.statusWarningText,
+                        title: appState.detectedPrimaryMouse != nil ? L10n.text(.active) : StudioV2Strings.text(.noDeviceConnected),
+                        color: appState.detectedPrimaryMouse != nil ? tokens.statusPositive : tokens.textSecondary,
+                        textColor: appState.detectedPrimaryMouse != nil ? tokens.statusPositiveText : tokens.textSecondary,
                         tokens: tokens
                     )
                 }
@@ -181,6 +181,7 @@ struct StudioSettingsWorkspaceView: View {
                         set: { on in appState.updateLogitechOptional { $0.isEnabled = on } }
                     ))
                     .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    .accessibilityLabel(LogitechStrings.text(.sectionTitle))
                 }
 
                 Spacer(minLength: 0)
@@ -199,7 +200,7 @@ struct StudioSettingsWorkspaceView: View {
                     tokens: tokens
                 ) {
                     Button {
-                        PermissionManager.openAccessibilitySettings()
+                        SideClickPermissionFlowBridge.shared.requestAccessibility()
                     } label: {
                         SCStatusPill(
                             title: appState.permissionStatus.minimumGranted ? L10n.text(.onboardingStatusGranted) : StudioV2Strings.text(.setupNeeded),
@@ -209,6 +210,7 @@ struct StudioSettingsWorkspaceView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityHint(L10n.text(.mappingsOpenPermissions))
                 }
 
                 SCHairlineDivider(tokens: tokens)
@@ -229,6 +231,7 @@ struct StudioSettingsWorkspaceView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityHint(StudioV2Strings.text(.downloadsPermissionSubtitle))
                 }
 
                 Spacer(minLength: 0)
@@ -253,6 +256,7 @@ struct StudioSettingsWorkspaceView: View {
                         set: { appState.launchAtLogin.setEnabled($0) }
                     ))
                     .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    .accessibilityLabel(L10n.text(.generalLaunchAtLogin))
                 }
 
                 SCHairlineDivider(tokens: tokens)
@@ -267,6 +271,7 @@ struct StudioSettingsWorkspaceView: View {
                         set: { show in appState.setHideMenuBarIcon(!show) }
                     ))
                     .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    .accessibilityLabel(L10n.text(.generalMenuBarIconLabel))
                 }
 
                 SCHairlineDivider(tokens: tokens)
@@ -287,6 +292,7 @@ struct StudioSettingsWorkspaceView: View {
                             set: { appState.setOSDHudEnabled($0) }
                         ))
                         .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                        .accessibilityLabel(L10n.text(.hudEnabledToggle))
                     }
                 }
 

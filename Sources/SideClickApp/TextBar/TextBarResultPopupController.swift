@@ -10,6 +10,8 @@ import SwiftUI
 final class TextBarResultPopupController {
     private weak var runtime: TextBarRuntime?
     private var panel: NSPanel?
+    private var hostingView: NSHostingView<TextBarResultPopupView>?
+    private var shownAtUptime: TimeInterval = 0
     private nonisolated(unsafe) var outsideClickMonitor: Any?
 
     deinit {
@@ -25,10 +27,17 @@ final class TextBarResultPopupController {
     func show(near point: CGPoint) {
         guard let runtime else { return }
         let p = ensurePanel()
-        let host = NSHostingView(rootView: TextBarResultPopupView(runtime: runtime, onClose: { [weak self] in
-            self?.hide()
-        }))
-        p.contentView = host
+        if let hostingView {
+            hostingView.rootView = TextBarResultPopupView(runtime: runtime, onClose: { [weak self] in
+                self?.hide()
+            })
+        } else {
+            let host = NSHostingView(rootView: TextBarResultPopupView(runtime: runtime, onClose: { [weak self] in
+                self?.hide()
+            }))
+            self.hostingView = host
+            p.contentView = host
+        }
 
         let baseSize = runtime.isResultExpanded ? NSSize(width: 620, height: 480) : NSSize(width: 440, height: 320)
         if !p.isVisible {
@@ -38,6 +47,8 @@ final class TextBarResultPopupController {
             let y = min(max(point.y - baseSize.height / 2, visible.minY + 16), visible.maxY - baseSize.height - 16)
             p.setFrame(NSRect(x: x, y: y, width: baseSize.width, height: baseSize.height), display: true)
         }
+        shownAtUptime = ProcessInfo.processInfo.systemUptime
+        p.orderFrontRegardless()
         p.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         installOutsideClickMonitor()
@@ -57,11 +68,12 @@ final class TextBarResultPopupController {
         removeOutsideClickMonitor()
         panel?.orderOut(nil)
         panel?.contentView = nil
+        hostingView = nil
     }
 
     private func ensurePanel() -> NSPanel {
         if let panel { return panel }
-        let p = NSPanel(
+        let p = TextBarKeyablePanel(
             contentRect: NSRect(x: 0, y: 0, width: 440, height: 320),
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
@@ -71,6 +83,7 @@ final class TextBarResultPopupController {
         p.titlebarAppearsTransparent = true
         p.isMovableByWindowBackground = true
         p.level = .floating
+        p.hidesOnDeactivate = false
         p.minSize = NSSize(width: 360, height: 240)
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         self.panel = p
@@ -86,6 +99,8 @@ final class TextBarResultPopupController {
                       runtime.liveTextBarConfig.resultCloseOnOutsideClick,
                       !runtime.isResultPinned,
                       let p = self.panel, p.isVisible else { return }
+                // Ignore the click that just opened this popup (e.g. clicking inside a submenu).
+                guard (ProcessInfo.processInfo.systemUptime - self.shownAtUptime) > 0.25 else { return }
                 if !p.frame.contains(NSEvent.mouseLocation) {
                     self.hide()
                 }
@@ -153,16 +168,30 @@ private struct TextBarResultPopupView: View {
                     .padding(14)
 
                 if let error = session.errorMessage, !error.isEmpty {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(tokens.statusWarningText)
-                        Text(error)
-                            .font(.system(size: 12))
-                            .foregroundStyle(tokens.textPrimary)
-                        Spacer()
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(tokens.statusWarningText)
+                            Text(error)
+                                .font(.system(size: 12))
+                                .foregroundStyle(tokens.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                        }
+                        if session.needsOnlinePermission {
+                            Button(TextBarStrings.translateEnableOnlineAndRetry()) {
+                                runtime.enableOnlineActionsAndRetryCurrentAction()
+                            }
+                            .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
+                        } else {
+                            Button(TextBarStrings.retryActionLabel()) {
+                                runtime.retryCurrentResultAction()
+                            }
+                            .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                        }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10)
                     .background(tokens.statusWarning.opacity(tokens.isDark ? 0.14 : 0.08))
                 }
 
@@ -202,6 +231,20 @@ private struct TextBarResultPopupView: View {
             }
 
             Spacer()
+
+            if let session, !session.isLoading, !session.originalText.isEmpty {
+                Button {
+                    runtime.retryCurrentResultAction()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(tokens.textSecondary)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .help(TextBarStrings.retryActionLabel())
+                .accessibilityLabel(TextBarStrings.retryActionLabel())
+            }
 
             Button {
                 let anim = SideClickTokens.Motion.resolve(SideClickTokens.Motion.tabIndicator, reduceMotion: reduceMotion)
