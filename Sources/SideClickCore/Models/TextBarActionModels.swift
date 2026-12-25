@@ -34,6 +34,13 @@ public struct TextBarActionDefinition: Identifiable, Hashable, Sendable {
         self.requiresOnline = requiresOnline
         self.isAI = isAI
     }
+
+    public func localizedTitle(language: AppLanguage = AppLanguage.current) -> String {
+        if category == .custom {
+            return defaultTitle
+        }
+        return TextBarStrings.localizedActionTitle(for: id, fallback: defaultTitle, language: language)
+    }
 }
 
 /// Registry of SideClick Text Bar's built-in contextual actions.
@@ -64,7 +71,7 @@ public enum TextBarBuiltInRegistry: Sendable {
         .init(id: "ai.writeFormally", defaultTitle: "Write Formally", iconName: "pencil.and.outline", category: .ai, isAI: true),
 
         // Language (3)
-        .init(id: "language.translate", defaultTitle: "Translate", iconName: "globe", category: .language, isAI: true),
+        .init(id: "language.translate", defaultTitle: "Translate", iconName: "globe", category: .language, isAI: false),
         .init(id: "language.dictionary", defaultTitle: "Dictionary", iconName: "book", category: .language),
         .init(id: "language.say", defaultTitle: "Speak", iconName: "speaker.wave.2", category: .language),
 
@@ -273,6 +280,7 @@ public struct TextBarResultSession: Equatable, Sendable {
     public var followUpDraft: String
     public let isAIAction: Bool
     public let sourceActionID: String
+    public var needsOnlinePermission: Bool
 
     public init(
         title: String,
@@ -285,7 +293,8 @@ public struct TextBarResultSession: Equatable, Sendable {
         canReplaceInSource: Bool = true,
         followUpDraft: String = "",
         isAIAction: Bool = false,
-        sourceActionID: String = ""
+        sourceActionID: String = "",
+        needsOnlinePermission: Bool = false
     ) {
         self.title = title
         self.sourceBadge = sourceBadge
@@ -298,5 +307,6 @@ public struct TextBarResultSession: Equatable, Sendable {
         self.followUpDraft = followUpDraft
         self.isAIAction = isAIAction
         self.sourceActionID = sourceActionID
+        self.needsOnlinePermission = needsOnlinePermission
     }
 }

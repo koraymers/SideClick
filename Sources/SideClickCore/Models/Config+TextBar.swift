@@ -138,6 +138,10 @@ public struct TextBarGroup: Codable, Identifiable, Hashable, Sendable {
         self.memberActionIDs = memberActionIDs
         self.displayStyle = displayStyle
     }
+
+    public func localizedName(language: AppLanguage = AppLanguage.current) -> String {
+        TextBarStrings.localizedGroupName(for: self, language: language)
+    }
 }
 
 /// Option 1 safe custom action types — strictly ZERO shell / `/bin/sh` execution.

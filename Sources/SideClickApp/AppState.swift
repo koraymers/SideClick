@@ -14,8 +14,8 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
     case appWheel
     case automations
     case focusAndShield
-    case macConsole
     case textBar
+    case macConsole
     case settings
     // Future slot: case touchpad
 

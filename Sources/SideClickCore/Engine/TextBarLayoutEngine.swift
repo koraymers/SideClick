@@ -50,7 +50,7 @@ public enum TextBarLayoutEngine: Sendable {
                     continue
                 }
                 guard let def = TextBarBuiltInRegistry.definition(for: id, customActions: config.customActions) else { continue }
-                let label = config.actionCustomLabels[id].flatMap { $0.isEmpty ? nil : $0 } ?? def.defaultTitle
+                let label = config.actionCustomLabels[id].flatMap { $0.isEmpty ? nil : $0 } ?? def.localizedTitle()
                 let icon = config.actionCustomIcons[id].flatMap { $0.isEmpty ? nil : $0 } ?? def.iconName
                 primaryPool.append(.action(id: id, title: label, iconName: icon))
 
@@ -58,7 +58,7 @@ public enum TextBarLayoutEngine: Sendable {
                 guard let group = config.groups.first(where: { $0.id == groupID }) else { continue }
                 let enabledMembers = group.memberActionIDs.filter { !config.disabledActionIDs.contains($0) }
                 guard !enabledMembers.isEmpty else { continue }
-                primaryPool.append(.group(id: group.id, name: group.name, iconName: group.icon, memberIDs: enabledMembers))
+                primaryPool.append(.group(id: group.id, name: group.localizedName(), iconName: group.icon, memberIDs: enabledMembers))
 
             case .divider(let divID, let style):
                 primaryPool.append(.divider(id: divID, style: style))

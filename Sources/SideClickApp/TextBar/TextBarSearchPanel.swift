@@ -107,7 +107,7 @@ private struct TextBarSearchPanelView: View {
             guard !disabled.contains(def.id) else { return nil }
             let title = runtime.actionDisplayTitle(id: def.id)
             let icon = runtime.actionIconName(id: def.id)
-            return (def.id, title, icon, def.category.rawValue.capitalized)
+            return (def.id, title, icon, TextBarStrings.localizedCategoryTitle(def.category))
         }
         let customs = runtime.liveTextBarConfig.customActions.compactMap { act -> (String, String, String, String)? in
             guard !disabled.contains(act.id) else { return nil }

@@ -164,9 +164,12 @@ enum StudioPreviewRenderer {
             state.config.theme.surfaceStyle = (scheme == .dark) ? .frostedDark : .frostedLight
 
             if onlyTextBar {
+                state.config.theme.languageOverride = .turkish
+                AppLanguage.setOverride(.turkish)
+                state.permissionStatus = PermissionStatus(accessibilityGranted: true, inputMonitoringGranted: true, canCreateEventTap: true)
                 state.config.textBar.isEnabled = true
                 state.selectedWorkspace = .textBar
-                render("11_text_bar_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
+                render("11_text_bar_tr_\(suffix)", scheme: scheme, view: AnyView(MainSettingsView().environmentObject(state)))
                 continue
             }
 

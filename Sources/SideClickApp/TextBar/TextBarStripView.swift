@@ -511,6 +511,8 @@ final class TextBarPanelController {
         p.backgroundColor = .clear
         p.hasShadow = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        p.ignoresMouseEvents = false
+        p.hidesOnDeactivate = false
         self.submenuPanel = p
         return p
     }

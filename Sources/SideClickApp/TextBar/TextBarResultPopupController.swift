@@ -153,16 +153,25 @@ private struct TextBarResultPopupView: View {
                     .padding(14)
 
                 if let error = session.errorMessage, !error.isEmpty {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(tokens.statusWarningText)
-                        Text(error)
-                            .font(.system(size: 12))
-                            .foregroundStyle(tokens.textPrimary)
-                        Spacer()
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(tokens.statusWarningText)
+                            Text(error)
+                                .font(.system(size: 12))
+                                .foregroundStyle(tokens.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                        }
+                        if session.needsOnlinePermission {
+                            Button(TextBarStrings.translateEnableOnlineAndRetry()) {
+                                runtime.enableOnlineActionsAndRetryCurrentAction()
+                            }
+                            .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
+                        }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10)
                     .background(tokens.statusWarning.opacity(tokens.isDark ? 0.14 : 0.08))
                 }
 

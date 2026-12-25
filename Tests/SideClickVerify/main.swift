@@ -2366,6 +2366,39 @@ do {
         !StudioV2Strings.selectedAppsCount(4, language: lang).isEmpty
     }
     check(newStudioLocOK, "StudioV2Strings: 9 new UX keys + selectedAppsCount localized in all 8 languages")
+
+    // Text Bar 8-language catalog & auto-detect translation service checks
+    let tbCatalogOK = AppLanguage.allCases.allSatisfy { lang in
+        TextBarBuiltInRegistry.allActions.allSatisfy { !$0.localizedTitle(language: lang).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
+        TextBarConfig.defaultGroups.allSatisfy { !$0.localizedName(language: lang).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
+        TextBarActionCategory.allCases.allSatisfy { !TextBarStrings.localizedCategoryTitle($0, language: lang).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
+        !TextBarStrings.translateOnlineNeededError(language: lang).isEmpty &&
+        !TextBarStrings.translateEnableOnlineAndRetry(language: lang).isEmpty &&
+        !TextBarStrings.translateFailedError(language: lang).isEmpty &&
+        !TextBarStrings.defaultOptionLabel(language: lang).isEmpty
+    }
+    let renamedGroup = TextBarGroup(id: TextBarConfig.defaultGroupToolsID, name: "Benim Grubum")
+    let trURL = TextTranslationService.buildGoogleTranslateURL(text: "Hello world", targetLanguage: .turkish)
+    let zhURL = TextTranslationService.buildGoogleTranslateURL(text: "Hello", targetLanguage: .simplifiedChinese)
+    let sampleTranslateJSON = Data(#"[[["Merhaba ","Hello ",null,null,1],["dünya!","world!",null,null,1]],null,"en"]"#.utf8)
+    let parsedTranslate = TextTranslationService.parseGoogleTranslateResponse(sampleTranslateJSON)
+    check(
+        tbCatalogOK &&
+        TextBarBuiltInRegistry.definition(for: "root.copy")?.localizedTitle(language: .turkish) == "Kopyala" &&
+        TextBarBuiltInRegistry.definition(for: "language.translate")?.localizedTitle(language: .turkish) == "Çevir" &&
+        TextBarBuiltInRegistry.definition(for: "language.translate")?.isAI == false &&
+        TextBarConfig.defaultGroups.first(where: { $0.id == TextBarConfig.defaultGroupFormatID })?.localizedName(language: .turkish) == "Biçim" &&
+        TextBarConfig.defaultGroups.first(where: { $0.id == TextBarConfig.defaultGroupLanguageID })?.localizedName(language: .turkish) == "Dil" &&
+        TextBarConfig.defaultGroups.first(where: { $0.id == TextBarConfig.defaultGroupToolsID })?.localizedName(language: .turkish) == "Araçlar" &&
+        renamedGroup.localizedName(language: .turkish) == "Benim Grubum" &&
+        trURL?.absoluteString.contains("tl=tr") == true &&
+        trURL?.absoluteString.contains("sl=auto") == true &&
+        zhURL?.absoluteString.contains("tl=zh-CN") == true &&
+        TextTranslationService.buildGoogleTranslateURL(text: "   ", targetLanguage: .turkish) == nil &&
+        parsedTranslate?.translatedText == "Merhaba dünya!" &&
+        parsedTranslate?.detectedSourceCode == "en",
+        "TextBarCatalog & TextTranslationService: 36 actions/5 groups/7 categories localized in 8 languages + Google Translate URL/parser verified"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

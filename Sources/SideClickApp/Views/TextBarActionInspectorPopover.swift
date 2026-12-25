@@ -349,11 +349,11 @@ struct TextBarAIProvidersSheet: View {
                 Spacer()
 
                 if config.defaultAIProviderID == p.id {
-                    Text("Default")
+                    Text(TextBarStrings.defaultOptionLabel())
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(tokens.accentText)
                 } else {
-                    Button("Set Default") {
+                    Button(TextBarStrings.defaultOptionLabel()) {
                         config.defaultAIProviderID = p.id
                     }
                     .buttonStyle(.plain)

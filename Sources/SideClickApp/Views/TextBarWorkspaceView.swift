@@ -55,12 +55,19 @@ struct TextBarWorkspaceView: View {
                     subtitle: TextBarStrings.text(.workspaceSubtitle),
                     tokens: tokens
                 ) {
-                    SCStatusPill(
-                        title: status.title,
-                        color: status.color,
-                        textColor: status.textColor,
-                        tokens: tokens
-                    )
+                    HStack(spacing: 10) {
+                        SCStatusPill(
+                            title: status.title,
+                            color: status.color,
+                            textColor: status.textColor,
+                            tokens: tokens
+                        )
+                        Toggle("", isOn: textBarBinding.isEnabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .accessibilityLabel(TextBarStrings.text(.enableTextBar))
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
@@ -332,7 +339,7 @@ struct TextBarWorkspaceView: View {
                     .foregroundStyle(tokens.textSecondary)
                     .frame(width: 18)
 
-                Text(def?.defaultTitle ?? actionID)
+                Text(def?.localizedTitle() ?? actionID)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(isEnabled ? tokens.textPrimary : tokens.textMuted)
                     .lineLimit(1)
@@ -418,7 +425,7 @@ struct TextBarWorkspaceView: View {
                             .foregroundStyle(tokens.accentText)
                             .frame(width: 18)
 
-                        Text(group.name)
+                        Text(group.localizedName())
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(tokens.textPrimary)
 
@@ -440,7 +447,7 @@ struct TextBarWorkspaceView: View {
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(tokens.textSecondary)
                                         .frame(width: 16)
-                                    Text(def?.defaultTitle ?? memberID)
+                                    Text(def?.localizedTitle() ?? memberID)
                                         .font(.system(size: 12))
                                         .foregroundStyle(memberOn ? tokens.textPrimary : tokens.textMuted)
                                     Spacer()
@@ -538,26 +545,8 @@ struct TextBarWorkspaceView: View {
 
     private var inspectorContent: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // Enable & Privacy Gate
+            // Privacy Gate & Web Search Engine (Master switch lives in the workspace header)
             SCSectionCard(tokens: tokens, padding: 14) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(TextBarStrings.text(.enableTextBar))
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(tokens.textPrimary)
-                        Text(TextBarStrings.text(.enableTextBarSubtitle))
-                            .font(.system(size: 11))
-                            .foregroundStyle(tokens.textMuted)
-                    }
-                    Spacer()
-                    Toggle("", isOn: textBarBinding.isEnabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                }
-
-                Divider().opacity(0.4)
-
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(TextBarStrings.text(.allowOnline))
