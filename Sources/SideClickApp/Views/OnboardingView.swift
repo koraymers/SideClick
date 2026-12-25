@@ -60,9 +60,9 @@ struct OnboardingView: View {
                         .fill(tokens.surfaceCanvas)
                     RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
                         .stroke(tokens.borderSubtle, lineWidth: 1)
-                    StudioMouseHeroCanvas(isDark: tokens.isDark, width: 152, height: 228)
+                    StudioMouseHeroCanvas(isDark: tokens.isDark, width: 132, height: 196)
                 }
-                .frame(height: 248)
+                .frame(height: 204)
 
                 // Clean permission rows
                 VStack(spacing: 10) {
@@ -71,7 +71,7 @@ struct OnboardingView: View {
                         subtitle: L10n.text(.permissionsAccessibilityCardDesc),
                         granted: appState.permissionStatus.accessibilityGranted,
                         action: {
-                            PermissionManager.openAccessibilitySettings()
+                            SideClickPermissionFlowBridge.shared.requestAccessibility()
                         }
                     )
 
@@ -80,24 +80,44 @@ struct OnboardingView: View {
                         subtitle: L10n.text(.permissionsInputCardDesc),
                         granted: appState.permissionStatus.inputMonitoringGranted,
                         action: {
-                            PermissionManager.openInputMonitoringSettings()
+                            SideClickPermissionFlowBridge.shared.requestInputMonitoring()
                         }
                     )
                 }
 
                 Spacer(minLength: 0)
 
-                HStack {
-                    HStack(spacing: 6) {
+                HStack(spacing: SideClickTokens.Space.xs) {
+                    HStack(spacing: 5) {
                         Image(systemName: "lock.shield")
                             .font(.system(size: 11))
                             .foregroundStyle(tokens.textMuted)
+                            .accessibilityHidden(true)
                         Text(StudioV2Strings.text(.localOnlyBadge))
                             .font(.system(size: 11))
                             .foregroundStyle(tokens.textMuted)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
-                    Spacer()
-                    Button(permissionsReady ? L10n.text(.onboardingStartUsingCTA) : L10n.text(.onboardingStartSetup)) {
+                    .layoutPriority(0)
+
+                    Spacer(minLength: SideClickTokens.Space.xs)
+
+                    if !permissionsReady {
+                        Button {
+                            appState.completeOnboarding()
+                        } label: {
+                            Text(StudioV2Strings.text(.skipForNow))
+                                .foregroundStyle(tokens.textSecondary)
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(SCSecondaryButtonStyle(tokens: tokens, isGhost: true))
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                        .accessibilityHint(L10n.text(.mappingsPermissionBanner))
+                    }
+
+                    Button {
                         if permissionsReady {
                             appState.completeOnboarding()
                         } else {
@@ -105,15 +125,22 @@ struct OnboardingView: View {
                             if appState.permissionStatus.minimumGranted {
                                 appState.completeOnboarding()
                             } else {
-                                PermissionManager.openAccessibilitySettings()
+                                SideClickPermissionFlowBridge.shared.requestAccessibility()
                             }
                         }
+                    } label: {
+                        Text(permissionsReady ? L10n.text(.onboardingStartUsingCTA) : L10n.text(.onboardingStartSetup))
+                            .lineLimit(1)
                     }
                     .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
                 }
+                .frame(minHeight: 32)
             }
             .padding(28)
-            .frame(width: 500, height: 616)
+            .frame(width: 500)
+            .frame(minHeight: 616)
             .background(
                 RoundedRectangle(cornerRadius: SideClickTokens.Radius.xl, style: .continuous)
                     .fill(tokens.surfaceCardElevated)
@@ -144,7 +171,8 @@ struct OnboardingView: View {
                     Text(subtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(tokens.textMuted)
-                        .lineLimit(1)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 SCStatusPill(

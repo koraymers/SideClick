@@ -30,7 +30,6 @@ struct SideClickApp: App {
             RootContentView()
                 .environmentObject(appState)
                 .environmentObject(permissionStatusStore)
-                .tint(appState.config.theme.accentColor.swiftUIColor(isDark: true))
                 .preferredColorScheme(appState.config.theme.preferredColorScheme)
                 .background(FrostedWindowBackground(theme: appState.config.theme))
                 .background(WindowCenteringView(usesFrostedGlass: appState.config.theme.surfaceStyle.usesFrostedBlur))
@@ -66,19 +65,30 @@ struct SideClickApp: App {
 private struct RootContentView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var didHandleInitialLaunchVisibility = false
 
     var body: some View {
-        Group {
+        ZStack {
             if appState.showOnboarding {
                 OnboardingView()
-                    .transition(.opacity)
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .asymmetric(
+                                insertion: .opacity,
+                                removal: .scale(scale: 0.98).combined(with: .opacity)
+                            )
+                    )
+                    .zIndex(1)
             } else {
                 MainSettingsView()
                     .transition(.opacity)
+                    .zIndex(0)
             }
         }
+        .tint(appState.config.theme.accentColor.swiftUIColor(isDark: colorScheme == .dark))
         .animation(
             SideClickTokens.Motion.resolve(SideClickTokens.Motion.gentle, reduceMotion: reduceMotion, opacityFallback: 0.15),
             value: appState.showOnboarding

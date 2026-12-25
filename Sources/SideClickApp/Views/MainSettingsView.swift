@@ -10,7 +10,34 @@ struct MainSettingsView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredWorkspace: StudioWorkspace?
+    @State private var hasMountedStatusCard = false
+    @State private var isPauseButtonHovered = false
+
+    private enum DeviceStatusTier: Equatable {
+        case setupNeeded
+        case active
+        case paused
+        case stopped
+    }
+
+    private var deviceStatusTier: DeviceStatusTier {
+        if !appState.permissionStatus.minimumGranted { return .setupNeeded }
+        if appState.config.isPaused { return .paused }
+        if appState.tapState == .running { return .active }
+        return .stopped
+    }
+
+    private var statusColorAnim: Animation? {
+        guard hasMountedStatusCard else { return nil }
+        return SideClickTokens.Motion.resolve(SideClickTokens.Motion.snappy, reduceMotion: reduceMotion, opacityFallback: 0.12)
+    }
+
+    private var statusIconAnim: Animation? {
+        guard hasMountedStatusCard else { return nil }
+        return SideClickTokens.Motion.resolve(SideClickTokens.Motion.gentle, reduceMotion: reduceMotion, opacityFallback: 0.12)
+    }
 
     private var theme: ThemeConfig {
         appState.config.theme
@@ -127,7 +154,7 @@ struct MainSettingsView: View {
                     Circle()
                         .fill(tokens.statusWarningText)
                         .frame(width: 6, height: 6)
-                        .accessibilityLabel(StudioV2Strings.text(.setupNeeded))
+                        .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, 10)
@@ -153,47 +180,79 @@ struct MainSettingsView: View {
 
     private var deviceStatusCard: some View {
         let status = deviceStatusPresentation
+        let mouseName = appState.detectedPrimaryMouse?.productName ?? StudioV2Strings.text(.noExternalMouse)
+        let isControlsEnabled = appState.permissionStatus.minimumGranted
+        let showPaused = isControlsEnabled && appState.config.isPaused
 
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 0) {
+            // Tier 1: Status dot + full single-line status label (152pt text budget)
             HStack(spacing: 6) {
                 Circle()
                     .fill(status.color)
                     .frame(width: 6, height: 6)
+                    .animation(statusColorAnim, value: deviceStatusTier)
                     .accessibilityHidden(true)
+
                 Text(status.label)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(status.textColor)
+                    .contentTransition(.opacity)
+                    .animation(statusColorAnim, value: deviceStatusTier)
                     .lineLimit(1)
-                Spacer(minLength: 4)
-                Button {
-                    appState.togglePaused()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: appState.config.isPaused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 9, weight: .bold))
-                        Text(appState.config.isPaused ? StudioV2Strings.text(.resumeShort) : StudioV2Strings.text(.pauseShort))
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundStyle(tokens.textPrimary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(tokens.surfaceControl)
-                    )
-                }
-                .buttonStyle(.plain)
-                .disabled(!appState.permissionStatus.minimumGranted)
-                .accessibilityLabel(appState.config.isPaused ? L10n.text(.menuResume) : L10n.text(.menuPause))
+
+                Spacer(minLength: 0)
             }
 
-            Text(appState.detectedPrimaryMouse?.productName ?? StudioV2Strings.text(.noExternalMouse))
+            Spacer().frame(height: SideClickTokens.Space.xxs)
+
+            // Tier 2: Mouse hardware name (tail-truncated if very long, full name in tooltip)
+            Text(mouseName)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(tokens.textPrimary)
+                .foregroundStyle(appState.detectedPrimaryMouse != nil ? tokens.textPrimary : tokens.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .help(mouseName)
+
+            Spacer().frame(height: 10)
+
+            // Tier 3: Full-width single-line Pause / Resume pill button
+            Button {
+                appState.togglePaused()
+            } label: {
+                HStack(spacing: 5) {
+                    ZStack {
+                        Image(systemName: showPaused ? "play.fill" : "pause.fill")
+                            .id(showPaused)
+                            .font(.system(size: 9, weight: .bold))
+                            .offset(x: showPaused ? 0.5 : 0)
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.55).combined(with: .opacity))
+                    }
+                    .frame(width: 12, height: 12)
+                    .animation(statusIconAnim, value: showPaused)
+                    .accessibilityHidden(true)
+
+                    Text(showPaused ? StudioV2Strings.text(.resumeShort) : StudioV2Strings.text(.pauseShort))
+                        .font(.system(size: 11, weight: .semibold))
+                        .contentTransition(.opacity)
+                        .animation(statusColorAnim, value: showPaused)
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(SCDeviceControlButtonStyle(tokens: tokens, isPaused: showPaused, isHovered: isPauseButtonHovered))
+            .disabled(!isControlsEnabled)
+            .onHover { hovering in
+                let token = hovering ? SideClickTokens.Motion.snappy : SideClickTokens.Motion.snappyExit
+                let anim = SideClickTokens.Motion.resolve(token, reduceMotion: reduceMotion, opacityFallback: 0.10)
+                if let anim {
+                    withAnimation(anim) { isPauseButtonHovered = isControlsEnabled && hovering }
+                } else {
+                    isPauseButtonHovered = isControlsEnabled && hovering
+                }
+            }
+            .accessibilityLabel(showPaused ? StudioV2Strings.text(.resumeShort) : StudioV2Strings.text(.pauseShort))
+            .accessibilityHint(!isControlsEnabled ? StudioV2Strings.text(.setupNeeded) : "")
         }
-        .padding(11)
+        .padding(SideClickTokens.Space.sm)
         .background(
             RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                 .fill(tokens.surfaceCard)
@@ -201,6 +260,11 @@ struct MainSettingsView: View {
         .overlay {
             RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                 .stroke(tokens.borderSubtle, lineWidth: 1)
+        }
+        .onAppear {
+            DispatchQueue.main.async {
+                hasMountedStatusCard = true
+            }
         }
     }
 
@@ -211,24 +275,24 @@ struct MainSettingsView: View {
                     NSWorkspace.shared.open(url)
                 }
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "cup.and.saucer.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.12, green: 0.09, blue: 0.02))
-                        .frame(width: 24, height: 22)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color(red: 1.0, green: 0.84, blue: 0.10))
-                        )
-                    Text(StudioV2Strings.text(.localOnlyBadge))
-                        .font(.system(size: 11))
-                        .foregroundStyle(tokens.textMuted)
-                        .lineLimit(1)
-                }
+                Image(systemName: "cup.and.saucer.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.12, green: 0.09, blue: 0.02))
+                    .frame(width: 26, height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color(red: 1.0, green: 0.84, blue: 0.10))
+                    )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(L10n.text(.buyMeACoffeeTooltip))
             .accessibilityLabel(L10n.text(.buyMeACoffeeTooltip))
+
+            Text(StudioV2Strings.text(.localOnlyBadge))
+                .font(.system(size: 11))
+                .foregroundStyle(tokens.textMuted)
+                .lineLimit(1)
 
             Spacer(minLength: 0)
         }

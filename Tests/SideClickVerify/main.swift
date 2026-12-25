@@ -2300,6 +2300,72 @@ do {
         TextTransformService.buildWebSearchURL(query: "   ", engine: .google) == nil,
         "TextBarSearchEngine: Google default + Perplexity, DuckDuckGo, YouTube URL encoding verified"
     )
+
+    // InstalledApplicationScanner & Studio v2.0 UX Polish checks
+    print("\n[InstalledApplicationScanner & Studio v2.0 UX Polish]")
+    let scanRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sideclick-scan-\(UUID().uuidString)", isDirectory: true)
+    let scanUtils = scanRoot.appendingPathComponent("Utilities", isDirectory: true)
+    let scanDeep = scanUtils.appendingPathComponent("Deep", isDirectory: true)
+    try FileManager.default.createDirectory(at: scanDeep, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: scanRoot) }
+
+    func writeMockApp(_ url: URL, bid: String, displayName: String? = nil, name: String? = nil) throws {
+        let contents = url.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        var plist: [String: Any] = ["CFBundleIdentifier": bid]
+        if let displayName { plist["CFBundleDisplayName"] = displayName }
+        if let name { plist["CFBundleName"] = name }
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try data.write(to: contents.appendingPathComponent("Info.plist"))
+    }
+    try writeMockApp(scanRoot.appendingPathComponent("Zebra.app"), bid: "com.test.zebra", displayName: "Zebra App")
+    try writeMockApp(scanRoot.appendingPathComponent("Alpha.app"), bid: "com.test.alpha", name: "Alpha Editor")
+    try writeMockApp(scanRoot.appendingPathComponent("Fallback.app"), bid: "com.test.fallback")
+    try writeMockApp(scanRoot.appendingPathComponent("SideClick.app"), bid: "com.sideclick.app", displayName: "SideClick")
+    try writeMockApp(scanUtils.appendingPathComponent("ConsoleTool.app"), bid: "com.test.console", displayName: "Console Tool")
+    try writeMockApp(scanDeep.appendingPathComponent("HiddenDeep.app"), bid: "com.test.deep", displayName: "Deep App")
+
+    let scannedApps = InstalledApplicationScanner.scanInstalledApplications(
+        in: [scanRoot],
+        excludingBundleIdentifier: "com.sideclick.app"
+    )
+    let mergedApps = InstalledApplicationScanner.merge(
+        running: [
+            FrontmostAppInfo(bundleIdentifier: "COM.TEST.ZEBRA", appName: "Zebra App", bundlePath: nil),
+            FrontmostAppInfo(bundleIdentifier: "com.apple.Finder", appName: "Finder", bundlePath: "/System/Library/CoreServices/Finder.app"),
+            FrontmostAppInfo(bundleIdentifier: "com.sideclick.app", appName: "SideClick", bundlePath: nil)
+        ],
+        installed: scannedApps,
+        excludingBundleIdentifier: "com.sideclick.app"
+    )
+    let mergedById = Dictionary(uniqueKeysWithValues: mergedApps.map { ($0.bundleIdentifier, $0) })
+    check(
+        scannedApps.map(\.bundleIdentifier) == ["com.test.alpha", "com.test.console", "com.test.fallback", "com.test.zebra"] &&
+        scannedApps.map(\.appName) == ["Alpha Editor", "Console Tool", "Fallback", "Zebra App"] &&
+        mergedApps.count == 5 &&
+        mergedById["com.test.zebra"]?.isRunning == true &&
+        mergedById["com.test.zebra"]?.bundlePath != nil &&
+        mergedById["com.test.alpha"]?.isRunning == false &&
+        mergedById["com.apple.Finder"]?.isRunning == true &&
+        mergedById["com.sideclick.app"] == nil,
+        "InstalledApplicationScanner: scans depth 2, excludes self, deduplicates & flags running apps"
+    )
+
+    let newStudioKeys: [StudioV2StringKey] = [
+        .runningAppsHeader, .installedAppsHeader, .appProfileAlreadyAdded,
+        .scanningInstalledApps, .noAppsFoundTitle, .noAppsFoundHint,
+        .clearSearch, .missingAppHint, .skipForNow
+    ]
+    let newStudioLocOK = AppLanguage.allCases.allSatisfy { lang in
+        newStudioKeys.allSatisfy { key in
+            let txt = StudioV2Strings.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines)
+            return !txt.isEmpty && !txt.contains("TCC") && !txt.contains("Bundle")
+        } &&
+        !StudioV2Strings.selectedAppsCount(1, language: lang).isEmpty &&
+        !StudioV2Strings.selectedAppsCount(4, language: lang).isEmpty
+    }
+    check(newStudioLocOK, "StudioV2Strings: 9 new UX keys + selectedAppsCount localized in all 8 languages")
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

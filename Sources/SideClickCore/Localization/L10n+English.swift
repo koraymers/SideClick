@@ -82,7 +82,7 @@ extension L10n {
         case .onboardingHeroKeywordLocal: return "Runs 100% locally and never sends any data to the cloud."
         case .onboardingHeroKeywordNoCloud: return "Zero Servers • Zero Internet • Zero Tracking"
         case .onboardingHeroKeywordNoDataAccess: return "Never accesses your Photos, Mail, Messages, or files."
-        case .onboardingStartSetup: return "Next — Setup Permissions"
+        case .onboardingStartSetup: return "Next — Set Up Permissions"
         case .onboardingPermissionPopupTitle: return "Minimum Permission Setup"
         case .onboardingWhyWeNeedThis: return "Why do we need this permission?"
         case .onboardingStepByStepTitle: return "Which buttons to click in macOS Settings:"

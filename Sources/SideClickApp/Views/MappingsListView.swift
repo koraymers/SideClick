@@ -19,10 +19,21 @@ struct MappingsListView: View {
     @State private var isAllRulesExpanded: Bool = false
     @State private var editorContext: MappingEditorContext?
     @State private var pendingDeleteProfile: AppButtonProfile?
+    @State private var hasMountedPermissionBanner: Bool = false
+    @State private var showColdLoadingIndicator: Bool = false
 
     // Preview hook support (used strictly by #if DEBUG snapshot generator)
     var initialSelectedButton: Int? = nil
     var initialAppDrawerOpen: Bool = false
+
+    private var permissionBannerAnimation: Animation? {
+        guard hasMountedPermissionBanner else { return nil }
+        return SideClickTokens.Motion.resolve(
+            SideClickTokens.Motion.gentleExit,
+            reduceMotion: reduceMotion,
+            opacityFallback: 0.12
+        )
+    }
 
     private var theme: ThemeConfig { appState.config.theme }
 
@@ -68,11 +79,22 @@ struct MappingsListView: View {
                     .padding(.horizontal, 28)
                     .padding(.top, 20)
                     .padding(.bottom, 10)
+                    .background(tokens.surfaceCanvas)
+                    .zIndex(2)
 
                 if !appState.permissionStatus.minimumGranted {
                     permissionBanner
                         .padding(.horizontal, 28)
                         .padding(.bottom, 6)
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .asymmetric(
+                                    insertion: .opacity,
+                                    removal: .offset(y: -8).combined(with: .opacity)
+                                )
+                        )
+                        .zIndex(1)
                 }
 
                 ScrollView {
@@ -85,8 +107,11 @@ struct MappingsListView: View {
                             .padding(.bottom, 24)
                     }
                 }
+                .zIndex(0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(permissionBannerAnimation, value: appState.permissionStatus.minimumGranted)
+            .zIndex(0)
 
             // Screen 03: Slide-In App Picker Drawer + Dim Scrim
             if isAppDrawerOpen {
@@ -96,15 +121,43 @@ struct MappingsListView: View {
                         closeAppDrawer()
                     }
                     .transition(.opacity)
+                    .zIndex(1)
 
                 appPickerDrawer
                     .frame(width: 320)
                     .frame(maxHeight: .infinity)
-                    .transition(
-                        reduceMotion
-                            ? .opacity
-                            : .move(edge: .trailing).combined(with: .opacity)
-                    )
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                    .zIndex(2)
+            }
+        }
+        .clipped()
+        .task(id: isAppDrawerOpen) {
+            guard isAppDrawerOpen else {
+                showColdLoadingIndicator = false
+                return
+            }
+            if appState.hasLoadedInstalledApplications {
+                showColdLoadingIndicator = false
+                await appState.refreshInstalledApplications()
+                return
+            }
+            let placeholderTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled, !appState.hasLoadedInstalledApplications else { return }
+                showColdLoadingIndicator = true
+            }
+            await appState.refreshInstalledApplications()
+            placeholderTask.cancel()
+            guard !Task.isCancelled else { return }
+            let revealAnim = SideClickTokens.Motion.resolve(
+                SideClickTokens.Motion.snappy,
+                reduceMotion: reduceMotion,
+                opacityFallback: 0.12
+            )
+            if showColdLoadingIndicator, let revealAnim {
+                withAnimation(revealAnim) { showColdLoadingIndicator = false }
+            } else {
+                showColdLoadingIndicator = false
             }
         }
         .onAppear {
@@ -115,6 +168,9 @@ struct MappingsListView: View {
                 isAppDrawerOpen = true
             }
             appState.rescanMouseHardware()
+            DispatchQueue.main.async {
+                hasMountedPermissionBanner = true
+            }
         }
         .onChange(of: appState.capturedTrigger) { trigger in
             guard let trigger else { return }
@@ -183,9 +239,10 @@ struct MappingsListView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(appState.selectedProfileBundleId == nil ? .isSelected : [])
 
                 ForEach(appState.config.appButtonProfiles) { profile in
-                    let isSelected = (appState.selectedProfileBundleId == profile.bundleIdentifier)
+                    let isSelected = (appState.selectedProfileBundleId?.lowercased() == profile.bundleIdentifier.lowercased())
                     Button {
                         appState.selectedProfileBundleId = profile.bundleIdentifier
                     } label: {
@@ -202,6 +259,8 @@ struct MappingsListView: View {
                     }
                     .buttonStyle(.plain)
                     .help(profile.displayName)
+                    .accessibilityLabel(profile.displayName)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                     .contextMenu {
                         Button(StudioV2Strings.text(.resetDefaults)) {
                             appState.resetAppProfileToGlobal(bundleIdentifier: profile.bundleIdentifier)
@@ -232,22 +291,40 @@ struct MappingsListView: View {
     }
 
     private var permissionBanner: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .center, spacing: SideClickTokens.Space.sm) {
             SCStatusPill(
                 title: StudioV2Strings.text(.setupNeeded),
                 color: tokens.statusWarning,
                 textColor: tokens.statusWarningText,
                 tokens: tokens
             )
+            .fixedSize(horizontal: true, vertical: false)
+
             Text(L10n.text(.mappingsPermissionBanner))
                 .font(.system(size: 12))
                 .foregroundStyle(tokens.textSecondary)
-                .lineLimit(1)
-            Spacer()
-            Button(L10n.text(.mappingsOpenPermissions)) {
-                appState.selectedTab = .permissions
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                SideClickPermissionFlowBridge.shared.requestAccessibility()
+            } label: {
+                HStack(spacing: 5) {
+                    Text(L10n.text(.mappingsOpenPermissions))
+                        .lineLimit(1)
+                    Image(systemName: "arrow.up.forward")
+                        .font(.system(size: 10, weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 16)
             }
             .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+            .accessibilityLabel(L10n.text(.mappingsOpenPermissions))
+            .accessibilityHint(L10n.text(.mappingsPermissionBanner))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -257,7 +334,7 @@ struct MappingsListView: View {
         )
         .overlay {
             RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                .stroke(tokens.borderSubtle, lineWidth: 1)
+                .stroke(tokens.statusWarning.opacity(tokens.isDark ? 0.30 : 0.24), lineWidth: 1)
         }
     }
 
@@ -320,6 +397,8 @@ struct MappingsListView: View {
                                 isActive: isActive,
                                 isLivePressed: isPressed
                             )
+                            .frame(width: 28, height: 28)
+                            .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
                         .position(x: hx, y: hy + 10)
@@ -427,10 +506,12 @@ struct MappingsListView: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(tokens.textMuted)
-                        .frame(width: 24, height: 24)
+                        .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(L10n.text(.close))
+                .keyboardShortcut(.escape, modifiers: [])
             }
 
             // Search bar
@@ -543,11 +624,16 @@ struct MappingsListView: View {
     // MARK: - Screen 03: Slide-In App Picker Drawer
 
     private var appPickerDrawer: some View {
-        let running = appState.runningUserApplications().filter { $0.bundleIdentifier != nil }
-        let filteredApps = running.filter { app in
-            appSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || app.appName.localizedCaseInsensitiveContains(appSearchText)
+        let allApps = appState.discoveredApplicationsForPicker()
+        let query = appSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matchingApps = allApps.filter { app in
+            query.isEmpty || app.appName.localizedCaseInsensitiveContains(query)
         }
+        let filteredRunning = matchingApps.filter(\.isRunning)
+        let filteredInstalled = matchingApps.filter { !$0.isRunning }
+        let existingProfileBundleIds = Set(appState.config.appButtonProfiles.map { $0.bundleIdentifier.lowercased() })
+        let validSelection = selectedAppBundleIds.filter { !existingProfileBundleIds.contains($0.lowercased()) }
+        let isColdLoading = showColdLoadingIndicator && !appState.hasLoadedInstalledApplications
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
@@ -566,22 +652,47 @@ struct MappingsListView: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(tokens.textMuted)
-                        .frame(width: 24, height: 24)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(L10n.text(.close))
+                .keyboardShortcut(.escape, modifiers: [])
             }
 
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12))
                     .foregroundStyle(tokens.textMuted)
+                    .accessibilityHidden(true)
                 TextField(StudioV2Strings.text(.searchAppsPlaceholder), text: $appSearchText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
+                if !appSearchText.isEmpty {
+                    Button {
+                        appSearchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(tokens.textMuted)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(StudioV2Strings.text(.clearSearch))
+                }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tokens.surfaceControl))
+            .padding(.vertical, 5)
+            .frame(minHeight: 32)
+            .background(
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                    .fill(tokens.surfaceControl)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                    .stroke(tokens.borderSubtle, lineWidth: 1)
+            }
 
             SCSectionOverline(title: StudioV2Strings.text(.starterTemplatesHeader), tokens: tokens)
 
@@ -604,102 +715,262 @@ struct MappingsListView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.trailing, 18)
             }
-
-            SCSectionOverline(title: AppRulesStrings.text(.globalProfileTitle), tokens: tokens)
+            .mask(
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 20)
+                }
+            )
 
             ScrollView {
-                VStack(spacing: 3) {
-                    ForEach(filteredApps, id: \.self) { app in
-                        let bid = app.bundleIdentifier ?? app.appName
-                        let checked = selectedAppBundleIds.contains(bid)
-                        Button {
-                            if checked {
-                                selectedAppBundleIds.remove(bid)
-                            } else {
-                                selectedAppBundleIds.insert(bid)
-                            }
-                        } label: {
-                            HStack(spacing: 10) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                        .fill(checked ? tokens.accent : tokens.surfaceControl)
-                                        .frame(width: 16, height: 16)
-                                        .overlay {
-                                            if !checked {
-                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                                    .stroke(tokens.borderStrong, lineWidth: 1)
-                                            }
-                                        }
-                                    if checked {
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundStyle(tokens.onAccent)
-                                    }
-                                }
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    if !filteredRunning.isEmpty {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(tokens.statusPositive)
+                                .frame(width: 6, height: 6)
+                                .accessibilityHidden(true)
+                            SCSectionOverline(title: StudioV2Strings.text(.runningAppsHeader), tokens: tokens)
+                        }
+                        .padding(.top, 2)
+                        .padding(.bottom, 3)
 
-                                SCAppIconBadge(
-                                    displayName: app.appName,
-                                    bundleIdentifier: app.bundleIdentifier,
-                                    filePath: app.bundlePath,
-                                    size: 24
-                                )
+                        ForEach(filteredRunning) { app in
+                            appPickerRow(
+                                app,
+                                isAlreadyAdded: existingProfileBundleIds.contains(app.bundleIdentifier.lowercased())
+                            )
+                        }
+                    }
 
-                                Text(app.appName)
-                                    .font(.system(size: 13, weight: checked ? .semibold : .regular))
-                                    .foregroundStyle(tokens.textPrimary)
+                    if !filteredInstalled.isEmpty || (isColdLoading && filteredInstalled.isEmpty) {
+                        SCSectionOverline(title: StudioV2Strings.text(.installedAppsHeader), tokens: tokens)
+                            .padding(.top, filteredRunning.isEmpty ? 2 : 12)
+                            .padding(.bottom, 3)
+
+                        if isColdLoading && filteredInstalled.isEmpty {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text(StudioV2Strings.text(.scanningInstalledApps))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(tokens.textMuted)
                                     .lineLimit(1)
-
-                                Spacer()
                             }
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(checked ? tokens.accentSoft : Color.clear)
-                            )
-                            .contentShape(Rectangle())
+                            .padding(.vertical, 8)
+                            .transition(.opacity)
+                        } else {
+                            ForEach(filteredInstalled) { app in
+                                appPickerRow(
+                                    app,
+                                    isAlreadyAdded: existingProfileBundleIds.contains(app.bundleIdentifier.lowercased())
+                                )
+                            }
+                            .transition(.opacity)
                         }
-                        .buttonStyle(.plain)
+                    }
+
+                    if filteredRunning.isEmpty && filteredInstalled.isEmpty && !isColdLoading {
+                        VStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 18))
+                                .foregroundStyle(tokens.textMuted)
+                                .accessibilityHidden(true)
+                            Text(StudioV2Strings.text(.noAppsFoundTitle))
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(tokens.textPrimary)
+                            Text(StudioV2Strings.text(.noAppsFoundHint))
+                                .font(.system(size: 11))
+                                .foregroundStyle(tokens.textMuted)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if !appSearchText.isEmpty {
+                                Button(StudioV2Strings.text(.clearSearch)) {
+                                    appSearchText = ""
+                                }
+                                .buttonStyle(SCSecondaryButtonStyle(tokens: tokens, isGhost: true))
+                                .padding(.top, 4)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 28)
+                        .padding(.horizontal, 12)
                     }
                 }
+                .padding(.bottom, 12)
             }
+            .mask(
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 16)
+                }
+            )
 
             Spacer(minLength: 0)
+
+            HStack(alignment: .top, spacing: 7) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(tokens.textMuted)
+                    .padding(.top, 1)
+                    .accessibilityHidden(true)
+                Text(StudioV2Strings.text(.missingAppHint))
+                    .font(.system(size: 11))
+                    .foregroundStyle(tokens.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
+                    .fill(tokens.surfaceControl.opacity(tokens.isDark ? 0.55 : 0.70))
+            )
 
             SCHairlineDivider(tokens: tokens)
 
             HStack {
-                Text("\(selectedAppBundleIds.count)")
-                    .font(.system(size: 12, design: .monospaced))
+                Text(validSelection.isEmpty ? "" : StudioV2Strings.selectedAppsCount(validSelection.count))
+                    .font(.system(size: 12))
                     .monospacedDigit()
                     .foregroundStyle(tokens.textMuted)
+                    .lineLimit(1)
                 Spacer()
                 Button(StudioV2Strings.text(.addSelected)) {
-                    let chosen = running.filter {
-                        guard let bid = $0.bundleIdentifier else { return false }
-                        return selectedAppBundleIds.contains(bid)
+                    let chosen = allApps.filter {
+                        validSelection.contains($0.bundleIdentifier)
+                            && !existingProfileBundleIds.contains($0.bundleIdentifier.lowercased())
                     }
                     for app in chosen {
-                        if let bid = app.bundleIdentifier {
-                            appState.upsertAppButtonProfile(bundleIdentifier: bid, displayName: app.appName)
-                        }
+                        appState.upsertAppButtonProfile(bundleIdentifier: app.bundleIdentifier, displayName: app.appName)
                     }
-                    if let first = chosen.first, let bid = first.bundleIdentifier {
-                        appState.selectedProfileBundleId = bid
+                    if let first = chosen.first {
+                        appState.selectedProfileBundleId = first.bundleIdentifier
                     }
                     closeAppDrawer()
                 }
                 .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
-                .disabled(selectedAppBundleIds.isEmpty)
+                .disabled(validSelection.isEmpty)
             }
         }
         .padding(18)
-        .background(tokens.surfaceCardElevated)
+        .background(
+            tokens.isDark
+                ? Color(red: 0x1A / 255.0, green: 0x1C / 255.0, blue: 0x24 / 255.0)
+                : Color.white
+        )
         .overlay(alignment: .leading) {
             Rectangle().fill(tokens.borderStrong).frame(width: 1)
         }
         .shadow(color: Color.black.opacity(tokens.isDark ? 0.45 : 0.14), radius: 22, x: -6, y: 0)
+    }
+
+    private func appPickerRow(_ app: DiscoveredAppInfo, isAlreadyAdded: Bool) -> some View {
+        let bid = app.bundleIdentifier
+        let checked = !isAlreadyAdded && selectedAppBundleIds.contains(bid)
+
+        return Button {
+            guard !isAlreadyAdded else { return }
+            let isRemoving = selectedAppBundleIds.contains(bid)
+            let token = isRemoving ? SideClickTokens.Motion.snappyExit : SideClickTokens.Motion.snappy
+            let anim = SideClickTokens.Motion.resolve(token, reduceMotion: reduceMotion, opacityFallback: 0.10)
+            if let anim {
+                withAnimation(anim) {
+                    if isRemoving {
+                        selectedAppBundleIds.remove(bid)
+                    } else {
+                        selectedAppBundleIds.insert(bid)
+                    }
+                }
+            } else {
+                if isRemoving {
+                    selectedAppBundleIds.remove(bid)
+                } else {
+                    selectedAppBundleIds.insert(bid)
+                }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                if isAlreadyAdded {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(tokens.textMuted)
+                        .frame(width: 16, height: 16)
+                        .accessibilityHidden(true)
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous)
+                            .fill(checked ? tokens.accent : tokens.surfaceControl)
+                            .frame(width: 16, height: 16)
+                            .overlay {
+                                if !checked {
+                                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous)
+                                        .stroke(tokens.borderStrong, lineWidth: 1)
+                                }
+                            }
+                        if checked {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(tokens.onAccent)
+                                .transition(reduceMotion ? .opacity : .scale(scale: 0.55).combined(with: .opacity))
+                        }
+                    }
+                    .frame(width: 16, height: 16)
+                }
+
+                SCAppIconBadge(
+                    displayName: app.appName,
+                    bundleIdentifier: app.bundleIdentifier,
+                    filePath: app.bundlePath,
+                    size: 24
+                )
+
+                Text(app.appName)
+                    .font(.system(size: 13, weight: checked ? .semibold : .regular))
+                    .foregroundStyle(isAlreadyAdded ? tokens.textSecondary : tokens.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer(minLength: 4)
+
+                if isAlreadyAdded {
+                    Text(StudioV2Strings.text(.appProfileAlreadyAdded))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(tokens.textMuted)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(tokens.surfaceControl))
+                } else if app.isRunning {
+                    Circle()
+                        .fill(tokens.statusPositive)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(minHeight: 36)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(checked ? tokens.accentSoft : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isAlreadyAdded)
+        .accessibilityLabel(app.appName)
+        .accessibilityValue(
+            isAlreadyAdded
+                ? StudioV2Strings.text(.appProfileAlreadyAdded)
+                : (app.isRunning ? StudioV2Strings.text(.runningAppsHeader) : StudioV2Strings.text(.installedAppsHeader))
+        )
     }
 
     // MARK: - Quiet Collapsible Rules List Below Hero Stage
@@ -749,6 +1020,7 @@ struct MappingsListView: View {
                         .toggleStyle(.switch)
                         .labelsHidden()
                         .controlSize(.small)
+                        .accessibilityLabel(mapping.trigger.displayTitle)
 
                         Button {
                             editorContext = MappingEditorContext(mapping: mapping, initialButtonNumber: mapping.trigger.buttonNumber)
@@ -756,8 +1028,11 @@ struct MappingsListView: View {
                             Image(systemName: "pencil")
                                 .font(.system(size: 12))
                                 .foregroundStyle(tokens.textSecondary)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("\(L10n.text(.edit)) \(mapping.trigger.displayTitle)")
 
                         Button {
                             appState.deleteMapping(id: mapping.id)
@@ -765,8 +1040,11 @@ struct MappingsListView: View {
                             Image(systemName: "trash")
                                 .font(.system(size: 12))
                                 .foregroundStyle(tokens.statusDangerText)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("\(L10n.text(.delete)) \(mapping.trigger.displayTitle)")
                     }
                     .padding(.vertical, 4)
                 }
