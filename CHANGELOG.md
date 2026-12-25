@@ -2,6 +2,16 @@
 
 All notable changes to **SideClick** are documented in this file.
 
+## [2.1.1] - 2026-12-25
+
+### Added
+- **Installed App Catalog in Add App Profile Drawer:** Automatically scans standard macOS app folders (`/Applications`, `/System/Applications`, `/System/Applications/Utilities`, `~/Applications`) off the main thread and merges them with currently running apps under clear **Running** and **Installed Apps** sections (no file picker; includes a localized note for opening custom-folder apps first).
+- **Onboarding Skip Action & Direct System Permission Opening:** Added **Skip for Now** (`Şimdilik Geç`) on Onboarding, removed the forced launch redirect to Settings so the app opens on **Buttons**, and wired **Open Permissions** and permission rows directly to macOS **System & App Protection Override** with the floating guidance panel.
+
+### Fixed
+- **3-Tier Sidebar Device Status Card:** Rebuilt the sidebar status card into a 3-tier vertical layout (status label → mouse name → full-width Pause/Resume button) so Turkish (`Kurulum Gerekli`, `Duraklat`, `Duraklatıldı`, `Sürdür`) and all other 8 languages fit on a single line without wrapping or truncation.
+- **UI Audit Fixes (17/17):** Fixed disabled primary button contrast in Light & Dark modes, removed truncation on Onboarding permission descriptions, excluded unbundled self-process from the running list, prevented contradictory `Setup Needed` + `Resume` state, expanded icon-only hit targets to `>= 28×28pt`, added `Esc` dismissal to the Action Customizer popover, and aligned `create_dmg.sh` to read version/build metadata directly from `Info.plist`.
+
 ## [2.1.0] - 2026-12-24
 
 ### Added

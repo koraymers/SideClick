@@ -3,10 +3,17 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
-VERSION="${VERSION:-2.0.0}"
-BUILD_NUMBER="${BUILD_NUMBER:-26}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
+PLIST_PATH="${APP_BUNDLE}/Contents/Info.plist"
+PLIST_VERSION=""
+PLIST_BUILD=""
+if [[ -f "${PLIST_PATH}" ]]; then
+    PLIST_VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${PLIST_PATH}" 2>/dev/null || true)"
+    PLIST_BUILD="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${PLIST_PATH}" 2>/dev/null || true)"
+fi
+VERSION="${VERSION:-${PLIST_VERSION:-2.1.1}}"
+BUILD_NUMBER="${BUILD_NUMBER:-${PLIST_BUILD:-28}}"
 DMG_NAME="${APP_NAME}-${VERSION}.dmg"
 DMG_PATH="${DIST_DIR}/${DMG_NAME}"
 SHA_PATH="${DMG_PATH}.sha256"
