@@ -2,6 +2,12 @@
 
 All notable changes to **SideClick** are documented in this file.
 
+## [2.1.2] - 2026-12-25
+
+### Fixed
+- **DMG Installer Background & Icon Layout:** Packaged `Resources/dmg-background.png` as a multi-resolution HiDPI TIFF (`660×412` @1x + `1320×824` @2x), targeted the mounted disk by exact POSIX path (`POSIX file ... as alias`) to prevent collisions with already-mounted DMGs, moved `.background` hiding after Finder writes `.DS_Store`, added `+32 MB` headroom to the staging image, aligned icon positions (`150, 192` and `486, 192`), removed silent `|| true` error suppression, and added automated `.DS_Store` verification.
+- **Menu Bar Hover Reveal ON/OFF Switch Behavior:** Removed the extra **Restore Default** button, removed the legacy container write/delete calls and `MenuBarAgent` restart (`killall`), and simplified the toggle to run only `defaults write -g MenuBarShowMenuItemsOnHover -bool true` when turned on and `defaults delete -g MenuBarShowMenuItemsOnHover` when turned off — preventing the macOS Menu Bar from disappearing when disabling.
+
 ## [2.1.1] - 2026-12-25
 
 ### Added

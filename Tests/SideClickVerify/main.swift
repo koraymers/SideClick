@@ -2014,38 +2014,36 @@ do {
     final class MBHRecorder: @unchecked Sendable {
         private let lock = NSLock()
         var commands: [[String]] = []
-        var reloadCount = 0
         func append(_ cmd: [String]) { lock.lock(); commands.append(cmd); lock.unlock() }
-        func markReload() { lock.lock(); reloadCount += 1; lock.unlock() }
     }
     let mbhRec = MBHRecorder()
-    let mbhSequenceSvc = MenuBarHoverService(
-        runner: { args in mbhRec.append(args); return MenuBarDefaultsOutput(exitCode: 0) },
-        reloader: { mbhRec.markReload() }
-    )
-    _ = mbhSequenceSvc.restoreDefault()
+    let mbhSequenceSvc = MenuBarHoverService { args in
+        mbhRec.append(args)
+        return MenuBarDefaultsOutput(exitCode: 0)
+    }
+    _ = mbhSequenceSvc.enable()
+    _ = mbhSequenceSvc.disable()
     check(
         MenuBarHoverService.enableArguments == ["write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "true"] &&
-        MenuBarHoverService.disableWriteArguments == ["write", "-g", "MenuBarShowMenuItemsOnHover", "-bool", "false"] &&
-        MenuBarHoverService.restoreDefaultArguments == ["delete", "-g", "MenuBarShowMenuItemsOnHover"] &&
+        MenuBarHoverService.disableArguments == ["delete", "-g", "MenuBarShowMenuItemsOnHover"] &&
         MenuBarHoverService.readArguments == ["read", "-g", "MenuBarShowMenuItemsOnHover"] &&
-        mbhRec.commands == [MenuBarHoverService.disableWriteArguments, MenuBarHoverService.restoreDefaultArguments] &&
-        mbhRec.reloadCount == 1,
-        "MenuBarHoverService: exact defaults -g arguments + write-false -> delete -> reload sequence verified"
+        mbhRec.commands == [MenuBarHoverService.enableArguments, MenuBarHoverService.disableArguments],
+        "MenuBarHoverService: exact single-command defaults -g write true / delete sequence verified"
     )
     let mbhOk = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0) }
     let mbhMissing = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 1, stderr: "Domain (kCFPreferencesAnyApplication) not found.") }
     let mbhPerm = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 1, stderr: "Could not write; Operation not permitted") }
     let mbhFail = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 2, stderr: "Unexpected error") }
     let mbhPermEnable: Bool = { if case .permissionRequired = mbhPerm.enable() { return true }; return false }()
-    let mbhPermRestore: Bool = { if case .permissionRequired = mbhPerm.restoreDefault() { return true }; return false }()
+    let mbhPermDisable: Bool = { if case .permissionRequired = mbhPerm.disable() { return true }; return false }()
     let mbhFailedEnable: Bool = { if case .failed = mbhFail.enable() { return true }; return false }()
+    let mbhFailedDisable: Bool = { if case .failed = mbhFail.disable() { return true }; return false }()
     check(
         mbhOk.enable() == .applied(enabled: true) &&
-        mbhOk.restoreDefault() == .applied(enabled: false) &&
-        mbhMissing.restoreDefault() == .applied(enabled: false) &&
-        mbhPermEnable && mbhPermRestore && mbhFailedEnable,
-        "MenuBarHoverService: enable/restoreDefault classify success, missing domain, permission & failure accurately"
+        mbhOk.disable() == .applied(enabled: false) &&
+        mbhMissing.disable() == .applied(enabled: false) &&
+        mbhPermEnable && mbhPermDisable && mbhFailedEnable && mbhFailedDisable,
+        "MenuBarHoverService: enable/disable classify success, missing domain, permission & failure accurately"
     )
     let mbhReadTrue = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0, stdout: "1\n") }.readState() == .value(true)
     let mbhReadFalse = MenuBarHoverService { _ in MenuBarDefaultsOutput(exitCode: 0, stdout: "0\n") }.readState() == .value(false)

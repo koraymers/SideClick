@@ -221,14 +221,6 @@ private struct MenuBarHoverStudioCard: View {
                     SCSectionOverline(title: MenuBarHoverStrings.text(.cardTitle), tokens: tokens)
                     statusBadge
                     Spacer()
-                    if isEnabled {
-                        Button(MenuBarHoverStrings.text(.restoreDefaultButton)) {
-                            appState.setMenuBarShowItemsOnHover(false)
-                        }
-                        .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
-                        .disabled(runtime.isBusy)
-                        .transition(.opacity)
-                    }
                     Toggle("", isOn: Binding(
                         get: { runtime.isEnabled },
                         set: { on in appState.setMenuBarShowItemsOnHover(on) }
