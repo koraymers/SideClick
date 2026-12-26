@@ -25,6 +25,7 @@ private enum CmdTabSubtab: String, CaseIterable, Identifiable {
 /// Zero `Form {}`, 100% tokenized Light/Dark, 8-language jargon-free copy.
 struct CmdTabWorkspaceView: View {
     @EnvironmentObject private var appState: AppState
+    @ObservedObject var runtime: CmdTabRuntime
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -43,7 +44,6 @@ struct CmdTabWorkspaceView: View {
     }
 
     private var cCfg: CmdTabConfig { appState.config.cmdTab }
-    private var runtime: CmdTabRuntime { appState.cmdTabRuntime }
 
     private var statusPresentation: (title: String, color: Color, textColor: Color) {
         if !appState.permissionStatus.minimumGranted {

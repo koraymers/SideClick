@@ -327,6 +327,27 @@ public final class CmdTabWindowCatalogService: Sendable {
         var size = CGSize.zero
         return AXValueGetValue(axVal as! AXValue, .cgSize, &size) ? size : nil
     }
+
+    /// Lightweight check for `.whenFullscreen` App Exceptions with a strict 0.10s AX timeout.
+    public static func isFrontmostWindowFullscreen(pid: pid_t) -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        let appElement = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElement, 0.10)
+        var focusedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &focusedRef) == .success,
+              let focused = focusedRef,
+              CFGetTypeID(focused) == AXUIElementGetTypeID() else {
+            return false
+        }
+        let windowElement = focused as! AXUIElement
+        AXUIElementSetMessagingTimeout(windowElement, 0.10)
+        var fsRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(windowElement, "AXFullScreen" as CFString, &fsRef) == .success,
+              let isFS = fsRef as? NSNumber else {
+            return false
+        }
+        return isFS.boolValue
+    }
 }
 
 /// Executes focus, close, minimize, fullscreen, hide, and quit actions on Cmd+Tab items.

@@ -2467,7 +2467,8 @@ do {
         CmdTabWindowItem(windowID: 5, ownerPID: 40, bundleIdentifier: "com.secret.Hidden", appName: "HiddenApp", title: "Secret", spaceNumber: 1, spaceID: 100, screenID: 1, lastFocusedRank: 4, creationOrder: 5)
     ]
     let ctExceptions = [
-        CmdTabAppException(bundleIdentifier: "com.secret.Hidden", displayName: "HiddenApp", hidePolicy: .always, ignoreShortcutPolicy: .always)
+        CmdTabAppException(bundleIdentifier: "com.secret.Hidden", displayName: "HiddenApp", hidePolicy: .always, ignoreShortcutPolicy: .always),
+        CmdTabAppException(bundleIdentifier: "com.game.FS", displayName: "FSGame", hidePolicy: .never, ignoreShortcutPolicy: .whenFullscreen)
     ]
     var ctSlot = CmdTabConfig.defaultShortcuts[0]
     let ctAll = CmdTabWindowFilterEngine.filterAndSort(windows: ctWindows, slot: ctSlot, activeBundleID: "com.apple.Safari", activeSpaceID: 100, activeScreenID: 1, exceptions: ctExceptions)
@@ -2477,12 +2478,15 @@ do {
     ctSlot.showWindowlessApps = .hide
     let ctSearch = CmdTabWindowFilterEngine.filterAndSort(windows: ctWindows, slot: ctSlot, activeBundleID: "com.apple.Safari", activeSpaceID: 100, activeScreenID: 1, exceptions: ctExceptions, searchQuery: "istanbul")
     check(
+        CmdTabConfig.nativeCommandTabSlotID != CmdTabConfig.defaultAllWindowsSlotID &&
         CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.secret.Hidden", isFrontmostFullscreen: false, exceptions: ctExceptions) &&
         !CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.apple.Safari", isFrontmostFullscreen: false, exceptions: ctExceptions) &&
+        CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.game.FS", isFrontmostFullscreen: true, exceptions: ctExceptions) &&
+        !CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.game.FS", isFrontmostFullscreen: false, exceptions: ctExceptions) &&
         ctAll.map(\.windowID) == [1, 3, 2, 4] &&
         ctGrouped.count == 3 &&
         ctSearch.map(\.windowID) == [2],
-        "CmdTabWindowFilterEngine: exceptions, showAtEnd, onePerApp grouping, and Turkish-safe search verified"
+        "CmdTabWindowFilterEngine: exceptions, fullscreen policy, showAtEnd, onePerApp grouping, and Turkish-safe search verified"
     )
 
     var ctSM = CmdTabSessionStateMachine()

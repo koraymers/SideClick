@@ -34,6 +34,7 @@ public final class CmdTabRuntime: ObservableObject {
     private var activeFlagsGlobalMonitor: Any?
     private var activeFlagsLocalMonitor: Any?
     private var activeScrollMonitor: Any?
+    private var activeOutsideClickMonitor: Any?
     private var activeHoldModifiers: ModifierFlags = []
 
     public init() {
@@ -98,7 +99,19 @@ public final class CmdTabRuntime: ObservableObject {
 
     public func summonFromSlot(id slotID: UUID, isReverse: Bool) {
         guard let config = configProvider?(), config.cmdTab.isEnabled, !config.isPaused else { return }
-        guard let slot = config.cmdTab.shortcuts.first(where: { $0.id == slotID && $0.isEnabled }) else { return }
+
+        let resolvedSlot: CmdTabShortcutSlot
+        if slotID == CmdTabConfig.nativeCommandTabSlotID {
+            guard config.cmdTab.overrideNativeCommandTab else { return }
+            var nativeSlot = config.cmdTab.shortcuts.first ?? CmdTabConfig.defaultShortcuts[0]
+            nativeSlot.id = CmdTabConfig.nativeCommandTabSlotID
+            nativeSlot.isEnabled = true
+            nativeSlot.trigger = KeyCombo(keyCode: UInt16(kVK_Tab), modifiers: [.command])
+            resolvedSlot = nativeSlot
+        } else {
+            guard let slot = config.cmdTab.shortcuts.first(where: { $0.id == slotID && $0.isEnabled }) else { return }
+            resolvedSlot = slot
+        }
 
         if session.isActive {
             cycleActiveSession(delta: isReverse ? -1 : 1)
@@ -106,14 +119,24 @@ public final class CmdTabRuntime: ObservableObject {
         }
 
         let frontApp = NSWorkspace.shared.frontmostApplication
+        let bundleID = frontApp?.bundleIdentifier
+        let needsFullscreenCheck = bundleID.map { bid in
+            config.cmdTab.exceptions.contains {
+                $0.ignoreShortcutPolicy == .whenFullscreen &&
+                $0.bundleIdentifier.caseInsensitiveCompare(bid) == .orderedSame
+            }
+        } ?? false
+        let isFullscreen = (needsFullscreenCheck && frontApp != nil)
+            ? CmdTabWindowCatalogService.isFrontmostWindowFullscreen(pid: frontApp!.processIdentifier)
+            : false
         let ignored = CmdTabWindowFilterEngine.shouldIgnoreTrigger(
-            frontmostBundleID: frontApp?.bundleIdentifier,
-            isFrontmostFullscreen: false,
+            frontmostBundleID: bundleID,
+            isFrontmostFullscreen: isFullscreen,
             exceptions: config.cmdTab.exceptions
         )
         if ignored { return }
 
-        beginSession(slot: slot, initialReverse: isReverse, holdModifiers: slot.trigger.modifiers, forceImmediate: false)
+        beginSession(slot: resolvedSlot, initialReverse: isReverse, holdModifiers: resolvedSlot.trigger.modifiers, forceImmediate: false)
     }
 
     public func summonFromMouseOrAction() {
@@ -492,6 +515,16 @@ public final class CmdTabRuntime: ObservableObject {
             }
             return event
         }
+
+        activeOutsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isOverlayVisible else { return }
+                let clickLocation = NSEvent.mouseLocation
+                if let frame = self.overlayController.panelFrame, !frame.contains(clickLocation) {
+                    self.cancelActiveSession(restorePreviousApp: false)
+                }
+            }
+        }
     }
 
     private func removeActiveSessionMonitors() {
@@ -510,6 +543,10 @@ public final class CmdTabRuntime: ObservableObject {
         if let activeScrollMonitor {
             NSEvent.removeMonitor(activeScrollMonitor)
             self.activeScrollMonitor = nil
+        }
+        if let activeOutsideClickMonitor {
+            NSEvent.removeMonitor(activeOutsideClickMonitor)
+            self.activeOutsideClickMonitor = nil
         }
     }
 

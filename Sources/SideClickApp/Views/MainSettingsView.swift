@@ -357,7 +357,7 @@ struct MainSettingsView: View {
         case .appWheel:
             RadialLauncherSettingsView()
         case .cmdTab:
-            CmdTabWorkspaceView()
+            CmdTabWorkspaceView(runtime: appState.cmdTabRuntime)
         case .automations:
             AutomationsWorkspaceView()
         case .focusAndShield:

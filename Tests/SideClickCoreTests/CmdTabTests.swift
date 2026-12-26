@@ -61,11 +61,15 @@ struct CmdTabTests {
         ]
 
         let exceptions = [
-            CmdTabAppException(bundleIdentifier: "com.secret.Hidden", displayName: "HiddenApp", hidePolicy: .always, ignoreShortcutPolicy: .always)
+            CmdTabAppException(bundleIdentifier: "com.secret.Hidden", displayName: "HiddenApp", hidePolicy: .always, ignoreShortcutPolicy: .always),
+            CmdTabAppException(bundleIdentifier: "com.game.FS", displayName: "FSGame", hidePolicy: .never, ignoreShortcutPolicy: .whenFullscreen)
         ]
 
+        #expect(CmdTabConfig.nativeCommandTabSlotID != CmdTabConfig.defaultAllWindowsSlotID)
         #expect(CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.secret.Hidden", isFrontmostFullscreen: false, exceptions: exceptions) == true)
         #expect(CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.apple.Safari", isFrontmostFullscreen: false, exceptions: exceptions) == false)
+        #expect(CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.game.FS", isFrontmostFullscreen: true, exceptions: exceptions) == true)
+        #expect(CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.game.FS", isFrontmostFullscreen: false, exceptions: exceptions) == false)
 
         var slot = CmdTabConfig.defaultShortcuts[0]
         slot.showWindowlessApps = .showAtEnd

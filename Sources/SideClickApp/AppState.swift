@@ -798,6 +798,7 @@ public final class AppState: ObservableObject {
         let updated = PermissionManager.currentStatus()
         let wasGranted = permissionStatus.minimumGranted
         permissionStatus = updated
+        cmdTabRuntime.refreshPermissions()
 
         if updated.minimumGranted {
             UserDefaults.standard.set(true, forKey: Self.onboardingCompletedKey)
@@ -1728,8 +1729,9 @@ public final class AppState: ObservableObject {
         protectionIndicatorRuntime.sync(config: config.protectionIndicator, isPaused: config.isPaused)
         syncTextBarHotkeys()
         textBarRuntime.syncConfiguration()
-        syncCmdTabHotkeys()
+        // Disable native symbolic hotkeys before Carbon registers Command+Tab.
         cmdTabRuntime.syncConfiguration()
+        syncCmdTabHotkeys()
     }
 
     public func updateCmdTabConfig(_ mutate: (inout CmdTabConfig) -> Void) {
@@ -1748,9 +1750,15 @@ public final class AppState: ObservableObject {
             globalHotkeyManager.registerCmdTabHotkeys([])
             return
         }
-        let slots = config.cmdTab.shortcuts
+        var slots = config.cmdTab.shortcuts
             .filter(\.isEnabled)
             .map { (id: $0.id, combo: $0.trigger) }
+        if config.cmdTab.overrideNativeCommandTab {
+            let nativeCombo = KeyCombo(keyCode: UInt16(kVK_Tab), modifiers: [.command])
+            if !slots.contains(where: { $0.combo == nativeCombo }) {
+                slots.append((id: CmdTabConfig.nativeCommandTabSlotID, combo: nativeCombo))
+            }
+        }
         globalHotkeyManager.registerCmdTabHotkeys(slots)
     }
 

@@ -293,6 +293,7 @@ public struct CmdTabConfig: Codable, Equatable, Sendable {
     public static let maxExceptions = 128
     public static let maxStringLength = 120
 
+    public static let nativeCommandTabSlotID = UUID(uuidString: "C7A80000-0000-4000-8000-000000000000")!
     public static let defaultAllWindowsSlotID = UUID(uuidString: "C7A80001-0000-4000-8000-000000000001")!
     public static let defaultActiveAppSlotID = UUID(uuidString: "C7A80002-0000-4000-8000-000000000002")!
 

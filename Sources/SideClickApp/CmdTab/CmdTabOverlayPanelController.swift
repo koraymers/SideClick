@@ -18,6 +18,10 @@ public final class CmdTabOverlayPanelController {
         hudPanel?.isVisible == true
     }
 
+    public var panelFrame: CGRect? {
+        hudPanel?.isVisible == true ? hudPanel?.frame : nil
+    }
+
     public init() {}
 
     public func show(
@@ -41,8 +45,8 @@ public final class CmdTabOverlayPanelController {
         let originY = targetScreen.visibleFrame.midY - height / 2
         panel.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
         panel.alphaValue = 1.0
-        panel.orderFrontRegardless()
-        panel.makeKey()
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
     }
 
     public func updateContent(_ content: AnyView, onScreen mode: CmdTabShowOnScreen) {
