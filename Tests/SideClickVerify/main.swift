@@ -2525,6 +2525,146 @@ do {
         }
     }
     check(ctLocOK, "CmdTabStrings: all 8 languages use title 'Cmd+Tab', non-empty, and zero technical jargon")
+
+    // Dock Preview Suite & Cmd+Tab 3-way Enhancements Verification
+    var dpDirty = AppConfig()
+    dpDirty.cmdTab.nativeMode = .replace
+    dpDirty.cmdTab.appearance.autoCompactThreshold = 99
+    dpDirty.dockPreview.isEnabled = true
+    dpDirty.dockPreview.mediaWidget.allowOnlineLyrics = true
+    dpDirty.dockPreview.calendarWidget.isEnabled = true
+    dpDirty.dockPreview.dockGestures.quickQuitEnabled = true
+    dpDirty.dockPreview.windowSnap.isEnabled = true
+    dpDirty.dockPreview.automationEnabled = true
+    dpDirty.dockPreview.hover.autoCompactThreshold = 99
+    dpDirty.dockPreview.hover.hoverDelayMs = -10
+    dpDirty.dockPreview.hover.dismissDelayMs = 2000
+    dpDirty.dockPreview.folderPop.maxItems = 500
+    dpDirty.dockPreview.calendarWidget.maxEvents = 0
+    dpDirty.dockPreview.activeIndicator.thicknessPt = 100
+    dpDirty.dockPreview.activeIndicator.lengthPt = 2
+    dpDirty.dockPreview.windowSnap.windowGapPt = -5
+    dpDirty.dockPreview.filters.excludedBundleIds = ["com.example.App", "COM.EXAMPLE.APP", "   "]
+    dpDirty.dockPreview.filters.excludedTitleSubstrings = ["Private", "private"]
+
+    let dpData = try JSONEncoder().encode(dpDirty)
+    let dpDecoded = try JSONDecoder().decode(AppConfig.self, from: dpData)
+    var dpV15Obj = try JSONSerialization.jsonObject(with: dpData) as! [String: Any]
+    dpV15Obj.removeValue(forKey: "dockPreview")
+    dpV15Obj["schemaVersion"] = 15
+    if var ct = dpV15Obj["cmdTab"] as? [String: Any] {
+        ct.removeValue(forKey: "nativeMode")
+        ct["overrideNativeCommandTab"] = true
+        dpV15Obj["cmdTab"] = ct
+    }
+    let dpV15Data = try JSONSerialization.data(withJSONObject: dpV15Obj)
+    let dpMigrated = try JSONDecoder().decode(AppConfig.self, from: dpV15Data)
+
+    let dpStore = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-dp-verify.json"))
+    let dpImported = try dpStore.importConfig(from: dpData)
+    let dpBackup = try SideClickBackupCodec.exportBackup(from: dpDirty, scope: .fullBackup, appVersion: "2.2.0")
+    let dpInspect = try SideClickBackupCodec.inspectImport(from: dpBackup)
+    let dpRestored = try SideClickBackupCodec.applyImport(dpInspect, onto: AppConfig(), userConfirmedDangerousActions: true)
+
+    check(
+        AppConfig.currentSchemaVersion >= 16 &&
+        AppConfig().dockPreview.isEnabled == false &&
+        AppConfig().dockPreview.mediaWidget.allowOnlineLyrics == false &&
+        AppConfig().dockPreview.calendarWidget.isEnabled == false &&
+        AppConfig().dockPreview.automationEnabled == false &&
+        dpDecoded.cmdTab.appearance.autoCompactThreshold == 12 &&
+        dpDecoded.dockPreview.hover.autoCompactThreshold == DockHoverPreviewConfig.maxCompactThreshold &&
+        dpDecoded.dockPreview.hover.hoverDelayMs == DockHoverPreviewConfig.minHoverDelayMs &&
+        dpDecoded.dockPreview.hover.dismissDelayMs == DockHoverPreviewConfig.maxDismissDelayMs &&
+        dpDecoded.dockPreview.folderPop.maxItems == DockFolderPopConfig.maxItemsAllowed &&
+        dpDecoded.dockPreview.calendarWidget.maxEvents == DockCalendarWidgetConfig.minEvents &&
+        dpDecoded.dockPreview.activeIndicator.thicknessPt == DockActiveIndicatorConfig.maxThicknessPt &&
+        dpDecoded.dockPreview.activeIndicator.lengthPt == DockActiveIndicatorConfig.minLengthPt &&
+        dpDecoded.dockPreview.windowSnap.windowGapPt == WindowSnapConfig.minGapPt &&
+        dpDecoded.dockPreview.filters.excludedBundleIds.count == 1 &&
+        dpDecoded.dockPreview.filters.excludedTitleSubstrings.count == 1 &&
+        dpMigrated.dockPreview.isEnabled == false &&
+        dpMigrated.cmdTab.nativeMode == .replace &&
+        dpImported.cmdTab.nativeMode == .off &&
+        dpImported.dockPreview.isEnabled == false &&
+        dpImported.dockPreview.mediaWidget.allowOnlineLyrics == false &&
+        dpImported.dockPreview.calendarWidget.isEnabled == false &&
+        dpImported.dockPreview.automationEnabled == false &&
+        dpImported.dockPreview.dockGestures.scrollAction == .disabled &&
+        dpImported.dockPreview.screenRecordingSkipped == false &&
+        dpImported.cmdTab.screenRecordingSkipped == false &&
+        dpRestored.dockPreview.isEnabled == false &&
+        dpRestored.dockPreview.windowSnap.isEnabled == false &&
+        dpRestored.dockPreview.dockGestures.quickQuitEnabled == false,
+        "DockPreviewConfig: schema v16 defaults OFF, sanitizes, migrates v15, and resets consent on import/backup"
+    )
+
+    let dpScreen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let dpBottom = DockPreviewGeometryEngine.popoverFrame(
+        anchorRect: CGRect(x: 2, y: 0, width: 60, height: 60),
+        popoverSize: CGSize(width: 400, height: 180),
+        dockEdge: .bottom,
+        visibleScreenFrame: dpScreen
+    )
+    let dpLeft = DockPreviewGeometryEngine.popoverFrame(
+        anchorRect: CGRect(x: 0, y: 400, width: 60, height: 60),
+        popoverSize: CGSize(width: 300, height: 160),
+        dockEdge: .left,
+        visibleScreenFrame: dpScreen
+    )
+    let dpRight = DockPreviewGeometryEngine.popoverFrame(
+        anchorRect: CGRect(x: 1380, y: 400, width: 60, height: 60),
+        popoverSize: CGSize(width: 300, height: 160),
+        dockEdge: .right,
+        visibleScreenFrame: dpScreen
+    )
+    let dpLowSW = CGRect(x: 420, y: 200, width: 600, height: 120)
+    let dpAbove = DockPreviewGeometryEngine.enhancementStripFrame(switcherFrame: dpLowSW, stripSize: CGSize(width: 500, height: 120), position: .auto, visibleScreenFrame: dpScreen)
+    let dpBelow = DockPreviewGeometryEngine.enhancementStripFrame(switcherFrame: dpLowSW, stripSize: CGSize(width: 500, height: 120), position: .below, visibleScreenFrame: dpScreen)
+    let dpPop = CGRect(x: 500, y: 120, width: 400, height: 160)
+    let dpOrigin = CGPoint(x: 700, y: 40)
+    let dpLRC = DockPreviewGeometryEngine.parseLRC("[00:05.50]First line\n[00:10.00][00:20.250]Chorus\n")
+    let dpSnapL = DockPreviewGeometryEngine.snapRect(for: .leftHalf, in: dpScreen, gap: 8)
+    let dpSnapR = DockPreviewGeometryEngine.snapRect(for: .rightHalf, in: dpScreen, gap: 8)
+
+    check(
+        dpBottom.minX >= 12 && dpBottom.minY == 70 &&
+        dpLeft.minX == 70 &&
+        dpRight.maxX <= 1370 &&
+        dpAbove.minY > dpLowSW.maxY &&
+        dpBelow.maxY < dpLowSW.minY &&
+        DockPreviewGeometryEngine.isPointInSafeCorridor(point: CGPoint(x: 700, y: 80), cursorOrigin: dpOrigin, popoverFrame: dpPop, dockEdge: .bottom) &&
+        !DockPreviewGeometryEngine.isPointInSafeCorridor(point: CGPoint(x: 100, y: 80), cursorOrigin: dpOrigin, popoverFrame: dpPop, dockEdge: .bottom) &&
+        DockPreviewGeometryEngine.shouldUseCompactCmdTab(style: .thumbnails, windowCount: 6, autoCompactThreshold: 6) &&
+        !DockPreviewGeometryEngine.shouldUseCompactCmdTab(style: .thumbnails, windowCount: 5, autoCompactThreshold: 6) &&
+        DockPreviewGeometryEngine.snapZone(forCursor: CGPoint(x: 4, y: 450), in: dpScreen, preset: .halvesAndQuarters) == .leftHalf &&
+        DockPreviewGeometryEngine.snapZone(forCursor: CGPoint(x: 1436, y: 890), in: dpScreen, preset: .halvesAndQuarters) == .topRightQuarter &&
+        dpSnapL.minX == 8 && (dpSnapR.minX - dpSnapL.maxX) == 8 &&
+        dpLRC.count == 3 && DockPreviewGeometryEngine.activeLineIndex(in: dpLRC, at: 12.0) == 1 &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["https://meet.google.com/abc-defg-hij"]) != nil &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["http://meet.google.com/abc-defg-hij"]) == nil &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["https://evil.example.com/zoom.us"]) == nil &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["https://evil.com@zoom.us/j/123"]) == nil &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["https://zoom.us:9999/j/123"]) == nil &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["file:///etc/passwd"]) == nil,
+        "DockPreviewGeometryEngine: anchoring, safe corridor, compact threshold, snap rects, LRC parser & HTTPS meeting allowlist verified"
+    )
+
+    let dpForbidden = ["axuielement", "cgwindowid", "skylight", "eventkit", "nsapplescript", "dockdoor", "disbar", "alttab"]
+    let dpLocOK = AppLanguage.allCases.allSatisfy { lang in
+        DockPreviewStringKey.allCases.allSatisfy { key in
+            let txt = DockPreviewStrings.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !txt.isEmpty else { return false }
+            let lower = txt.lowercased()
+            guard dpForbidden.allSatisfy({ !lower.contains($0) }) else { return false }
+            return txt.range(of: #"\bPID\b"#, options: .regularExpression) == nil
+        }
+    } &&
+    DockPreviewStrings.text(.workspaceTitle, language: .turkish) == "Önizleme" &&
+    DockPreviewStrings.text(.workspaceTitle, language: .english) == "Preview" &&
+    DockPreviewStrings.text(.workspaceTitle, language: .german) == "Vorschau" &&
+    DockPreviewStrings.text(.workspaceTitle, language: .russian) == "Предпросмотр"
+    check(dpLocOK, "DockPreviewStrings: all 8 languages complete, localized titles exact, and zero forbidden jargon")
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

@@ -322,7 +322,9 @@ public enum SideClickBackupCodec: Sendable {
             imported.textBar.isEnabled = false
             imported.textBar.allowOnlineActions = false
             imported.cmdTab.isEnabled = false
-            imported.cmdTab.overrideNativeCommandTab = false
+            imported.cmdTab.nativeMode = .off
+            imported.cmdTab.screenRecordingSkipped = false
+            DockPreviewConfigSanitizer.resetUntrustedConsentFlags(&imported.dockPreview)
             return sanitizeFullConfig(imported)
 
         case .appProfilesOnly:

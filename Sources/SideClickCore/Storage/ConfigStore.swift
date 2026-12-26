@@ -72,8 +72,8 @@ public final class ConfigStore: @unchecked Sendable {
 
     /// Yalnızca düzenli dosyaları (regular file) ve izin verilen boyut sınırını aşmayan veriyi okur.
     public func readBoundedData(from url: URL) throws -> Data {
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard values.isRegularFile == true else {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard values.isSymbolicLink != true, values.isRegularFile == true else {
             throw ConfigStoreError.fileNotRegular
         }
         if let fileSize = values.fileSize, fileSize > Self.maxConfigFileBytes {
@@ -189,7 +189,9 @@ public final class ConfigStore: @unchecked Sendable {
         decoded.textBar.isEnabled = false
         decoded.textBar.allowOnlineActions = false
         decoded.cmdTab.isEnabled = false
-        decoded.cmdTab.overrideNativeCommandTab = false
+        decoded.cmdTab.nativeMode = .off
+        decoded.cmdTab.screenRecordingSkipped = false
+        DockPreviewConfigSanitizer.resetUntrustedConsentFlags(&decoded.dockPreview)
         return Self.sanitize(decoded)
     }
 
@@ -359,6 +361,7 @@ public final class ConfigStore: @unchecked Sendable {
 
         result.textBar = TextBarSanitizer.sanitize(result.textBar)
         result.cmdTab = CmdTabConfigSanitizer.sanitize(result.cmdTab)
+        result.dockPreview = DockPreviewConfigSanitizer.sanitize(result.dockPreview)
 
         return result
     }

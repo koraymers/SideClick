@@ -35,12 +35,35 @@ struct CmdTabTests {
         let migrated = try JSONDecoder().decode(AppConfig.self, from: v14Data)
         #expect(migrated.cmdTab.isEnabled == false)
         #expect(migrated.cmdTab.overrideNativeCommandTab == false)
+        #expect(migrated.cmdTab.nativeMode == .off)
 
-        // ConfigStore import must reset opt-in flags
+        // Legacy v15 JSON with overrideNativeCommandTab=true and no nativeMode migrates to .replace
+        var v15Legacy = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        if var ct = v15Legacy["cmdTab"] as? [String: Any] {
+            ct.removeValue(forKey: "nativeMode")
+            ct["overrideNativeCommandTab"] = true
+            v15Legacy["cmdTab"] = ct
+        }
+        let v15Data = try JSONSerialization.data(withJSONObject: v15Legacy)
+        let v15Migrated = try JSONDecoder().decode(AppConfig.self, from: v15Data)
+        #expect(v15Migrated.cmdTab.nativeMode == .replace)
+        #expect(v15Migrated.cmdTab.controls.middleClickToClose == true)
+
+        // autoCompactThreshold clamping (2 -> nil, 6 -> 6, 99 -> 12)
+        var compactCfg = CmdTabConfig()
+        compactCfg.appearance.autoCompactThreshold = 2
+        #expect(CmdTabConfigSanitizer.sanitize(compactCfg).appearance.autoCompactThreshold == nil)
+        compactCfg.appearance.autoCompactThreshold = 6
+        #expect(CmdTabConfigSanitizer.sanitize(compactCfg).appearance.autoCompactThreshold == 6)
+        compactCfg.appearance.autoCompactThreshold = 99
+        #expect(CmdTabConfigSanitizer.sanitize(compactCfg).appearance.autoCompactThreshold == 12)
+
+        // ConfigStore import must reset opt-in flags including nativeMode
         let store = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-cmdtab-test.json"))
         let imported = try store.importConfig(from: encoded)
         #expect(imported.cmdTab.isEnabled == false)
         #expect(imported.cmdTab.overrideNativeCommandTab == false)
+        #expect(imported.cmdTab.nativeMode == .off)
 
         // Backup codec full import must also reset opt-in flags
         let backup = try SideClickBackupCodec.exportBackup(from: enabled, scope: .fullBackup, appVersion: "2.2.0")

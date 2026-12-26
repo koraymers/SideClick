@@ -386,37 +386,83 @@ public enum CmdTabWindowActionExecutor: Sendable {
 
     @discardableResult
     public static func close(item: CmdTabWindowItem) -> Bool {
-        guard !item.isWindowlessApp, let element = findAXWindowElement(for: item) else { return false }
+        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
+              !item.isWindowlessApp,
+              let element = findAXWindowElement(for: item) else { return false }
+        AXUIElementSetMessagingTimeout(element, 0.20)
         var closeBtn: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXCloseButtonAttribute as CFString, &closeBtn) == .success,
               let closeBtn else { return false }
-        return AXUIElementPerformAction(closeBtn as! AXUIElement, kAXPressAction as CFString) == .success
+        let btnEl = closeBtn as! AXUIElement
+        AXUIElementSetMessagingTimeout(btnEl, 0.20)
+        return AXUIElementPerformAction(btnEl, kAXPressAction as CFString) == .success
     }
 
     @discardableResult
     public static func toggleMinimize(item: CmdTabWindowItem) -> Bool {
-        guard !item.isWindowlessApp, let element = findAXWindowElement(for: item) else { return false }
+        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
+              !item.isWindowlessApp,
+              let element = findAXWindowElement(for: item) else { return false }
+        AXUIElementSetMessagingTimeout(element, 0.20)
         let target: CFBoolean = item.isMinimized ? kCFBooleanFalse : kCFBooleanTrue
         return AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, target) == .success
     }
 
     @discardableResult
     public static func toggleFullscreen(item: CmdTabWindowItem) -> Bool {
-        guard !item.isWindowlessApp, let element = findAXWindowElement(for: item) else { return false }
+        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
+              !item.isWindowlessApp,
+              let element = findAXWindowElement(for: item) else { return false }
+        AXUIElementSetMessagingTimeout(element, 0.20)
         let target: CFBoolean = item.isFullscreen ? kCFBooleanFalse : kCFBooleanTrue
         return AXUIElementSetAttributeValue(element, "AXFullScreen" as CFString, target) == .success
     }
 
     @discardableResult
     public static func toggleHideApp(item: CmdTabWindowItem) -> Bool {
-        guard let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
+        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
+              let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
         return item.isHidden ? app.unhide() : app.hide()
     }
 
     @discardableResult
     public static func quitApp(item: CmdTabWindowItem) -> Bool {
-        guard let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
+        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
+              let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
         return app.terminate()
+    }
+
+    @discardableResult
+    public static func forceQuitApp(item: CmdTabWindowItem) -> Bool {
+        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
+              let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
+        return app.forceTerminate()
+    }
+
+    public static func cycleWindows(forPID pid: pid_t, reverse: Bool) {
+        guard pid != ProcessInfo.processInfo.processIdentifier,
+              AXIsProcessTrusted() else { return }
+        let appElement = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElement, 0.20)
+        var rawWindows: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &rawWindows) == .success,
+              let windows = rawWindows as? [AXUIElement],
+              windows.count > 1 else { return }
+        let standard = windows.filter { el in
+            var roleRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleRef) == .success,
+               let role = roleRef as? String, role != (kAXWindowRole as String) {
+                return false
+            }
+            return true
+        }
+        guard standard.count > 1 else { return }
+        let target = reverse ? standard.last! : standard[1]
+        AXUIElementSetMessagingTimeout(target, 0.20)
+        AXUIElementSetAttributeValue(target, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        _ = AXUIElementPerformAction(target, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(target, kAXMainAttribute as CFString, kCFBooleanTrue)
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [])
     }
 
     private static func findAXWindowElement(for item: CmdTabWindowItem) -> AXUIElement? {
@@ -430,6 +476,7 @@ public enum CmdTabWindowActionExecutor: Sendable {
 
         if item.windowID != 0 {
             for element in windows {
+                AXUIElementSetMessagingTimeout(element, 0.20)
                 if CmdTabWindowCatalogService.windowIDFromAXElement(element) == item.windowID {
                     return element
                 }
@@ -438,6 +485,7 @@ public enum CmdTabWindowActionExecutor: Sendable {
         // Fallback by title match
         if !item.title.isEmpty {
             for element in windows {
+                AXUIElementSetMessagingTimeout(element, 0.20)
                 var val: CFTypeRef?
                 if AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &val) == .success,
                    let title = val as? String,
@@ -445,6 +493,10 @@ public enum CmdTabWindowActionExecutor: Sendable {
                     return element
                 }
             }
+        }
+        // Never fall back to an arbitrary window when a specific windowID or title was requested.
+        if item.windowID != 0 || !item.title.isEmpty {
+            return nil
         }
         return windows.first
     }

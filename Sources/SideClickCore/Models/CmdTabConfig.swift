@@ -142,6 +142,22 @@ public enum CmdTabIgnorePolicy: String, Codable, CaseIterable, Identifiable, Sen
     public var id: String { rawValue }
 }
 
+public enum CmdTabNativeMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case off
+    case enhance
+    case replace
+
+    public var id: String { rawValue }
+}
+
+public enum CmdTabStripPosition: String, Codable, CaseIterable, Identifiable, Sendable {
+    case auto
+    case above
+    case below
+
+    public var id: String { rawValue }
+}
+
 // MARK: - Composite Configuration Models
 
 public struct CmdTabShortcutSlot: Codable, Equatable, Identifiable, Sendable {
@@ -194,6 +210,9 @@ public struct CmdTabShortcutSlot: Codable, Equatable, Identifiable, Sendable {
 }
 
 public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
+    public static let minAutoCompactThreshold = 3
+    public static let maxAutoCompactThreshold = 12
+
     public var style: CmdTabAppearanceStyle
     public var size: CmdTabAppearanceSize
     public var theme: CmdTabThemeMode
@@ -206,6 +225,7 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
     public var previewSelectedWindow: Bool
     public var fadeOutAnimation: Bool
     public var windowDisplayDelayMs: Int
+    public var autoCompactThreshold: Int?
 
     public init(
         style: CmdTabAppearanceStyle = .thumbnails,
@@ -219,7 +239,8 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         showTrafficLightsOnHover: Bool = true,
         previewSelectedWindow: Bool = false,
         fadeOutAnimation: Bool = true,
-        windowDisplayDelayMs: Int = 100
+        windowDisplayDelayMs: Int = 100,
+        autoCompactThreshold: Int? = nil
     ) {
         self.style = style
         self.size = size
@@ -233,6 +254,31 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         self.previewSelectedWindow = previewSelectedWindow
         self.fadeOutAnimation = fadeOutAnimation
         self.windowDisplayDelayMs = windowDisplayDelayMs
+        self.autoCompactThreshold = autoCompactThreshold
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case style, size, theme, showOnScreen, titleDisplay, titleTruncation
+        case showStatusIcons, showSpaceBadges, showTrafficLightsOnHover
+        case previewSelectedWindow, fadeOutAnimation, windowDisplayDelayMs
+        case autoCompactThreshold
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.style = try c.decodeIfPresent(CmdTabAppearanceStyle.self, forKey: .style) ?? .thumbnails
+        self.size = try c.decodeIfPresent(CmdTabAppearanceSize.self, forKey: .size) ?? .auto
+        self.theme = try c.decodeIfPresent(CmdTabThemeMode.self, forKey: .theme) ?? .system
+        self.showOnScreen = try c.decodeIfPresent(CmdTabShowOnScreen.self, forKey: .showOnScreen) ?? .active
+        self.titleDisplay = try c.decodeIfPresent(CmdTabTitleDisplay.self, forKey: .titleDisplay) ?? .windowTitle
+        self.titleTruncation = try c.decodeIfPresent(CmdTabTitleTruncation.self, forKey: .titleTruncation) ?? .end
+        self.showStatusIcons = try c.decodeIfPresent(Bool.self, forKey: .showStatusIcons) ?? true
+        self.showSpaceBadges = try c.decodeIfPresent(Bool.self, forKey: .showSpaceBadges) ?? true
+        self.showTrafficLightsOnHover = try c.decodeIfPresent(Bool.self, forKey: .showTrafficLightsOnHover) ?? true
+        self.previewSelectedWindow = try c.decodeIfPresent(Bool.self, forKey: .previewSelectedWindow) ?? false
+        self.fadeOutAnimation = try c.decodeIfPresent(Bool.self, forKey: .fadeOutAnimation) ?? true
+        self.windowDisplayDelayMs = try c.decodeIfPresent(Int.self, forKey: .windowDisplayDelayMs) ?? 100
+        self.autoCompactThreshold = try c.decodeIfPresent(Int.self, forKey: .autoCompactThreshold)
     }
 }
 
@@ -244,6 +290,7 @@ public struct CmdTabControlsConfig: Codable, Equatable, Sendable {
     public var actionKeysEnabled: Bool
     public var showSearchHint: Bool
     public var cursorFollowFocus: CmdTabCursorFollowFocus
+    public var middleClickToClose: Bool
 
     public init(
         arrowKeysEnabled: Bool = true,
@@ -252,7 +299,8 @@ public struct CmdTabControlsConfig: Codable, Equatable, Sendable {
         scrollWheelEnabled: Bool = true,
         actionKeysEnabled: Bool = true,
         showSearchHint: Bool = true,
-        cursorFollowFocus: CmdTabCursorFollowFocus = .never
+        cursorFollowFocus: CmdTabCursorFollowFocus = .never,
+        middleClickToClose: Bool = true
     ) {
         self.arrowKeysEnabled = arrowKeysEnabled
         self.vimKeysEnabled = vimKeysEnabled
@@ -261,6 +309,24 @@ public struct CmdTabControlsConfig: Codable, Equatable, Sendable {
         self.actionKeysEnabled = actionKeysEnabled
         self.showSearchHint = showSearchHint
         self.cursorFollowFocus = cursorFollowFocus
+        self.middleClickToClose = middleClickToClose
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case arrowKeysEnabled, vimKeysEnabled, mouseHoverEnabled, scrollWheelEnabled
+        case actionKeysEnabled, showSearchHint, cursorFollowFocus, middleClickToClose
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.arrowKeysEnabled = try c.decodeIfPresent(Bool.self, forKey: .arrowKeysEnabled) ?? true
+        self.vimKeysEnabled = try c.decodeIfPresent(Bool.self, forKey: .vimKeysEnabled) ?? false
+        self.mouseHoverEnabled = try c.decodeIfPresent(Bool.self, forKey: .mouseHoverEnabled) ?? true
+        self.scrollWheelEnabled = try c.decodeIfPresent(Bool.self, forKey: .scrollWheelEnabled) ?? true
+        self.actionKeysEnabled = try c.decodeIfPresent(Bool.self, forKey: .actionKeysEnabled) ?? true
+        self.showSearchHint = try c.decodeIfPresent(Bool.self, forKey: .showSearchHint) ?? true
+        self.cursorFollowFocus = try c.decodeIfPresent(CmdTabCursorFollowFocus.self, forKey: .cursorFollowFocus) ?? .never
+        self.middleClickToClose = try c.decodeIfPresent(Bool.self, forKey: .middleClickToClose) ?? true
     }
 }
 
@@ -335,7 +401,8 @@ public struct CmdTabConfig: Codable, Equatable, Sendable {
     }
 
     public var isEnabled: Bool
-    public var overrideNativeCommandTab: Bool
+    public var nativeMode: CmdTabNativeMode
+    public var enhancementStripPosition: CmdTabStripPosition
     public var screenRecordingSkipped: Bool
     public var shortcuts: [CmdTabShortcutSlot]
     public var trackpadGesture: CmdTabTrackpadGesture
@@ -344,9 +411,23 @@ public struct CmdTabConfig: Codable, Equatable, Sendable {
     public var controls: CmdTabControlsConfig
     public var exceptions: [CmdTabAppException]
 
+    /// Backward-compatible view onto `nativeMode == .replace`.
+    public var overrideNativeCommandTab: Bool {
+        get { nativeMode == .replace }
+        set {
+            if newValue {
+                nativeMode = .replace
+            } else if nativeMode == .replace {
+                nativeMode = .off
+            }
+        }
+    }
+
     public init(
         isEnabled: Bool = false,
+        nativeMode: CmdTabNativeMode? = nil,
         overrideNativeCommandTab: Bool = false,
+        enhancementStripPosition: CmdTabStripPosition = .auto,
         screenRecordingSkipped: Bool = false,
         shortcuts: [CmdTabShortcutSlot] = CmdTabConfig.defaultShortcuts,
         trackpadGesture: CmdTabTrackpadGesture = .disabled,
@@ -356,7 +437,8 @@ public struct CmdTabConfig: Codable, Equatable, Sendable {
         exceptions: [CmdTabAppException] = []
     ) {
         self.isEnabled = isEnabled
-        self.overrideNativeCommandTab = overrideNativeCommandTab
+        self.nativeMode = nativeMode ?? (overrideNativeCommandTab ? .replace : .off)
+        self.enhancementStripPosition = enhancementStripPosition
         self.screenRecordingSkipped = screenRecordingSkipped
         self.shortcuts = shortcuts
         self.trackpadGesture = trackpadGesture
@@ -364,6 +446,55 @@ public struct CmdTabConfig: Codable, Equatable, Sendable {
         self.appearance = appearance
         self.controls = controls
         self.exceptions = exceptions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case isEnabled
+        case nativeMode
+        case overrideNativeCommandTab
+        case enhancementStripPosition
+        case screenRecordingSkipped
+        case shortcuts
+        case trackpadGesture
+        case trackpadHapticFeedback
+        case appearance
+        case controls
+        case exceptions
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
+        if let decodedMode = try c.decodeIfPresent(CmdTabNativeMode.self, forKey: .nativeMode) {
+            self.nativeMode = decodedMode
+        } else if (try c.decodeIfPresent(Bool.self, forKey: .overrideNativeCommandTab)) == true {
+            self.nativeMode = .replace
+        } else {
+            self.nativeMode = .off
+        }
+        self.enhancementStripPosition = try c.decodeIfPresent(CmdTabStripPosition.self, forKey: .enhancementStripPosition) ?? .auto
+        self.screenRecordingSkipped = try c.decodeIfPresent(Bool.self, forKey: .screenRecordingSkipped) ?? false
+        self.shortcuts = try c.decodeIfPresent([CmdTabShortcutSlot].self, forKey: .shortcuts) ?? CmdTabConfig.defaultShortcuts
+        self.trackpadGesture = try c.decodeIfPresent(CmdTabTrackpadGesture.self, forKey: .trackpadGesture) ?? .disabled
+        self.trackpadHapticFeedback = try c.decodeIfPresent(Bool.self, forKey: .trackpadHapticFeedback) ?? true
+        self.appearance = try c.decodeIfPresent(CmdTabAppearanceConfig.self, forKey: .appearance) ?? CmdTabAppearanceConfig()
+        self.controls = try c.decodeIfPresent(CmdTabControlsConfig.self, forKey: .controls) ?? CmdTabControlsConfig()
+        self.exceptions = try c.decodeIfPresent([CmdTabAppException].self, forKey: .exceptions) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(isEnabled, forKey: .isEnabled)
+        try c.encode(nativeMode, forKey: .nativeMode)
+        try c.encode(overrideNativeCommandTab, forKey: .overrideNativeCommandTab)
+        try c.encode(enhancementStripPosition, forKey: .enhancementStripPosition)
+        try c.encode(screenRecordingSkipped, forKey: .screenRecordingSkipped)
+        try c.encode(shortcuts, forKey: .shortcuts)
+        try c.encode(trackpadGesture, forKey: .trackpadGesture)
+        try c.encode(trackpadHapticFeedback, forKey: .trackpadHapticFeedback)
+        try c.encode(appearance, forKey: .appearance)
+        try c.encode(controls, forKey: .controls)
+        try c.encode(exceptions, forKey: .exceptions)
     }
 }
 
@@ -375,6 +506,13 @@ public enum CmdTabConfigSanitizer {
             max(result.appearance.windowDisplayDelayMs, CmdTabConfig.minDisplayDelayMs),
             CmdTabConfig.maxDisplayDelayMs
         )
+        if let threshold = result.appearance.autoCompactThreshold {
+            if threshold < CmdTabAppearanceConfig.minAutoCompactThreshold {
+                result.appearance.autoCompactThreshold = nil
+            } else {
+                result.appearance.autoCompactThreshold = min(threshold, CmdTabAppearanceConfig.maxAutoCompactThreshold)
+            }
+        }
 
         var seenSlotIDs = Set<UUID>()
         let validShortcuts = result.shortcuts.compactMap { slot -> CmdTabShortcutSlot? in

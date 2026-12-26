@@ -43,6 +43,14 @@
     <string>SideClick optionally uses Automation only when you configure a macro or action that controls another app.</string>
     <key>NSCameraUsageDescription</key>
     <string>SideClick uses your camera only when you turn on Mirror for a local live preview. Nothing is ever recorded or sent anywhere.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>SideClick reads today's calendar agenda only when you enable the Calendar widget on the Dock Preview tab. Nothing leaves your Mac.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>SideClick reads today's calendar agenda only when you enable the Calendar widget on the Dock Preview tab. Nothing leaves your Mac.</string>
+    <key>NSAppleScriptEnabled</key>
+    <true/>
+    <key>OSAScriptingDefinition</key>
+    <string>SideClick.sdef</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>

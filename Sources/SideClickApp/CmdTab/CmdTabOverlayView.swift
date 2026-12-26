@@ -14,8 +14,8 @@ struct CmdTabOverlayItemModel: Identifiable, Equatable {
     }
 }
 
-/// Studio v2.0 floating Cmd+Tab HUD supporting Thumbnails, App Icons, and Titles layouts,
-/// live search, Space badges, status icons, hover traffic lights, and shortcut hints.
+/// Studio v2.0 floating Cmd+Tab HUD supporting Thumbnails, App Icons, Titles, Auto-Compact List,
+/// `0.92` glass backing, traffic-light contrast scrim, middle-click close, and native context menu.
 struct CmdTabOverlayView: View {
     let items: [CmdTabOverlayItemModel]
     let selectedIndex: Int
@@ -30,10 +30,15 @@ struct CmdTabOverlayView: View {
     let onCloseItem: (CmdTabWindowItem) -> Void
     let onMinimizeItem: (CmdTabWindowItem) -> Void
     let onToggleFullscreenItem: (CmdTabWindowItem) -> Void
+    let onToggleHideItem: (CmdTabWindowItem) -> Void
+    let onQuitItem: (CmdTabWindowItem) -> Void
+    let onForceQuitItem: (CmdTabWindowItem) -> Void
+    let onContextMenuOpenChanged: (Bool) -> Void
     let onDismiss: () -> Void
     let onClearSearch: () -> Void
 
     @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var hoveredID: String?
@@ -50,12 +55,24 @@ struct CmdTabOverlayView: View {
         SideClickTokens.resolve(
             theme: themeConfig,
             colorScheme: effectiveScheme,
-            contrast: .standard
+            contrast: contrast,
+            reduceTransparency: reduceTransparency
         )
     }
 
+    private var effectiveStyle: CmdTabAppearanceStyle {
+        if DockPreviewGeometryEngine.shouldUseCompactCmdTab(
+            style: appearance.style,
+            windowCount: items.count,
+            autoCompactThreshold: appearance.autoCompactThreshold
+        ) {
+            return .titles
+        }
+        return appearance.style
+    }
+
     private var cardWidth: CGFloat {
-        switch appearance.style {
+        switch effectiveStyle {
         case .thumbnails:
             switch appearance.size {
             case .small: return 164
@@ -81,7 +98,7 @@ struct CmdTabOverlayView: View {
     }
 
     private var columnsCount: Int {
-        switch appearance.style {
+        switch effectiveStyle {
         case .titles:
             return 1
         case .appIcons:
@@ -100,7 +117,7 @@ struct CmdTabOverlayView: View {
         let isLight = (effectiveScheme == .light)
         let bgColor = reduceTransparency
             ? tokens.surfaceCard
-            : (isLight ? Color.white.opacity(0.88) : Color(red: 0.11, green: 0.12, blue: 0.15).opacity(0.88))
+            : (isLight ? Color.white.opacity(0.92) : Color(red: 0x1B / 255.0, green: 0x1D / 255.0, blue: 0x24 / 255.0).opacity(0.92))
 
         VStack(alignment: .leading, spacing: 12) {
             if isSearching {
@@ -110,7 +127,7 @@ struct CmdTabOverlayView: View {
             if items.isEmpty {
                 emptyState
             } else {
-                switch appearance.style {
+                switch effectiveStyle {
                 case .thumbnails:
                     thumbnailsGrid
                 case .appIcons:
@@ -130,13 +147,13 @@ struct CmdTabOverlayView: View {
                 if !reduceTransparency {
                     CmdTabBlurBackdrop(material: isLight ? .hudWindow : .popover)
                 }
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.xl, style: .continuous)
                     .fill(bgColor)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.xl, style: .continuous))
         )
         .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.xl, style: .continuous)
                 .stroke(isLight ? Color.black.opacity(0.10) : Color.white.opacity(0.14), lineWidth: 1)
         }
         .shadow(color: Color.black.opacity(isLight ? 0.18 : 0.45), radius: 28, x: 0, y: 12)
@@ -159,11 +176,12 @@ struct CmdTabOverlayView: View {
                 Button(action: onClearSearch) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 13))
-                        .foregroundStyle(tokens.textMuted)
+                        .foregroundStyle(tokens.textSecondary)
                         .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(CmdTabStrings.text(.cancelButton))
+                .accessibilityLabel(CmdTabStrings.text(.hintSearch))
             }
 
             Text("\(items.count)")
@@ -176,11 +194,11 @@ struct CmdTabOverlayView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
                 .fill(tokens.surfaceControl)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
                 .stroke(tokens.accentBorder, lineWidth: 1)
         }
     }
@@ -189,7 +207,7 @@ struct CmdTabOverlayView: View {
         HStack(spacing: 10) {
             Image(systemName: isSearching ? "magnifyingglass" : "macwindow")
                 .font(.system(size: 16))
-                .foregroundStyle(tokens.textMuted)
+                .foregroundStyle(tokens.textSecondary)
             Text(isSearching ? CmdTabStrings.text(.noSearchResults) : CmdTabStrings.text(.noWindowsFound))
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(tokens.textSecondary)
@@ -210,10 +228,9 @@ struct CmdTabOverlayView: View {
     private func thumbnailCard(model: CmdTabOverlayItemModel, index: Int, isSelected: Bool) -> some View {
         let item = model.item
         let isHovered = (hoveredID == item.id)
-        let previewHeight = (cardWidth - 16) * 0.62
+        let previewHeight = (cardWidth - 12) * 0.62
 
-        return VStack(alignment: .leading, spacing: 7) {
-            // Card Header: icon + title + badges
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 iconView(model.appIcon, size: 18)
 
@@ -235,17 +252,16 @@ struct CmdTabOverlayView: View {
                 }
             }
 
-            // Thumbnail Area
             ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous)
                     .fill(tokens.surfaceControl)
 
                 if let cgImage = model.thumbnail, hasScreenRecording {
                     Image(decorative: cgImage, scale: 1.0)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: cardWidth - 16, height: previewHeight)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .frame(width: cardWidth - 12, height: previewHeight)
+                        .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous))
                 } else {
                     iconView(model.appIcon, size: min(52, previewHeight * 0.52))
                         .opacity(item.isMinimized || item.isHidden ? 0.62 : 0.94)
@@ -264,16 +280,8 @@ struct CmdTabOverlayView: View {
 
                 if appearance.showTrafficLightsOnHover && (isHovered || isSelected) && !item.isWindowlessApp {
                     VStack {
-                        HStack(spacing: 4) {
-                            trafficLightButton(color: Color(red: 1.0, green: 0.37, blue: 0.34), symbol: "xmark", label: CmdTabStrings.text(.hintClose)) {
-                                onCloseItem(item)
-                            }
-                            trafficLightButton(color: Color(red: 1.0, green: 0.74, blue: 0.18), symbol: "minus", label: CmdTabStrings.text(.hintMinimize)) {
-                                onMinimizeItem(item)
-                            }
-                            trafficLightButton(color: Color(red: 0.16, green: 0.78, blue: 0.25), symbol: "arrow.up.left.and.arrow.down.right", label: "Fullscreen") {
-                                onToggleFullscreenItem(item)
-                            }
+                        HStack {
+                            trafficLightCluster(for: item)
                             Spacer()
                         }
                         Spacer()
@@ -281,19 +289,26 @@ struct CmdTabOverlayView: View {
                     .padding(6)
                 }
             }
-            .frame(width: cardWidth - 16, height: previewHeight)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(width: cardWidth - 12, height: previewHeight)
+            .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous))
         }
-        .padding(8)
+        .padding(6)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                 .fill(isSelected ? tokens.accentSoft : (isHovered ? tokens.surfaceControl.opacity(0.6) : Color.clear))
         )
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                 .stroke(isSelected ? tokens.accent : tokens.borderSubtle.opacity(0.7), lineWidth: isSelected ? 2 : 1)
         }
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            MiddleClickBridge(
+                isEnabled: controls.middleClickToClose && !item.isWindowlessApp,
+                onMiddleClick: { onCloseItem(item) },
+                onRightClickState: onContextMenuOpenChanged
+            )
+        }
+        .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
         .onHover { hovering in
             hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
             if hovering && controls.mouseHoverEnabled {
@@ -303,7 +318,10 @@ struct CmdTabOverlayView: View {
         .onTapGesture {
             onActivateIndex(index)
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isSelected)
+        .contextMenu {
+            windowContextMenu(for: item, index: index)
+        }
+        .animation(SideClickTokens.Motion.resolve(SideClickTokens.Motion.snappy, reduceMotion: reduceMotion), value: isSelected)
     }
 
     private var appIconsGrid: some View {
@@ -332,14 +350,21 @@ struct CmdTabOverlayView: View {
                     .padding(8)
                     .frame(width: cardWidth)
                     .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                             .fill(isSelected ? tokens.accentSoft : Color.clear)
                     )
                     .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
                             .stroke(isSelected ? tokens.accent : Color.clear, lineWidth: 2)
                     }
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        MiddleClickBridge(
+                            isEnabled: controls.middleClickToClose && !model.item.isWindowlessApp,
+                            onMiddleClick: { onCloseItem(model.item) },
+                            onRightClickState: onContextMenuOpenChanged
+                        )
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
                     .onHover { hovering in
                         if hovering && controls.mouseHoverEnabled {
                             onSelectIndex(idx)
@@ -347,6 +372,9 @@ struct CmdTabOverlayView: View {
                     }
                     .onTapGesture {
                         onActivateIndex(idx)
+                    }
+                    .contextMenu {
+                        windowContextMenu(for: model.item, index: idx)
                     }
                 }
             }
@@ -401,6 +429,7 @@ struct CmdTabOverlayView: View {
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(tokens.textSecondary)
                                 .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(CmdTabStrings.text(.hintClose))
@@ -410,14 +439,21 @@ struct CmdTabOverlayView: View {
                 .padding(.vertical, 7)
                 .frame(width: cardWidth)
                 .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
                         .fill(isSelected ? tokens.accentSoft : (isHovered ? tokens.surfaceControl : Color.clear))
                 )
                 .overlay {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
                         .stroke(isSelected ? tokens.accent : Color.clear, lineWidth: 1.5)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay {
+                    MiddleClickBridge(
+                        isEnabled: controls.middleClickToClose && !item.isWindowlessApp,
+                        onMiddleClick: { onCloseItem(item) },
+                        onRightClickState: onContextMenuOpenChanged
+                    )
+                }
+                .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous))
                 .onHover { hovering in
                     hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
                     if hovering && controls.mouseHoverEnabled {
@@ -427,8 +463,66 @@ struct CmdTabOverlayView: View {
                 .onTapGesture {
                     onActivateIndex(idx)
                 }
+                .contextMenu {
+                    windowContextMenu(for: item, index: idx)
+                }
             }
         }
+    }
+
+    @ViewBuilder
+    private func windowContextMenu(for item: CmdTabWindowItem, index: Int) -> some View {
+        Button(CmdTabStrings.text(.ctxFocus)) {
+            onContextMenuOpenChanged(false)
+            onActivateIndex(index)
+        }
+        if !item.isWindowlessApp {
+            Button(CmdTabStrings.text(item.isMinimized ? .ctxRestore : .ctxMinimize)) {
+                onContextMenuOpenChanged(false)
+                onMinimizeItem(item)
+            }
+            Button(CmdTabStrings.text(item.isFullscreen ? .ctxExitFullscreen : .ctxFullscreen)) {
+                onContextMenuOpenChanged(false)
+                onToggleFullscreenItem(item)
+            }
+        }
+        Button(CmdTabStrings.text(item.isHidden ? .ctxShowApp : .ctxHideApp)) {
+            onContextMenuOpenChanged(false)
+            onToggleHideItem(item)
+        }
+        Divider()
+        if !item.isWindowlessApp {
+            Button(CmdTabStrings.text(.ctxCloseWindow)) {
+                onContextMenuOpenChanged(false)
+                onCloseItem(item)
+            }
+        }
+        Button(CmdTabStrings.text(.ctxQuitApp)) {
+            onContextMenuOpenChanged(false)
+            onQuitItem(item)
+        }
+        if NSEvent.modifierFlags.contains(.option) {
+            Button(CmdTabStrings.text(.ctxForceQuitApp), role: .destructive) {
+                onContextMenuOpenChanged(false)
+                onForceQuitItem(item)
+            }
+        }
+    }
+
+    private func trafficLightCluster(for item: CmdTabWindowItem) -> some View {
+        HStack(spacing: 2) {
+            trafficLightButton(color: Color(red: 1.0, green: 0.37, blue: 0.34), symbol: "xmark", label: CmdTabStrings.text(.hintClose)) {
+                onCloseItem(item)
+            }
+            trafficLightButton(color: Color(red: 1.0, green: 0.74, blue: 0.18), symbol: "minus", label: CmdTabStrings.text(.hintMinimize)) {
+                onMinimizeItem(item)
+            }
+            trafficLightButton(color: Color(red: 0.16, green: 0.78, blue: 0.25), symbol: "arrow.up.left.and.arrow.down.right", label: CmdTabStrings.text(.ctxFullscreen)) {
+                onToggleFullscreenItem(item)
+            }
+        }
+        .padding(.horizontal, 3)
+        .background(Capsule().fill(Color.black.opacity(0.32)))
     }
 
     private func statusBadges(for item: CmdTabWindowItem) -> some View {
@@ -454,7 +548,7 @@ struct CmdTabOverlayView: View {
             .foregroundStyle(tokens.textPrimary)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
-            .background(Capsule().fill(tokens.surfaceCard.opacity(0.9)))
+            .background(Capsule().fill(tokens.surfaceCard.opacity(0.95)))
     }
 
     private func trafficLightButton(color: Color, symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -465,7 +559,7 @@ struct CmdTabOverlayView: View {
                     .frame(width: 14, height: 14)
                 Image(systemName: symbol)
                     .font(.system(size: 7.5, weight: .bold))
-                    .foregroundStyle(Color.black.opacity(0.75))
+                    .foregroundStyle(Color.black.opacity(0.80))
             }
             .frame(width: 24, height: 24)
             .contentShape(Rectangle())
@@ -475,17 +569,29 @@ struct CmdTabOverlayView: View {
     }
 
     private var footerHints: some View {
-        HStack(spacing: 12) {
-            hintChip("↩", CmdTabStrings.text(.hintFocus))
-            hintChip("S", CmdTabStrings.text(.hintSearch))
-            if controls.actionKeysEnabled {
-                hintChip("W", CmdTabStrings.text(.hintClose))
-                hintChip("M", CmdTabStrings.text(.hintMinimize))
-                hintChip("H", CmdTabStrings.text(.hintHide))
-                hintChip("Q", CmdTabStrings.text(.hintQuit))
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                hintChip("↩", CmdTabStrings.text(.hintFocus))
+                hintChip("S", CmdTabStrings.text(.hintSearch))
+                if controls.actionKeysEnabled {
+                    hintChip("W", CmdTabStrings.text(.hintClose))
+                    hintChip("M", CmdTabStrings.text(.hintMinimize))
+                    hintChip("H", CmdTabStrings.text(.hintHide))
+                    hintChip("Q", CmdTabStrings.text(.hintQuit))
+                }
+                Spacer(minLength: 4)
+                hintChip("⎋", CmdTabStrings.text(.cancelButton))
             }
-            Spacer(minLength: 0)
-            hintChip("⎋", CmdTabStrings.text(.cancelButton))
+            HStack(spacing: 8) {
+                hintChip("↩", CmdTabStrings.text(.hintFocus))
+                hintChip("S", CmdTabStrings.text(.hintSearch))
+                if controls.actionKeysEnabled {
+                    hintChip("W", CmdTabStrings.text(.hintClose))
+                    hintChip("Q", CmdTabStrings.text(.hintQuit))
+                }
+                Spacer(minLength: 4)
+                hintChip("⎋", CmdTabStrings.text(.cancelButton))
+            }
         }
         .padding(.top, 2)
     }
@@ -500,7 +606,8 @@ struct CmdTabOverlayView: View {
                 .background(RoundedRectangle(cornerRadius: 4).fill(tokens.surfaceControl))
             Text(label)
                 .font(.system(size: 10))
-                .foregroundStyle(tokens.textMuted)
+                .foregroundStyle(tokens.textSecondary)
+                .lineLimit(1)
         }
     }
 
@@ -516,7 +623,7 @@ struct CmdTabOverlayView: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: size, height: size)
-                .foregroundStyle(tokens.textMuted)
+                .foregroundStyle(tokens.textSecondary)
         }
     }
 
@@ -525,6 +632,55 @@ struct CmdTabOverlayView: View {
         case .end: return .tail
         case .middle: return .middle
         case .start: return .head
+        }
+    }
+}
+
+/// Transparent hit-test bridge catching middle-click (`otherMouseDown` button 2) without blocking left/right clicks.
+struct MiddleClickBridge: NSViewRepresentable {
+    let isEnabled: Bool
+    let onMiddleClick: () -> Void
+    let onRightClickState: ((Bool) -> Void)?
+
+    func makeNSView(context: Context) -> MiddleClickNSView {
+        let view = MiddleClickNSView()
+        view.isEnabled = isEnabled
+        view.onMiddleClick = onMiddleClick
+        view.onRightClickState = onRightClickState
+        return view
+    }
+
+    func updateNSView(_ nsView: MiddleClickNSView, context: Context) {
+        nsView.isEnabled = isEnabled
+        nsView.onMiddleClick = onMiddleClick
+        nsView.onRightClickState = onRightClickState
+    }
+
+    final class MiddleClickNSView: NSView {
+        var isEnabled: Bool = false
+        var onMiddleClick: (() -> Void)?
+        var onRightClickState: ((Bool) -> Void)?
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent else { return nil }
+            let localPoint = convert(point, from: superview)
+            guard bounds.contains(localPoint) else { return nil }
+            if event.type == .rightMouseDown {
+                onRightClickState?(true)
+                return nil
+            }
+            if isEnabled && event.type == .otherMouseDown && event.buttonNumber == 2 {
+                return self
+            }
+            return nil
+        }
+
+        override func otherMouseDown(with event: NSEvent) {
+            if isEnabled && event.buttonNumber == 2 {
+                onMiddleClick?()
+                return
+            }
+            super.otherMouseDown(with: event)
         }
     }
 }

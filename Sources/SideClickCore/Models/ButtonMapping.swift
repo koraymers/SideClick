@@ -218,7 +218,7 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
 
 /// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 15
+    public static let currentSchemaVersion = 16
     /// Varsayılan global duraklatma kısayolu: ⌃⌥⌘P
     public static let defaultPauseHotkey = KeyCombo(
         keyCode: UInt16(kVK_ANSI_P),
@@ -255,6 +255,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var menuBarShowItemsOnHover: Bool
     public var textBar: TextBarConfig
     public var cmdTab: CmdTabConfig
+    public var dockPreview: DockPreviewConfig
 
     public init(
         schemaVersion: Int = AppConfig.currentSchemaVersion,
@@ -286,7 +287,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         protectionIndicator: ProtectionIndicatorConfig = ProtectionIndicatorConfig(),
         menuBarShowItemsOnHover: Bool = false,
         textBar: TextBarConfig = TextBarConfig(),
-        cmdTab: CmdTabConfig = CmdTabConfig()
+        cmdTab: CmdTabConfig = CmdTabConfig(),
+        dockPreview: DockPreviewConfig = DockPreviewConfig()
     ) {
         self.schemaVersion = schemaVersion
         self.isPaused = isPaused
@@ -318,6 +320,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.menuBarShowItemsOnHover = menuBarShowItemsOnHover
         self.textBar = textBar
         self.cmdTab = cmdTab
+        self.dockPreview = dockPreview
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -351,6 +354,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case menuBarShowItemsOnHover
         case textBar
         case cmdTab
+        case dockPreview
     }
 
     public init(from decoder: Decoder) throws {
@@ -399,6 +403,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.menuBarShowItemsOnHover = try container.decodeIfPresent(Bool.self, forKey: .menuBarShowItemsOnHover) ?? false
         self.textBar = TextBarSanitizer.sanitize(try container.decodeIfPresent(TextBarConfig.self, forKey: .textBar) ?? TextBarConfig())
         self.cmdTab = CmdTabConfigSanitizer.sanitize(try container.decodeIfPresent(CmdTabConfig.self, forKey: .cmdTab) ?? CmdTabConfig())
+        self.dockPreview = DockPreviewConfigSanitizer.sanitize(try container.decodeIfPresent(DockPreviewConfig.self, forKey: .dockPreview) ?? DockPreviewConfig())
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -435,6 +440,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         try container.encode(menuBarShowItemsOnHover, forKey: .menuBarShowItemsOnHover)
         try container.encode(textBar, forKey: .textBar)
         try container.encode(cmdTab, forKey: .cmdTab)
+        try container.encode(dockPreview, forKey: .dockPreview)
     }
 
     public static var defaultMappings: [ButtonMapping] {

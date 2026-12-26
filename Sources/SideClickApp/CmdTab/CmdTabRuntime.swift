@@ -36,8 +36,35 @@ public final class CmdTabRuntime: ObservableObject {
     private var activeScrollMonitor: Any?
     private var activeOutsideClickMonitor: Any?
     private var activeHoldModifiers: ModifierFlags = []
+    private var isContextMenuOpen: Bool = false
+    private var menuBeginObserver: NSObjectProtocol?
+    private var menuEndObserver: NSObjectProtocol?
+
+    // Native Command+Tab Enhancement Strip state
+    private let nativeSwitcherAX = DockAXObserverService()
+    private var stripModels: [CmdTabOverlayItemModel] = []
+    private var stripTask: Task<Void, Never>?
 
     public init() {
+        menuBeginObserver = NotificationCenter.default.addObserver(
+            forName: NSMenu.didBeginTrackingNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isOverlayVisible else { return }
+                self.isContextMenuOpen = true
+            }
+        }
+        menuEndObserver = NotificationCenter.default.addObserver(
+            forName: NSMenu.didEndTrackingNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.isContextMenuOpen = false
+            }
+        }
         trackpadMonitor.onSwipeBegan = { [weak self] isReverse in
             self?.summonFromTrackpad(isReverse: isReverse)
         }
@@ -75,9 +102,27 @@ public final class CmdTabRuntime: ObservableObject {
             CmdTabThumbnailCaptureService.shared.clearCache()
         }
 
-        // Safely manage native macOS Command+Tab symbolic hotkey override
-        let shouldOverride = active && cmdCfg.overrideNativeCommandTab && canOverrideNativeCommandTab
-        _ = CmdTabSkyLightBridge.shared.setNativeCommandTabOverridden(shouldOverride)
+        // Safely manage native macOS Command+Tab 3-way mode (.off | .enhance | .replace)
+        let shouldReplace = active && cmdCfg.nativeMode == .replace && canOverrideNativeCommandTab
+        _ = CmdTabSkyLightBridge.shared.setNativeCommandTabOverridden(shouldReplace)
+
+        let shouldEnhance = active && cmdCfg.nativeMode == .enhance
+        if shouldEnhance {
+            nativeSwitcherAX.onNativeSwitcherChanged = { [weak self] state in
+                self?.handleNativeSwitcherChanged(state)
+            }
+            nativeSwitcherAX.sync(
+                hoverEnabled: false,
+                switcherEnhanceEnabled: true,
+                scrollAction: .disabled,
+                quickQuitEnabled: false
+            )
+        } else {
+            nativeSwitcherAX.stopAll()
+            stripTask?.cancel()
+            stripTask = nil
+            overlayController.dismissEnhancementStrip(animated: false)
+        }
 
         // Sync opt-in trackpad gesture monitor
         trackpadMonitor.sync(
@@ -88,8 +133,14 @@ public final class CmdTabRuntime: ObservableObject {
     }
 
     public func shutdown() {
+        if let menuBeginObserver { NotificationCenter.default.removeObserver(menuBeginObserver); self.menuBeginObserver = nil }
+        if let menuEndObserver { NotificationCenter.default.removeObserver(menuEndObserver); self.menuEndObserver = nil }
         removeActivationObserver()
         cancelActiveSession(restorePreviousApp: false)
+        nativeSwitcherAX.stopAll()
+        stripTask?.cancel()
+        stripTask = nil
+        overlayController.dismissEnhancementStrip(animated: false)
         trackpadMonitor.stop()
         CmdTabThumbnailCaptureService.shared.clearCache()
         CmdTabSkyLightBridge.shared.restoreNativeCommandTabIfNeeded()
@@ -284,6 +335,18 @@ public final class CmdTabRuntime: ObservableObject {
             onToggleFullscreenItem: { [weak self] item in
                 self?.toggleFullscreenItem(item)
             },
+            onToggleHideItem: { [weak self] item in
+                self?.toggleHideItem(item)
+            },
+            onQuitItem: { [weak self] item in
+                self?.quitItem(item)
+            },
+            onForceQuitItem: { [weak self] item in
+                self?.forceQuitItem(item)
+            },
+            onContextMenuOpenChanged: { [weak self] open in
+                self?.isContextMenuOpen = open
+            },
             onDismiss: { [weak self] in
                 self?.cancelActiveSession(restorePreviousApp: true)
             },
@@ -395,6 +458,125 @@ public final class CmdTabRuntime: ObservableObject {
         }
     }
 
+    private func forceQuitItem(_ item: CmdTabWindowItem) {
+        let pid = item.ownerPID
+        Task.detached(priority: .userInitiated) {
+            _ = CmdTabWindowActionExecutor.forceQuitApp(item: item)
+        }
+        let toRemove = session.allItems.filter { $0.ownerPID == pid }.map(\.id)
+        for id in toRemove { session.removeItem(id: id) }
+        rebuildModels()
+        if session.filteredItems.isEmpty {
+            cancelActiveSession(restorePreviousApp: false)
+        } else {
+            refreshOverlayIfVisible()
+        }
+    }
+
+    // MARK: - Native Command+Tab Enhancement Strip
+
+    private func handleNativeSwitcherChanged(_ state: NativeSwitcherState?) {
+        stripTask?.cancel()
+        stripTask = nil
+        guard let state, let config = configProvider?(), config.cmdTab.isEnabled, config.cmdTab.nativeMode == .enhance, !config.isPaused else {
+            overlayController.dismissEnhancementStrip(animated: true)
+            stripModels = []
+            return
+        }
+
+        let targetBundle = state.bundleID
+        let switcherFrame = state.switcherFrameAppKit
+        let catalog = catalogService
+        let mruCopy = mruBundleOrder
+
+        stripTask = Task { @MainActor [weak self] in
+            let snapshot = await Task.detached(priority: .userInitiated) {
+                catalog.fetchSnapshot(mruBundleOrder: mruCopy, activeBundleID: targetBundle, includeOwnWindow: false)
+            }.value
+            guard !Task.isCancelled, let self, let liveCfg = self.configProvider?(), liveCfg.cmdTab.nativeMode == .enhance else { return }
+
+            let appItems = snapshot.items.filter {
+                $0.bundleIdentifier.caseInsensitiveCompare(targetBundle) == .orderedSame
+            }
+            guard !appItems.isEmpty else {
+                self.overlayController.dismissEnhancementStrip(animated: false)
+                return
+            }
+
+            let hasScreenRec = self.screenRecordingStatus == .granted
+            let thumbService = CmdTabThumbnailCaptureService.shared
+            var models = appItems.map { item in
+                CmdTabOverlayItemModel(
+                    item: item,
+                    appIcon: self.resolvedIcon(for: item),
+                    thumbnail: hasScreenRec ? thumbService.cachedThumbnail(for: item.windowID) : nil
+                )
+            }
+            self.stripModels = models
+            let stripView = CmdTabEnhancementStripView(
+                appName: state.appName,
+                items: models,
+                themeConfig: liveCfg.theme,
+                hasScreenRecording: hasScreenRec,
+                onActivate: { [weak self] item in
+                    self?.overlayController.dismissEnhancementStrip(animated: false)
+                    Task.detached(priority: .userInitiated) {
+                        CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: liveCfg.cmdTab.controls.cursorFollowFocus)
+                    }
+                },
+                onClose: { [weak self] item in
+                    Task.detached(priority: .userInitiated) {
+                        _ = CmdTabWindowActionExecutor.close(item: item)
+                    }
+                    self?.stripModels.removeAll { $0.item.id == item.id }
+                }
+            )
+            self.overlayController.showEnhancementStrip(
+                content: AnyView(stripView),
+                switcherFrame: switcherFrame,
+                position: liveCfg.cmdTab.enhancementStripPosition
+            )
+
+            // Fetch uncached thumbnails lazily
+            guard hasScreenRec else { return }
+            for idx in models.indices {
+                let wid = models[idx].item.windowID
+                guard wid != 0, models[idx].thumbnail == nil else { continue }
+                if let img = await thumbService.captureThumbnail(windowID: wid, maxDimension: 300),
+                   !Task.isCancelled,
+                   self.overlayController.isStripVisible,
+                   idx < self.stripModels.count,
+                   self.stripModels[idx].item.windowID == wid {
+                    models[idx] = CmdTabOverlayItemModel(item: models[idx].item, appIcon: models[idx].appIcon, thumbnail: img)
+                    self.stripModels = models
+                    let updatedView = CmdTabEnhancementStripView(
+                        appName: state.appName,
+                        items: models,
+                        themeConfig: liveCfg.theme,
+                        hasScreenRecording: true,
+                        onActivate: { [weak self] item in
+                            self?.overlayController.dismissEnhancementStrip(animated: false)
+                            Task.detached(priority: .userInitiated) {
+                                CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: liveCfg.cmdTab.controls.cursorFollowFocus)
+                            }
+                        },
+                        onClose: { [weak self] item in
+                            Task.detached(priority: .userInitiated) {
+                                _ = CmdTabWindowActionExecutor.close(item: item)
+                            }
+                            self?.stripModels.removeAll { $0.item.id == item.id }
+                        }
+                    )
+                    self.overlayController.showEnhancementStrip(
+                        content: AnyView(updatedView),
+                        switcherFrame: switcherFrame,
+                        position: liveCfg.cmdTab.enhancementStripPosition
+                    )
+                }
+            }
+        }
+    }
+
     private func teardownSessionUIAndMonitors(animated: Bool) {
         delayTask?.cancel()
         delayTask = nil
@@ -405,6 +587,7 @@ public final class CmdTabRuntime: ObservableObject {
         removeActiveSessionMonitors()
         isSessionActive = false
         isOverlayVisible = false
+        isContextMenuOpen = false
         activeHoldModifiers = []
         previousFrontmostApp = nil
         overlayController.dismiss(animated: animated)
@@ -518,7 +701,7 @@ public final class CmdTabRuntime: ObservableObject {
 
         activeOutsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.isOverlayVisible else { return }
+                guard let self, self.isOverlayVisible, !self.isContextMenuOpen else { return }
                 let clickLocation = NSEvent.mouseLocation
                 if let frame = self.overlayController.panelFrame, !frame.contains(clickLocation) {
                     self.cancelActiveSession(restorePreviousApp: false)

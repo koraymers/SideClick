@@ -174,6 +174,31 @@ public enum CmdTabStringKey: String, CaseIterable, Sendable {
     case hintMinimize
     case hintHide
     case hintQuit
+
+    // Native Cmd+Tab 3-way mode, strip position, auto-compact, middle-click & context menu
+    case nativeModeTitle
+    case nativeModeSubtitle
+    case nativeModeOff
+    case nativeModeEnhance
+    case nativeModeReplace
+    case stripPositionLabel
+    case stripAuto
+    case stripAbove
+    case stripBelow
+    case autoCompactToggle
+    case autoCompactThresholdLabel
+    case autoCompactOff
+    case middleClickCloseToggle
+    case ctxFocus
+    case ctxMinimize
+    case ctxRestore
+    case ctxFullscreen
+    case ctxExitFullscreen
+    case ctxHideApp
+    case ctxShowApp
+    case ctxCloseWindow
+    case ctxQuitApp
+    case ctxForceQuitApp
 }
 
 /// 8-language (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`) strings for SideClick Cmd+Tab.
@@ -360,6 +385,30 @@ public enum CmdTabStrings: Sendable {
         case .hintMinimize: return "Min"
         case .hintHide: return "Hide"
         case .hintQuit: return "Quit"
+
+        case .nativeModeTitle: return "macOS Command+Tab Mode"
+        case .nativeModeSubtitle: return "Keep macOS Command+Tab default, add a live window preview strip above or below it, or replace it with SideClick."
+        case .nativeModeOff: return "Off"
+        case .nativeModeEnhance: return "Enhance macOS ⌘Tab"
+        case .nativeModeReplace: return "Replace macOS ⌘Tab"
+        case .stripPositionLabel: return "Preview strip position"
+        case .stripAuto: return "Auto"
+        case .stripAbove: return "Above"
+        case .stripBelow: return "Below"
+        case .autoCompactToggle: return "Auto switch to compact list"
+        case .autoCompactThresholdLabel: return "Switch to list at"
+        case .autoCompactOff: return "Off"
+        case .middleClickCloseToggle: return "Middle-click closes window"
+        case .ctxFocus: return "Focus Window"
+        case .ctxMinimize: return "Minimize"
+        case .ctxRestore: return "Restore"
+        case .ctxFullscreen: return "Enter Fullscreen"
+        case .ctxExitFullscreen: return "Exit Fullscreen"
+        case .ctxHideApp: return "Hide App"
+        case .ctxShowApp: return "Show App"
+        case .ctxCloseWindow: return "Close Window"
+        case .ctxQuitApp: return "Quit App"
+        case .ctxForceQuitApp: return "Force Quit App"
         }
     }
 
@@ -527,6 +576,30 @@ public enum CmdTabStrings: Sendable {
         case .hintMinimize: return "Küçült"
         case .hintHide: return "Gizle"
         case .hintQuit: return "Çık"
+
+        case .nativeModeTitle: return "macOS Command+Tab Modu"
+        case .nativeModeSubtitle: return "macOS varsayılanını koruyun, üzerine/altına canlı pencere şeridi ekleyin veya tamamen SideClick ile değiştirin."
+        case .nativeModeOff: return "Kapalı"
+        case .nativeModeEnhance: return "macOS ⌘Tab'ı Geliştir"
+        case .nativeModeReplace: return "macOS ⌘Tab'ı Değiştir"
+        case .stripPositionLabel: return "Önizleme şeridi konumu"
+        case .stripAuto: return "Otomatik"
+        case .stripAbove: return "Üstte"
+        case .stripBelow: return "Altta"
+        case .autoCompactToggle: return "Otomatik kompakt listeye geç"
+        case .autoCompactThresholdLabel: return "Listeye geçiş eşiği"
+        case .autoCompactOff: return "Kapalı"
+        case .middleClickCloseToggle: return "Orta tık ile pencereyi kapat"
+        case .ctxFocus: return "Pencereye Odaklan"
+        case .ctxMinimize: return "Küçült"
+        case .ctxRestore: return "Geri Yükle"
+        case .ctxFullscreen: return "Tam Ekrana Geç"
+        case .ctxExitFullscreen: return "Tam Ekrandan Çık"
+        case .ctxHideApp: return "Uygulamayı Gizle"
+        case .ctxShowApp: return "Uygulamayı Göster"
+        case .ctxCloseWindow: return "Pencereyi Kapat"
+        case .ctxQuitApp: return "Uygulamadan Çık"
+        case .ctxForceQuitApp: return "Zorla Kapat"
         }
     }
 
@@ -685,6 +758,30 @@ public enum CmdTabStrings: Sendable {
         case .hintMinimize: return "Min"
         case .hintHide: return "Ocultar"
         case .hintQuit: return "Salir"
+
+        case .nativeModeTitle: return "Modo Command+Tab de macOS"
+        case .nativeModeSubtitle: return "Mantén el selector de macOS, añade una barra de vistas previas o reemplázalo por SideClick."
+        case .nativeModeOff: return "Desactivado"
+        case .nativeModeEnhance: return "Mejorar ⌘Tab"
+        case .nativeModeReplace: return "Reemplazar ⌘Tab"
+        case .stripPositionLabel: return "Posición de la barra"
+        case .stripAuto: return "Auto"
+        case .stripAbove: return "Arriba"
+        case .stripBelow: return "Abajo"
+        case .autoCompactToggle: return "Cambiar a lista compacta automáticamente"
+        case .autoCompactThresholdLabel: return "Cambiar a lista con"
+        case .autoCompactOff: return "Desactivado"
+        case .middleClickCloseToggle: return "Clic central cierra ventana"
+        case .ctxFocus: return "Enfocar ventana"
+        case .ctxMinimize: return "Minimizar"
+        case .ctxRestore: return "Restaurar"
+        case .ctxFullscreen: return "Pantalla completa"
+        case .ctxExitFullscreen: return "Salir de pantalla completa"
+        case .ctxHideApp: return "Ocultar app"
+        case .ctxShowApp: return "Mostrar app"
+        case .ctxCloseWindow: return "Cerrar ventana"
+        case .ctxQuitApp: return "Salir de la app"
+        case .ctxForceQuitApp: return "Forzar salida"
         }
     }
 
@@ -843,6 +940,30 @@ public enum CmdTabStrings: Sendable {
         case .hintMinimize: return "最小化"
         case .hintHide: return "隐藏"
         case .hintQuit: return "退出"
+
+        case .nativeModeTitle: return "macOS Command+Tab 模式"
+        case .nativeModeSubtitle: return "保持系统默认、在其上方或下方显示窗口预览条，或完全替换为 SideClick。"
+        case .nativeModeOff: return "关闭"
+        case .nativeModeEnhance: return "增强系统 ⌘Tab"
+        case .nativeModeReplace: return "替换系统 ⌘Tab"
+        case .stripPositionLabel: return "预览条位置"
+        case .stripAuto: return "自动"
+        case .stripAbove: return "上方"
+        case .stripBelow: return "下方"
+        case .autoCompactToggle: return "自动切换为紧凑列表"
+        case .autoCompactThresholdLabel: return "切换阈值"
+        case .autoCompactOff: return "关闭"
+        case .middleClickCloseToggle: return "中键关闭窗口"
+        case .ctxFocus: return "聚焦窗口"
+        case .ctxMinimize: return "最小化"
+        case .ctxRestore: return "恢复"
+        case .ctxFullscreen: return "进入全屏"
+        case .ctxExitFullscreen: return "退出全屏"
+        case .ctxHideApp: return "隐藏应用"
+        case .ctxShowApp: return "显示应用"
+        case .ctxCloseWindow: return "关闭窗口"
+        case .ctxQuitApp: return "退出应用"
+        case .ctxForceQuitApp: return "强制退出"
         }
     }
 
@@ -1001,6 +1122,30 @@ public enum CmdTabStrings: Sendable {
         case .hintMinimize: return "Min"
         case .hintHide: return "Aus"
         case .hintQuit: return "Beenden"
+
+        case .nativeModeTitle: return "macOS Command+Tab-Modus"
+        case .nativeModeSubtitle: return "Standard behalten, eine Vorschauleiste darüber/darunter zeigen oder durch SideClick ersetzen."
+        case .nativeModeOff: return "Aus"
+        case .nativeModeEnhance: return "⌘Tab erweitern"
+        case .nativeModeReplace: return "⌘Tab ersetzen"
+        case .stripPositionLabel: return "Position der Leiste"
+        case .stripAuto: return "Automatisch"
+        case .stripAbove: return "Oben"
+        case .stripBelow: return "Unten"
+        case .autoCompactToggle: return "Automatisch zur Kompaktliste"
+        case .autoCompactThresholdLabel: return "Wechsel ab"
+        case .autoCompactOff: return "Aus"
+        case .middleClickCloseToggle: return "Mittelklick schließt Fenster"
+        case .ctxFocus: return "Fokussieren"
+        case .ctxMinimize: return "Minimieren"
+        case .ctxRestore: return "Wiederherstellen"
+        case .ctxFullscreen: return "Vollbild starten"
+        case .ctxExitFullscreen: return "Vollbild beenden"
+        case .ctxHideApp: return "App ausblenden"
+        case .ctxShowApp: return "App einblenden"
+        case .ctxCloseWindow: return "Fenster schließen"
+        case .ctxQuitApp: return "App beenden"
+        case .ctxForceQuitApp: return "Sofort beenden"
         }
     }
 
@@ -1159,6 +1304,30 @@ public enum CmdTabStrings: Sendable {
         case .hintMinimize: return "Réd."
         case .hintHide: return "Masquer"
         case .hintQuit: return "Quitter"
+
+        case .nativeModeTitle: return "Mode Command+Tab macOS"
+        case .nativeModeSubtitle: return "Gardez le sélecteur macOS, ajoutez un bandeau d'aperçu ou remplacez-le par SideClick."
+        case .nativeModeOff: return "Désactivé"
+        case .nativeModeEnhance: return "Enrichir ⌘Tab"
+        case .nativeModeReplace: return "Remplacer ⌘Tab"
+        case .stripPositionLabel: return "Position du bandeau"
+        case .stripAuto: return "Auto"
+        case .stripAbove: return "Au-dessus"
+        case .stripBelow: return "En dessous"
+        case .autoCompactToggle: return "Passage auto en liste compacte"
+        case .autoCompactThresholdLabel: return "Passer en liste dès"
+        case .autoCompactOff: return "Désactivé"
+        case .middleClickCloseToggle: return "Clic central ferme la fenêtre"
+        case .ctxFocus: return "Activer"
+        case .ctxMinimize: return "Réduire"
+        case .ctxRestore: return "Restaurer"
+        case .ctxFullscreen: return "Plein écran"
+        case .ctxExitFullscreen: return "Quitter plein écran"
+        case .ctxHideApp: return "Masquer l'app"
+        case .ctxShowApp: return "Afficher l'app"
+        case .ctxCloseWindow: return "Fermer la fenêtre"
+        case .ctxQuitApp: return "Quitter l'app"
+        case .ctxForceQuitApp: return "Forcer à quitter"
         }
     }
 
@@ -1317,6 +1486,30 @@ public enum CmdTabStrings: Sendable {
         case .hintMinimize: return "Rid."
         case .hintHide: return "Nascondi"
         case .hintQuit: return "Esci"
+
+        case .nativeModeTitle: return "Modalità Command+Tab macOS"
+        case .nativeModeSubtitle: return "Mantieni macOS predefinito, aggiungi una barra di anteprima o sostituiscilo con SideClick."
+        case .nativeModeOff: return "Spento"
+        case .nativeModeEnhance: return "Migliora ⌘Tab"
+        case .nativeModeReplace: return "Sostituisci ⌘Tab"
+        case .stripPositionLabel: return "Posizione barra"
+        case .stripAuto: return "Auto"
+        case .stripAbove: return "Sopra"
+        case .stripBelow: return "Sotto"
+        case .autoCompactToggle: return "Passa automaticamente a lista compatta"
+        case .autoCompactThresholdLabel: return "Passa a lista da"
+        case .autoCompactOff: return "Spento"
+        case .middleClickCloseToggle: return "Clic centrale chiude finestra"
+        case .ctxFocus: return "Porta in primo piano"
+        case .ctxMinimize: return "Riduci"
+        case .ctxRestore: return "Ripristina"
+        case .ctxFullscreen: return "Schermo intero"
+        case .ctxExitFullscreen: return "Esci da schermo intero"
+        case .ctxHideApp: return "Nascondi app"
+        case .ctxShowApp: return "Mostra app"
+        case .ctxCloseWindow: return "Chiudi finestra"
+        case .ctxQuitApp: return "Esci dall'app"
+        case .ctxForceQuitApp: return "Uscita forzata"
         }
     }
 
@@ -1475,6 +1668,30 @@ public enum CmdTabStrings: Sendable {
         case .hintMinimize: return "Сверн."
         case .hintHide: return "Скрыть"
         case .hintQuit: return "Выход"
+
+        case .nativeModeTitle: return "Режим Command+Tab в macOS"
+        case .nativeModeSubtitle: return "Оставьте стандартный режим, добавьте полосу предпросмотра или замените на SideClick."
+        case .nativeModeOff: return "Выкл"
+        case .nativeModeEnhance: return "Улучшить ⌘Tab"
+        case .nativeModeReplace: return "Заменить ⌘Tab"
+        case .stripPositionLabel: return "Позиция полосы"
+        case .stripAuto: return "Авто"
+        case .stripAbove: return "Сверху"
+        case .stripBelow: return "Снизу"
+        case .autoCompactToggle: return "Автоматически в компактный список"
+        case .autoCompactThresholdLabel: return "Список от"
+        case .autoCompactOff: return "Выкл"
+        case .middleClickCloseToggle: return "Средний клик закрывает окно"
+        case .ctxFocus: return "Показать окно"
+        case .ctxMinimize: return "Свернуть"
+        case .ctxRestore: return "Развернуть"
+        case .ctxFullscreen: return "Полный экран"
+        case .ctxExitFullscreen: return "Выйти из полного экрана"
+        case .ctxHideApp: return "Скрыть программу"
+        case .ctxShowApp: return "Показать программу"
+        case .ctxCloseWindow: return "Закрыть окно"
+        case .ctxQuitApp: return "Завершить"
+        case .ctxForceQuitApp: return "Завершить принудительно"
         }
     }
 }

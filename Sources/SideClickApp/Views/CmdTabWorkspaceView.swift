@@ -91,9 +91,12 @@ struct CmdTabWorkspaceView: View {
                                     textColor: status.textColor,
                                     tokens: tokens
                                 )
+                                .frame(minHeight: 24)
+                                .contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
                             .help(L10n.text(.mappingsOpenPermissions))
+                            .accessibilityHint(L10n.text(.mappingsOpenPermissions))
                         } else {
                             SCStatusPill(
                                 title: status.title,
@@ -123,12 +126,21 @@ struct CmdTabWorkspaceView: View {
                 livePreviewCard
 
                 // Subtab Switcher
-                SCSegmentedPillSwitch(
-                    options: CmdTabSubtab.allCases,
-                    selection: $selectedSubtab,
-                    tokens: tokens,
-                    titleProvider: { $0.title }
-                )
+                ViewThatFits(in: .horizontal) {
+                    SCSegmentedPillSwitch(
+                        options: CmdTabSubtab.allCases,
+                        selection: $selectedSubtab,
+                        tokens: tokens,
+                        titleProvider: { $0.title }
+                    )
+                    Picker(CmdTabStrings.text(.workspaceTitle), selection: $selectedSubtab) {
+                        ForEach(CmdTabSubtab.allCases) { tab in
+                            Text(tab.title).tag(tab)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                }
 
                 // Subtab Body
                 switch selectedSubtab {
@@ -262,7 +274,7 @@ struct CmdTabWorkspaceView: View {
                         searchQuery: .constant(""),
                         appearance: CmdTabAppearanceConfig(
                             style: cCfg.appearance.style,
-                            size: cCfg.appearance.style == .titles ? .small : .small,
+                            size: .small,
                             theme: cCfg.appearance.theme,
                             showOnScreen: cCfg.appearance.showOnScreen,
                             titleDisplay: cCfg.appearance.titleDisplay,
@@ -282,6 +294,10 @@ struct CmdTabWorkspaceView: View {
                         onCloseItem: { _ in },
                         onMinimizeItem: { _ in },
                         onToggleFullscreenItem: { _ in },
+                        onToggleHideItem: { _ in },
+                        onQuitItem: { _ in },
+                        onForceQuitItem: { _ in },
+                        onContextMenuOpenChanged: { _ in },
                         onDismiss: {},
                         onClearSearch: {}
                     )
@@ -298,22 +314,72 @@ struct CmdTabWorkspaceView: View {
     private var shortcutsAndControlsTab: some View {
         VStack(alignment: .leading, spacing: 16) {
             // Native Command+Tab Override
+            // Native Command+Tab 3-way Mode (Off | Enhance | Replace)
             SCSectionCard(tokens: tokens, padding: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    SCSettingRow(
-                        title: CmdTabStrings.text(.overrideCmdTabTitle),
-                        subtitle: CmdTabStrings.text(.overrideCmdTabSubtitle),
-                        tokens: tokens
-                    ) {
-                        Toggle("", isOn: Binding(
-                            get: { cCfg.overrideNativeCommandTab },
-                            set: { on in appState.updateCmdTabConfig { $0.overrideNativeCommandTab = on } }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .disabled(!runtime.canOverrideNativeCommandTab)
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(CmdTabStrings.text(.nativeModeTitle))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(tokens.textPrimary)
+                        Text(CmdTabStrings.text(.nativeModeSubtitle))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(tokens.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+
+                    let modeBinding = Binding<CmdTabNativeMode>(
+                        get: { cCfg.nativeMode },
+                        set: { mode in
+                            let safeMode: CmdTabNativeMode = (mode == .replace && !runtime.canOverrideNativeCommandTab) ? .off : mode
+                            appState.updateCmdTabConfig { $0.nativeMode = safeMode }
+                        }
+                    )
+
+                    ViewThatFits(in: .horizontal) {
+                        SCSegmentedPillSwitch(
+                            options: CmdTabNativeMode.allCases,
+                            selection: modeBinding,
+                            tokens: tokens,
+                            titleProvider: { $0.localizedTitle }
+                        )
+                        Picker(CmdTabStrings.text(.nativeModeTitle), selection: modeBinding) {
+                            ForEach(CmdTabNativeMode.allCases) { mode in
+                                Text(mode.localizedTitle).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                    }
+
+                    if cCfg.nativeMode == .enhance {
+                        SCHairlineDivider(tokens: tokens)
+                        SCSettingRow(
+                            title: CmdTabStrings.text(.stripPositionLabel),
+                            subtitle: nil,
+                            tokens: tokens
+                        ) {
+                            let posBinding = Binding<CmdTabStripPosition>(
+                                get: { cCfg.enhancementStripPosition },
+                                set: { pos in appState.updateCmdTabConfig { $0.enhancementStripPosition = pos } }
+                            )
+                            ViewThatFits(in: .horizontal) {
+                                SCSegmentedPillSwitch(
+                                    options: CmdTabStripPosition.allCases,
+                                    selection: posBinding,
+                                    tokens: tokens,
+                                    titleProvider: { $0.localizedTitle }
+                                )
+                                Picker(CmdTabStrings.text(.stripPositionLabel), selection: posBinding) {
+                                    ForEach(CmdTabStripPosition.allCases) { pos in
+                                        Text(pos.localizedTitle).tag(pos)
+                                    }
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.menu)
+                            }
+                        }
+                    }
+
                     Text(CmdTabStrings.text(.overrideCmdTabSafetyNote))
                         .font(.system(size: 11))
                         .foregroundStyle(tokens.textMuted)
@@ -361,6 +427,8 @@ struct CmdTabWorkspaceView: View {
                     toggleRow(CmdTabStrings.text(.vimKeysToggle), isOn: Binding(get: { cCfg.controls.vimKeysEnabled }, set: { v in appState.updateCmdTabConfig { $0.controls.vimKeysEnabled = v } }))
                     SCHairlineDivider(tokens: tokens)
                     toggleRow(CmdTabStrings.text(.mouseHoverToggle), isOn: Binding(get: { cCfg.controls.mouseHoverEnabled }, set: { v in appState.updateCmdTabConfig { $0.controls.mouseHoverEnabled = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.middleClickCloseToggle), isOn: Binding(get: { cCfg.controls.middleClickToClose }, set: { v in appState.updateCmdTabConfig { $0.controls.middleClickToClose = v } }))
                     SCHairlineDivider(tokens: tokens)
                     toggleRow(CmdTabStrings.text(.scrollWheelToggle), isOn: Binding(get: { cCfg.controls.scrollWheelEnabled }, set: { v in appState.updateCmdTabConfig { $0.controls.scrollWheelEnabled = v } }))
                     SCHairlineDivider(tokens: tokens)
@@ -413,6 +481,7 @@ struct CmdTabWorkspaceView: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .accessibilityLabel(slot.name)
 
                 Text(slot.name)
                     .font(.system(size: 13, weight: .semibold))
@@ -553,27 +622,47 @@ struct CmdTabWorkspaceView: View {
             SCSectionCard(tokens: tokens, padding: 20) {
                 VStack(alignment: .leading, spacing: 12) {
                     SCSettingRow(title: CmdTabStrings.text(.sizeLabel), subtitle: nil, tokens: tokens) {
-                        SCSegmentedPillSwitch(
-                            options: CmdTabAppearanceSize.allCases,
-                            selection: Binding(
-                                get: { cCfg.appearance.size },
-                                set: { v in appState.updateCmdTabConfig { $0.appearance.size = v } }
-                            ),
-                            tokens: tokens,
-                            titleProvider: { $0.localizedTitle }
+                        let sizeBinding = Binding<CmdTabAppearanceSize>(
+                            get: { cCfg.appearance.size },
+                            set: { v in appState.updateCmdTabConfig { $0.appearance.size = v } }
                         )
+                        ViewThatFits(in: .horizontal) {
+                            SCSegmentedPillSwitch(
+                                options: CmdTabAppearanceSize.allCases,
+                                selection: sizeBinding,
+                                tokens: tokens,
+                                titleProvider: { $0.localizedTitle }
+                            )
+                            Picker(CmdTabStrings.text(.sizeLabel), selection: sizeBinding) {
+                                ForEach(CmdTabAppearanceSize.allCases) { sz in
+                                    Text(sz.localizedTitle).tag(sz)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                        }
                     }
                     SCHairlineDivider(tokens: tokens)
                     SCSettingRow(title: CmdTabStrings.text(.themeLabel), subtitle: nil, tokens: tokens) {
-                        SCSegmentedPillSwitch(
-                            options: CmdTabThemeMode.allCases,
-                            selection: Binding(
-                                get: { cCfg.appearance.theme },
-                                set: { v in appState.updateCmdTabConfig { $0.appearance.theme = v } }
-                            ),
-                            tokens: tokens,
-                            titleProvider: { $0.localizedTitle }
+                        let themeBinding = Binding<CmdTabThemeMode>(
+                            get: { cCfg.appearance.theme },
+                            set: { v in appState.updateCmdTabConfig { $0.appearance.theme = v } }
                         )
+                        ViewThatFits(in: .horizontal) {
+                            SCSegmentedPillSwitch(
+                                options: CmdTabThemeMode.allCases,
+                                selection: themeBinding,
+                                tokens: tokens,
+                                titleProvider: { $0.localizedTitle }
+                            )
+                            Picker(CmdTabStrings.text(.themeLabel), selection: themeBinding) {
+                                ForEach(CmdTabThemeMode.allCases) { mode in
+                                    Text(mode.localizedTitle).tag(mode)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                        }
                     }
                     SCHairlineDivider(tokens: tokens)
                     SCSettingRow(title: CmdTabStrings.text(.showOnScreenLabel), subtitle: nil, tokens: tokens) {
@@ -605,6 +694,28 @@ struct CmdTabWorkspaceView: View {
                         step: 10,
                         tokens: tokens
                     )
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.autoCompactToggle), isOn: Binding(
+                        get: { cCfg.appearance.autoCompactThreshold != nil },
+                        set: { on in
+                            appState.updateCmdTabConfig {
+                                $0.appearance.autoCompactThreshold = on ? 6 : nil
+                            }
+                        }
+                    ))
+                    if let threshold = cCfg.appearance.autoCompactThreshold {
+                        SCThinSliderRow(
+                            title: CmdTabStrings.text(.autoCompactThresholdLabel),
+                            valueText: "\(threshold)",
+                            value: Binding(
+                                get: { Double(threshold) },
+                                set: { v in appState.updateCmdTabConfig { $0.appearance.autoCompactThreshold = Int(v.rounded()) } }
+                            ),
+                            range: Double(CmdTabAppearanceConfig.minAutoCompactThreshold)...Double(CmdTabAppearanceConfig.maxAutoCompactThreshold),
+                            step: 1,
+                            tokens: tokens
+                        )
+                    }
                     SCHairlineDivider(tokens: tokens)
                     toggleRow(CmdTabStrings.text(.statusIconsToggle), isOn: Binding(get: { cCfg.appearance.showStatusIcons }, set: { v in appState.updateCmdTabConfig { $0.appearance.showStatusIcons = v } }))
                     SCHairlineDivider(tokens: tokens)
@@ -748,8 +859,11 @@ struct CmdTabWorkspaceView: View {
                                     textColor: tokens.statusWarningText,
                                     tokens: tokens
                                 )
+                                .frame(minHeight: 24)
+                                .contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityHint(L10n.text(.mappingsOpenPermissions))
                         }
                     }
 
@@ -814,6 +928,7 @@ struct CmdTabWorkspaceView: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .accessibilityLabel(title)
         }
     }
 
@@ -870,7 +985,10 @@ struct CmdTabWorkspaceView: View {
             guard !KeyCodeLookup.isModifierKeyCode(code) else { return nil }
             let mods = ModifierFlags(nsEventFlags: event.modifierFlags).intersection(.allSupported)
             let combo = KeyCombo(keyCode: code, modifiers: mods)
-            guard GlobalHotkeyManager.isValidGlobalHotkey(combo) else { return nil }
+            guard GlobalHotkeyManager.isValidGlobalHotkey(combo) else {
+                NSSound.beep()
+                return nil
+            }
             mutateSlot(id: slotID) { $0.trigger = combo }
             stopShortcutRecording()
             return nil
@@ -1178,6 +1296,26 @@ extension CmdTabIgnorePolicy {
         case .never: return CmdTabStrings.text(.ignoreNever)
         case .always: return CmdTabStrings.text(.ignoreAlways)
         case .whenFullscreen: return CmdTabStrings.text(.ignoreWhenFullscreen)
+        }
+    }
+}
+
+extension CmdTabNativeMode {
+    var localizedTitle: String {
+        switch self {
+        case .off: return CmdTabStrings.text(.nativeModeOff)
+        case .enhance: return CmdTabStrings.text(.nativeModeEnhance)
+        case .replace: return CmdTabStrings.text(.nativeModeReplace)
+        }
+    }
+}
+
+extension CmdTabStripPosition {
+    var localizedTitle: String {
+        switch self {
+        case .auto: return CmdTabStrings.text(.stripAuto)
+        case .above: return CmdTabStrings.text(.stripAbove)
+        case .below: return CmdTabStrings.text(.stripBelow)
         }
     }
 }
