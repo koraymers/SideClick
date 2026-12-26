@@ -2539,6 +2539,13 @@ do {
     dpDirty.dockPreview.hover.autoCompactThreshold = 99
     dpDirty.dockPreview.hover.hoverDelayMs = -10
     dpDirty.dockPreview.hover.dismissDelayMs = 2000
+    dpDirty.dockPreview.hover.trafficLightButtonScale = 9.0
+    dpDirty.dockPreview.hover.maxRowsBottomDock = 99
+    dpDirty.dockPreview.hover.windowBufferPx = 200
+    dpDirty.dockPreview.hover.fadeOutDurationMs = 9999
+    dpDirty.dockPreview.hover.previewWidthPx = 999
+    dpDirty.dockPreview.hover.previewHeightPx = 10
+    dpDirty.dockPreview.hover.enabledTrafficLightButtons = [.fullscreen, .close, .close, .quit]
     dpDirty.dockPreview.folderPop.maxItems = 500
     dpDirty.dockPreview.calendarWidget.maxEvents = 0
     dpDirty.dockPreview.activeIndicator.thicknessPt = 100
@@ -2568,14 +2575,27 @@ do {
 
     check(
         AppConfig.currentSchemaVersion >= 16 &&
+        AppConfig().cmdTab.controls.actionKeysEnabled == false &&
         AppConfig().dockPreview.isEnabled == false &&
         AppConfig().dockPreview.mediaWidget.allowOnlineLyrics == false &&
         AppConfig().dockPreview.calendarWidget.isEnabled == false &&
         AppConfig().dockPreview.automationEnabled == false &&
+        AppConfig().dockPreview.hover.enabledTrafficLightButtons == [.close, .minimize, .fullscreen] &&
+        AppConfig().dockPreview.hover.trafficLightVisibility == .fullOpacityOnPreviewHover &&
+        AppConfig().dockPreview.hover.appHeaderStyle == .hidden &&
+        AppConfig().dockPreview.hover.disableTrafficLightPillStyle == true &&
+        AppConfig().dockPreview.hover.windowTitleVisibility == .hidden &&
         dpDecoded.cmdTab.appearance.autoCompactThreshold == 12 &&
         dpDecoded.dockPreview.hover.autoCompactThreshold == DockHoverPreviewConfig.maxCompactThreshold &&
         dpDecoded.dockPreview.hover.hoverDelayMs == DockHoverPreviewConfig.minHoverDelayMs &&
         dpDecoded.dockPreview.hover.dismissDelayMs == DockHoverPreviewConfig.maxDismissDelayMs &&
+        dpDecoded.dockPreview.hover.trafficLightButtonScale == DockHoverPreviewConfig.maxTrafficLightScale &&
+        dpDecoded.dockPreview.hover.maxRowsBottomDock == DockHoverPreviewConfig.maxMaxGridCount &&
+        dpDecoded.dockPreview.hover.windowBufferPx == DockHoverPreviewConfig.maxWindowBufferPx &&
+        dpDecoded.dockPreview.hover.fadeOutDurationMs == DockHoverPreviewConfig.maxFadeOutDurationMs &&
+        dpDecoded.dockPreview.hover.previewWidthPx == DockHoverPreviewConfig.maxPreviewWidthPx &&
+        dpDecoded.dockPreview.hover.previewHeightPx == DockHoverPreviewConfig.minPreviewHeightPx &&
+        dpDecoded.dockPreview.hover.enabledTrafficLightButtons == [.quit, .close, .fullscreen] &&
         dpDecoded.dockPreview.folderPop.maxItems == DockFolderPopConfig.maxItemsAllowed &&
         dpDecoded.dockPreview.calendarWidget.maxEvents == DockCalendarWidgetConfig.minEvents &&
         dpDecoded.dockPreview.activeIndicator.thicknessPt == DockActiveIndicatorConfig.maxThicknessPt &&

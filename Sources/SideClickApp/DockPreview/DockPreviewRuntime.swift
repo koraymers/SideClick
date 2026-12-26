@@ -194,7 +194,10 @@ public final class DockPreviewRuntime: ObservableObject {
             content: AnyView(view),
             anchorRect: anchor,
             dockEdge: edge,
-            dismissDelayMs: 2500
+            dismissDelayMs: 2500,
+            windowBufferPx: config.dockPreview.hover.windowBufferPx,
+            fadeOutDurationMs: config.dockPreview.hover.fadeOutDurationMs,
+            preventReappearDuringFadeOut: config.dockPreview.hover.preventReappearDuringFadeOut
         )
     }
 
@@ -237,7 +240,9 @@ public final class DockPreviewRuntime: ObservableObject {
         }
         guard let target else { return }
 
-        let delayMs = config.dockPreview.hover.hoverDelayMs
+        let delayMs = (config.dockPreview.hover.onlyDelayInitialOpen && panelController.isVisible)
+            ? 0
+            : config.dockPreview.hover.hoverDelayMs
         hoverDelayTask = Task { @MainActor [weak self] in
             if delayMs > 0 {
                 try? await Task.sleep(for: .milliseconds(delayMs))
@@ -330,6 +335,7 @@ public final class DockPreviewRuntime: ObservableObject {
 
         // Standard Window Previews
         let catalog = catalogService
+        let hoveredScreenFrame: CGRect? = NSScreen.screens.first(where: { $0.frame.intersects(iconFrame) })?.frame
         Task { @MainActor [weak self] in
             let snapshot = await Task.detached(priority: .userInitiated) {
                 catalog.fetchSnapshot(mruBundleOrder: [bundleID], activeBundleID: bundleID, includeOwnWindow: false)
@@ -338,7 +344,8 @@ public final class DockPreviewRuntime: ObservableObject {
             let filtered = DockPreviewGeometryEngine.filterDockWindows(
                 snapshot.items,
                 bundleID: bundleID,
-                config: liveCfg.dockPreview
+                config: liveCfg.dockPreview,
+                hoveredScreenFrame: hoveredScreenFrame
             )
             guard !filtered.isEmpty else {
                 self.panelController.dismiss(animated: true)
@@ -358,12 +365,15 @@ public final class DockPreviewRuntime: ObservableObject {
             self.activeItems = models
             self.isPopoverVisible = true
 
-            let content = self.makeWindowPopoverView(appName: appName, appIcon: icon, models: models, config: liveCfg, hasRec: hasRec)
+            let content = self.makeWindowPopoverView(appName: appName, appIcon: icon, models: models, config: liveCfg, hasRec: hasRec, dockEdge: dockEdge)
             self.panelController.show(
                 content: AnyView(content),
                 anchorRect: iconFrame,
                 dockEdge: dockEdge,
-                dismissDelayMs: liveCfg.dockPreview.hover.dismissDelayMs
+                dismissDelayMs: liveCfg.dockPreview.hover.dismissDelayMs,
+                windowBufferPx: liveCfg.dockPreview.hover.windowBufferPx,
+                fadeOutDurationMs: liveCfg.dockPreview.hover.fadeOutDurationMs,
+                preventReappearDuringFadeOut: liveCfg.dockPreview.hover.preventReappearDuringFadeOut
             )
 
             // Lazily capture uncached thumbnails when Screen Recording is granted
@@ -377,7 +387,7 @@ public final class DockPreviewRuntime: ObservableObject {
                        let self, self.activeHoverBundleID == bundleID, idx < self.activeItems.count,
                        self.activeItems[idx].item.windowID == wid {
                         self.activeItems[idx] = CmdTabOverlayItemModel(item: self.activeItems[idx].item, appIcon: icon, thumbnail: img)
-                        let updated = self.makeWindowPopoverView(appName: appName, appIcon: icon, models: self.activeItems, config: liveCfg, hasRec: true)
+                        let updated = self.makeWindowPopoverView(appName: appName, appIcon: icon, models: self.activeItems, config: liveCfg, hasRec: true, dockEdge: dockEdge)
                         self.panelController.updateContentOnly(AnyView(updated))
                     }
                 }
@@ -558,7 +568,8 @@ public final class DockPreviewRuntime: ObservableObject {
         appIcon: NSImage?,
         models: [CmdTabOverlayItemModel],
         config: AppConfig,
-        hasRec: Bool
+        hasRec: Bool,
+        dockEdge: DockEdge = .bottom
     ) -> DockWindowPopoverView {
         DockWindowPopoverView(
             appName: appName,
@@ -569,15 +580,26 @@ public final class DockPreviewRuntime: ObservableObject {
             hasScreenRecording: hasRec,
             onFocus: { [weak self] item in
                 self?.panelController.dismiss(animated: false)
-                Task.detached(priority: .userInitiated) {
-                    CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: .never)
+                if item.isWindowlessApp && config.dockPreview.hover.openNewWindowOnWindowlessClick {
+                    Task.detached(priority: .userInitiated) {
+                        _ = CmdTabWindowActionExecutor.openNewWindow(item: item)
+                    }
+                } else {
+                    Task.detached(priority: .userInitiated) {
+                        CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: .never)
+                    }
                 }
             },
             onClose: { [weak self] item in
+                let remainingReal = (self?.activeItems ?? []).filter { !$0.item.isWindowlessApp && $0.item.id != item.id }
+                let shouldQuitLast = config.dockPreview.hover.quitAppWhenClosingLastWindow && remainingReal.isEmpty
                 Task.detached(priority: .userInitiated) {
                     _ = CmdTabWindowActionExecutor.close(item: item)
+                    if shouldQuitLast {
+                        _ = CmdTabWindowActionExecutor.quitApp(item: item)
+                    }
                 }
-                self?.removeActiveWindow(id: item.id, appName: appName, appIcon: appIcon, config: config, hasRec: hasRec)
+                self?.removeActiveWindow(id: item.id, appName: appName, appIcon: appIcon, config: config, hasRec: hasRec, dockEdge: dockEdge)
             },
             onMinimize: { item in
                 Task.detached(priority: .userInitiated) {
@@ -606,6 +628,17 @@ public final class DockPreviewRuntime: ObservableObject {
                     _ = CmdTabWindowActionExecutor.forceQuitApp(item: item)
                 }
             },
+            onMaximize: { item in
+                Task.detached(priority: .userInitiated) {
+                    _ = CmdTabWindowActionExecutor.maximize(item: item)
+                }
+            },
+            onNewWindow: { item in
+                Task.detached(priority: .userInitiated) {
+                    _ = CmdTabWindowActionExecutor.openNewWindow(item: item)
+                }
+            },
+            dockEdge: dockEdge,
             onHoverItem: { [weak self] item in
                 self?.handleHoverPeek(item: item)
             },
@@ -615,13 +648,13 @@ public final class DockPreviewRuntime: ObservableObject {
         )
     }
 
-    private func removeActiveWindow(id: String, appName: String, appIcon: NSImage?, config: AppConfig, hasRec: Bool) {
+    private func removeActiveWindow(id: String, appName: String, appIcon: NSImage?, config: AppConfig, hasRec: Bool, dockEdge: DockEdge = .bottom) {
         activeItems.removeAll { $0.item.id == id }
         if activeItems.isEmpty {
             panelController.dismiss(animated: true)
             return
         }
-        let view = makeWindowPopoverView(appName: appName, appIcon: appIcon, models: activeItems, config: config, hasRec: hasRec)
+        let view = makeWindowPopoverView(appName: appName, appIcon: appIcon, models: activeItems, config: config, hasRec: hasRec, dockEdge: dockEdge)
         panelController.updateContentOnly(AnyView(view))
     }
 

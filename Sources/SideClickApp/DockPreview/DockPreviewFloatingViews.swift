@@ -25,6 +25,11 @@ struct DockGlassShell<Content: View>: View {
     var cornerRadius: CGFloat = DockDoorRadius.container
     var padding: CGFloat = 14
     var ambientColor: Color? = nil
+    var backgroundStyle: DockPreviewBackgroundStyle = .liquidGlass
+    var backgroundOpacity: Double = 1.0
+    var refractionEnabled: Bool = true
+    var showShadow: Bool = true
+    var hideBackground: Bool = false
     var reserveOuterShadowMargin: Bool = true
     @ViewBuilder let content: () -> Content
 
@@ -38,49 +43,61 @@ struct DockGlassShell<Content: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let isDark = (effectiveScheme == .dark)
+        let solidFill = isDark ? Color(red: 0.12, green: 0.13, blue: 0.16) : Color.white
 
         content()
             .padding(padding)
             .background {
-                ZStack {
-                    if reduceTransparency {
-                        shape.fill(isDark ? Color(red: 0.12, green: 0.13, blue: 0.16) : Color.white)
-                    } else {
-                        shape.fill(.ultraThinMaterial)
+                if !hideBackground {
+                    ZStack {
+                        if reduceTransparency || backgroundStyle == .solid {
+                            shape.fill(solidFill.opacity(backgroundOpacity))
+                        } else if backgroundStyle == .frosted {
+                            shape.fill(.thinMaterial)
+                                .opacity(backgroundOpacity)
+                        } else {
+                            shape.fill(.ultraThinMaterial)
+                                .opacity(backgroundOpacity)
+                        }
+                        if let ambientColor {
+                            RadialGradient(
+                                colors: [
+                                    ambientColor.opacity(0.24),
+                                    ambientColor.opacity(0.10),
+                                    .clear
+                                ],
+                                center: .topLeading,
+                                startRadius: 10,
+                                endRadius: 280
+                            )
+                        }
                     }
-                    if let ambientColor {
-                        RadialGradient(
-                            colors: [
-                                ambientColor.opacity(0.24),
-                                ambientColor.opacity(0.10),
-                                .clear
-                            ],
-                            center: .topLeading,
-                            startRadius: 10,
-                            endRadius: 280
-                        )
-                    }
+                    .clipShape(shape)
                 }
-                .clipShape(shape)
             }
             .overlay {
-                shape.strokeBorder(
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color.white.opacity(0.35), location: 0.00),
-                            .init(color: Color.white.opacity(0.12), location: 0.25),
-                            .init(color: Color.white.opacity(0.05), location: 0.50),
-                            .init(color: Color.white.opacity(0.12), location: 0.75),
-                            .init(color: Color.white.opacity(0.28), location: 1.00)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.0
-                )
+                if !hideBackground {
+                    let rimOpacity = refractionEnabled ? 1.0 : 0.45
+                    shape.strokeBorder(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color.white.opacity(0.35 * rimOpacity), location: 0.00),
+                                .init(color: Color.white.opacity(0.12 * rimOpacity), location: 0.25),
+                                .init(color: Color.white.opacity(0.05 * rimOpacity), location: 0.50),
+                                .init(color: Color.white.opacity(0.12 * rimOpacity), location: 0.75),
+                                .init(color: Color.white.opacity(0.28 * rimOpacity), location: 1.00)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.0
+                    )
+                }
             }
             .background {
-                DockCutoutShadowView(cornerRadius: cornerRadius)
+                if showShadow && !hideBackground {
+                    DockCutoutShadowView(cornerRadius: cornerRadius)
+                }
             }
             .padding(reserveOuterShadowMargin ? 16 : 0)
             .environment(\.colorScheme, effectiveScheme)
@@ -170,59 +187,150 @@ struct DockMaterialPill<Content: View>: View {
     }
 }
 
-// MARK: - 4 Glossy Specular Traffic Light Orbs (DockDoor Anatomy: 0.25 dimmed -> 1.0 on pill hover)
+// MARK: - Configurable Glossy Specular Traffic Light Orbs (DockDoor 1-to-1)
 
 struct DockTrafficLightCluster: View {
+    let enabledButtons: [DockTrafficLightButton]
+    let visibility: DockTrafficLightVisibility
+    let useMonochrome: Bool
+    let scale: CGFloat
+    let disablePillStyle: Bool
+    let isCardHovered: Bool
     let isWindowless: Bool
+    let showQuitForWindowless: Bool
     let isMinimized: Bool
     let isFullscreen: Bool
+    let isHidden: Bool
     let onQuit: () -> Void
     let onClose: () -> Void
     let onMinimize: () -> Void
     let onFullscreen: () -> Void
+    let onMaximize: () -> Void
+    let onHide: () -> Void
+    let onNewWindow: () -> Void
 
-    @State private var isPillHovered = false
+    @State private var isClusterHovered = false
+
+    private var activeButtons: [DockTrafficLightButton] {
+        let enabledSet = Set(enabledButtons)
+        if isWindowless {
+            var list: [DockTrafficLightButton] = []
+            if showQuitForWindowless { list.append(.quit) }
+            if enabledSet.contains(.newWindow) { list.append(.newWindow) }
+            return list
+        }
+        return DockTrafficLightButton.allCases.filter { enabledSet.contains($0) }
+    }
+
+    private var clusterOpacity: Double {
+        switch visibility {
+        case .never:
+            return 0.0
+        case .dimmedOnPreviewHover:
+            if isClusterHovered { return 1.0 }
+            return isCardHovered ? 0.35 : 0.0
+        case .fullOpacityOnPreviewHover:
+            return (isCardHovered || isClusterHovered) ? 1.0 : 0.0
+        case .alwaysVisible:
+            return 1.0
+        }
+    }
 
     var body: some View {
-        DockMaterialPill(horizontalPadding: 5, verticalPadding: 4) {
-            HStack(spacing: 6) {
-                DockTrafficLightOrb(
-                    baseColor: Color(red: 0.88, green: 0.22, blue: 0.42),
-                    glyphColor: Color(red: 0.29, green: 0.01, blue: 0.10),
-                    symbol: "power",
-                    label: DockPreviewStrings.text(.ctxQuitApp),
-                    action: onQuit
-                )
-                if !isWindowless {
-                    DockTrafficLightOrb(
-                        baseColor: Color(red: 1.00, green: 0.30, blue: 0.28),
-                        glyphColor: Color(red: 0.49, green: 0.02, blue: 0.04),
-                        symbol: "xmark",
-                        label: DockPreviewStrings.text(.ctxCloseWindow),
-                        action: onClose
-                    )
-                    DockTrafficLightOrb(
-                        baseColor: Color(red: 1.00, green: 0.80, blue: 0.20),
-                        glyphColor: Color(red: 0.60, green: 0.34, blue: 0.07),
-                        symbol: "minus",
-                        label: DockPreviewStrings.text(isMinimized ? .ctxRestore : .ctxMinimize),
-                        action: onMinimize
-                    )
-                    DockTrafficLightOrb(
-                        baseColor: Color(red: 0.26, green: 0.84, blue: 0.36),
-                        glyphColor: Color(red: 0.05, green: 0.40, blue: 0.05),
-                        symbol: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                        label: DockPreviewStrings.text(isFullscreen ? .ctxExitFullscreen : .ctxFullscreen),
-                        action: onFullscreen
-                    )
+        let buttons = activeButtons
+        if visibility != .never && !buttons.isEmpty {
+            let row = HStack(spacing: 6 * scale) {
+                ForEach(buttons) { button in
+                    orb(for: button)
+                }
+            }
+            Group {
+                if disablePillStyle {
+                    row
+                } else {
+                    DockMaterialPill(horizontalPadding: 5 * scale, verticalPadding: 4 * scale) {
+                        row
+                    }
+                }
+            }
+            .opacity(clusterOpacity)
+            .allowsHitTesting(clusterOpacity > 0.05)
+            .onHover { hovering in
+                withAnimation(.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.16)) {
+                    isClusterHovered = hovering
                 }
             }
         }
-        .opacity(isPillHovered ? 1.0 : 0.28)
-        .onHover { hovering in
-            withAnimation(.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.175)) {
-                isPillHovered = hovering
-            }
+    }
+
+    @ViewBuilder
+    private func orb(for button: DockTrafficLightButton) -> some View {
+        let monoFill = Color.secondary.opacity(0.65)
+        let monoGlyph = Color.primary
+        switch button {
+        case .quit:
+            DockTrafficLightOrb(
+                baseColor: useMonochrome ? monoFill : Color(red: 0.88, green: 0.22, blue: 0.42),
+                glyphColor: useMonochrome ? monoGlyph : Color(red: 0.29, green: 0.01, blue: 0.10),
+                symbol: "power",
+                label: DockPreviewStrings.text(.ctxQuitApp),
+                scale: scale,
+                action: onQuit
+            )
+        case .close:
+            DockTrafficLightOrb(
+                baseColor: useMonochrome ? monoFill : Color(red: 1.00, green: 0.30, blue: 0.28),
+                glyphColor: useMonochrome ? monoGlyph : Color(red: 0.49, green: 0.02, blue: 0.04),
+                symbol: "xmark",
+                label: DockPreviewStrings.text(.ctxCloseWindow),
+                scale: scale,
+                action: onClose
+            )
+        case .minimize:
+            DockTrafficLightOrb(
+                baseColor: useMonochrome ? monoFill : Color(red: 1.00, green: 0.80, blue: 0.20),
+                glyphColor: useMonochrome ? monoGlyph : Color(red: 0.60, green: 0.34, blue: 0.07),
+                symbol: "minus",
+                label: DockPreviewStrings.text(isMinimized ? .ctxRestore : .ctxMinimize),
+                scale: scale,
+                action: onMinimize
+            )
+        case .fullscreen:
+            DockTrafficLightOrb(
+                baseColor: useMonochrome ? monoFill : Color(red: 0.26, green: 0.84, blue: 0.36),
+                glyphColor: useMonochrome ? monoGlyph : Color(red: 0.05, green: 0.40, blue: 0.05),
+                symbol: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                label: DockPreviewStrings.text(isFullscreen ? .ctxExitFullscreen : .ctxFullscreen),
+                scale: scale,
+                action: onFullscreen
+            )
+        case .maximize:
+            DockTrafficLightOrb(
+                baseColor: useMonochrome ? monoFill : Color(red: 0.22, green: 0.62, blue: 0.96),
+                glyphColor: useMonochrome ? monoGlyph : Color(red: 0.03, green: 0.20, blue: 0.46),
+                symbol: "plus",
+                label: DockPreviewStrings.text(.btnMaximize),
+                scale: scale,
+                action: onMaximize
+            )
+        case .hide:
+            DockTrafficLightOrb(
+                baseColor: useMonochrome ? monoFill : Color(red: 0.62, green: 0.44, blue: 0.95),
+                glyphColor: useMonochrome ? monoGlyph : Color(red: 0.20, green: 0.08, blue: 0.42),
+                symbol: isHidden ? "eye" : "eye.slash",
+                label: DockPreviewStrings.text(isHidden ? .ctxShowApp : .ctxHideApp),
+                scale: scale,
+                action: onHide
+            )
+        case .newWindow:
+            DockTrafficLightOrb(
+                baseColor: useMonochrome ? monoFill : Color(red: 0.20, green: 0.78, blue: 0.76),
+                glyphColor: useMonochrome ? monoGlyph : Color(red: 0.03, green: 0.29, blue: 0.28),
+                symbol: "plus.rectangle",
+                label: DockPreviewStrings.text(.btnNewWindow),
+                scale: scale,
+                action: onNewWindow
+            )
         }
     }
 }
@@ -232,11 +340,14 @@ private struct DockTrafficLightOrb: View {
     let glyphColor: Color
     let symbol: String
     let label: String
+    let scale: CGFloat
     let action: () -> Void
 
     @State private var isHovered = false
 
     var body: some View {
+        let orbSize = 13.5 * scale
+        let hitSize = max(17.0, orbSize + 3.5)
         ZStack {
             Circle()
                 .fill(
@@ -263,12 +374,12 @@ private struct DockTrafficLightOrb: View {
                     )
                 }
             Image(systemName: symbol)
-                .font(.system(size: 7.0, weight: .bold))
+                .font(.system(size: 7.0 * scale, weight: .bold))
                 .foregroundStyle(glyphColor)
-                .opacity(isHovered ? 1.0 : 0.72)
+                .opacity(isHovered ? 1.0 : 0.76)
         }
-        .frame(width: 13.5, height: 13.5)
-        .frame(width: 17, height: 17)
+        .frame(width: orbSize, height: orbSize)
+        .frame(width: hitSize, height: hitSize)
         .contentShape(Circle().inset(by: -3))
         .onHover { isHovered = $0 }
         .onTapGesture { action() }
@@ -297,7 +408,14 @@ struct CmdTabEnhancementStripView: View {
         let hoverCfg = DockHoverPreviewConfig(
             displayMode: .cards,
             cardSize: .small,
-            showTrafficLights: true
+            showTrafficLights: true,
+            appHeaderStyle: .iconAndName,
+            windowTitleVisibility: .onHover,
+            trafficLightVisibility: .dimmedOnPreviewHover,
+            enabledTrafficLightButtons: [.quit, .close, .minimize, .fullscreen],
+            disableTrafficLightPillStyle: false,
+            previewWidthPx: 240,
+            previewHeightPx: 150
         )
         DockWindowPopoverView(
             appName: appName,
@@ -336,6 +454,12 @@ struct DockWindowPopoverView: View {
     let onToggleHide: (CmdTabWindowItem) -> Void
     let onQuit: (CmdTabWindowItem) -> Void
     let onForceQuit: (CmdTabWindowItem) -> Void
+    var onMaximize: (CmdTabWindowItem) -> Void = { _ in }
+    var onNewWindow: (CmdTabWindowItem) -> Void = { _ in }
+    var initialHoveredID: String? = nil
+    var activeWindowID: CGWindowID? = nil
+    var dockEdge: DockEdge = .bottom
+    var reserveOuterShadowMargin: Bool = true
     let onHoverItem: (CmdTabWindowItem?) -> Void
     let onContextMenuOpenChanged: (Bool) -> Void
 
@@ -348,66 +472,71 @@ struct DockWindowPopoverView: View {
             windowCount: items.count,
             threshold: hoverConfig.autoCompactThreshold
         )
-        if !hasScreenRecording && hoverConfig.displayMode == .auto {
+        if !hasScreenRecording && hoverConfig.displayMode == .auto && initialHoveredID == nil {
             return .compactList
         }
         return base
     }
 
-    private var cardSize: CGSize {
-        switch hoverConfig.cardSize {
-        case .small: return CGSize(width: 240, height: 150)
-        case .medium: return CGSize(width: 300, height: 187.5)
-        case .large: return CGSize(width: 360, height: 225)
+    private var baseCardSize: CGSize {
+        CGSize(
+            width: CGFloat(hoverConfig.previewWidthPx),
+            height: CGFloat(hoverConfig.previewHeightPx)
+        )
+    }
+
+    private var baseRadius: CGFloat {
+        hoverConfig.roundedCorners ? CGFloat(hoverConfig.cornerRadiusPt) : 4.0
+    }
+
+    private var containerCornerRadius: CGFloat {
+        baseRadius + DockDoorRadius.outerPadding * DockDoorRadius.globalPaddingMultiplier
+    }
+
+    private var cardCornerRadius: CGFloat {
+        hoverConfig.roundedCorners ? baseRadius + DockDoorRadius.innerPadding * DockDoorRadius.globalPaddingMultiplier : 4.0
+    }
+
+    private var imageCornerRadius: CGFloat {
+        hoverConfig.roundedCorners ? max(0, cardCornerRadius - DockDoorRadius.innerPadding) : 2.0
+    }
+
+    private var cardSpacing: CGFloat {
+        max(4.0, 16.0 * CGFloat(hoverConfig.spacingScale))
+    }
+
+    private var truncationMode: Text.TruncationMode {
+        switch hoverConfig.titleOverflow {
+        case .truncateMiddle: return .middle
+        case .truncateTail: return .tail
+        case .truncateHead: return .head
         }
     }
 
+    private var highlightColor: Color {
+        if hoverConfig.useCustomHoverHighlight {
+            return themeConfig.accentColor.swiftUIColor(isDark: true)
+        }
+        return Color.accentColor
+    }
+
     var body: some View {
-        DockGlassShell(themeConfig: themeConfig, cornerRadius: DockDoorRadius.container, padding: 14) {
+        let shellPad: CGFloat = hoverConfig.hideHoverContainerBackground ? 4 : max(8, 14 * CGFloat(min(1.3, max(0.7, hoverConfig.spacingScale))))
+        DockGlassShell(
+            themeConfig: themeConfig,
+            cornerRadius: containerCornerRadius,
+            padding: shellPad,
+            backgroundStyle: hoverConfig.backgroundStyle,
+            backgroundOpacity: hoverConfig.backgroundOpacity,
+            refractionEnabled: hoverConfig.refractionEnabled,
+            showShadow: hoverConfig.showShadowBeneathPreviews,
+            hideBackground: hoverConfig.hideHoverContainerBackground,
+            reserveOuterShadowMargin: reserveOuterShadowMargin
+        ) {
             VStack(alignment: .leading, spacing: 10) {
-                // Top App Header Bar (24x24 icon + 14pt medium name; no count badge pill; hover reveals Close/Min All)
-                HStack(spacing: 6) {
-                    if let appIcon {
-                        Image(nsImage: appIcon)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 24, height: 24)
-                    }
-                    Text(appName)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-                        .lineLimit(1)
-
-                    if isHeaderHovered && items.contains(where: { !$0.item.isWindowlessApp }) {
-                        HStack(spacing: 4) {
-                            Button(DockPreviewStrings.text(.ctxMinimize)) {
-                                for m in items where !m.item.isWindowlessApp { onMinimize(m.item) }
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.accentColor.opacity(0.14)))
-
-                            Button(DockPreviewStrings.text(.ctxCloseWindow)) {
-                                for m in items where !m.item.isWindowlessApp { onClose(m.item) }
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.red)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.red.opacity(0.14)))
-                        }
-                        .padding(.leading, 4)
-                    }
-                    Spacer(minLength: 0)
+                if hoverConfig.appHeaderStyle == .iconAndName {
+                    appHeaderBar
                 }
-                .contentShape(Rectangle())
-                .onHover { isHeaderHovered = $0 }
-
                 if items.isEmpty {
                     Text(DockPreviewStrings.text(.noWindowsForApp))
                         .font(.system(size: 12))
@@ -416,119 +545,314 @@ struct DockWindowPopoverView: View {
                 } else if resolvedMode == .compactList {
                     compactList
                 } else {
-                    windowCardsRow
+                    windowCardsGrid
+                }
+            }
+        }
+        .onAppear {
+            if hoveredID == nil, let initialHoveredID {
+                hoveredID = initialHoveredID
+            }
+        }
+    }
+
+    private var appHeaderBar: some View {
+        HStack(spacing: 6) {
+            if let appIcon {
+                Image(nsImage: appIcon)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 24, height: 24)
+            }
+            Text(appName)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.primary)
+                .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                .lineLimit(1)
+
+            if (hoverConfig.showCloseAllMinimizeAll || isHeaderHovered) && items.contains(where: { !$0.item.isWindowlessApp }) {
+                HStack(spacing: 4) {
+                    Button(DockPreviewStrings.text(.minimizeAllAction)) {
+                        for m in items where !m.item.isWindowlessApp { onMinimize(m.item) }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+
+                    Button(DockPreviewStrings.text(.closeAllAction)) {
+                        for m in items where !m.item.isWindowlessApp { onClose(m.item) }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.red)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.red.opacity(0.14)))
+                }
+                .padding(.leading, 4)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .onHover { isHeaderHovered = $0 }
+    }
+
+    private var windowCardsGrid: some View {
+        let visibleItems = Array(items.prefix(12))
+        let rows = max(1, dockEdge == .bottom ? hoverConfig.maxRowsBottomDock : hoverConfig.maxColumnsSideDock)
+        let perRow = max(1, Int(ceil(Double(visibleItems.count) / Double(rows))))
+        let chunks = stride(from: 0, to: visibleItems.count, by: perRow).map {
+            Array(visibleItems[$0..<min($0 + perRow, visibleItems.count)])
+        }
+
+        return VStack(alignment: .leading, spacing: cardSpacing) {
+            ForEach(Array(chunks.enumerated()), id: \.offset) { _, rowItems in
+                HStack(spacing: cardSpacing) {
+                    ForEach(rowItems) { model in
+                        windowCard(for: model)
+                    }
                 }
             }
         }
     }
 
-    private var windowCardsRow: some View {
-        let size = cardSize
-        let cardShape = RoundedRectangle(cornerRadius: DockDoorRadius.card, style: .continuous)
-        let imgShape = RoundedRectangle(cornerRadius: DockDoorRadius.image, style: .continuous)
+    private func cardFrameSize(for model: CmdTabOverlayItemModel) -> CGSize {
+        let base = baseCardSize
+        if hoverConfig.dynamicImageSizing, model.item.bounds.width > 40, model.item.bounds.height > 40 {
+            let ratio = model.item.bounds.width / model.item.bounds.height
+            if ratio >= 1.0 {
+                return CGSize(width: base.width, height: max(84, min(base.height, base.width / ratio)))
+            } else {
+                return CGSize(width: max(84, min(base.width, base.height * ratio)), height: base.height)
+            }
+        }
+        return base
+    }
 
-        return HStack(spacing: 16) {
-            ForEach(Array(items.prefix(6))) { model in
-                let item = model.item
-                let isHovered = (hoveredID == item.id)
+    private func windowCard(for model: CmdTabOverlayItemModel) -> some View {
+        let item = model.item
+        let isHovered = (hoveredID == item.id || initialHoveredID == item.id && hoveredID == nil)
+        let isActiveWindow = (activeWindowID != nil && item.windowID == activeWindowID)
+        let size = cardFrameSize(for: model)
+        let cardShape = RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
+        let imgShape = RoundedRectangle(cornerRadius: imageCornerRadius, style: .continuous)
+        let controlsOnTop = (hoverConfig.controlsPosition == .topLeftControls || hoverConfig.controlsPosition == .topRightControls)
+        let controlsOnLeft = (hoverConfig.controlsPosition == .topLeftControls || hoverConfig.controlsPosition == .bottomLeftControls)
+        let isDimmedState = hoverConfig.distinguishMinimizedHidden && (item.isMinimized || item.isHidden)
+        let showControls = (!isDimmedState || hoverConfig.showControlsOnMinimizedHidden)
+        let showTitle = (hoverConfig.windowTitleVisibility == .alwaysVisible) || (hoverConfig.windowTitleVisibility == .onHover && isHovered)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    // Card toolbar ABOVE thumbnail: Traffic Light Pill (leading) + Title Pill (trailing)
-                    HStack(spacing: 6) {
-                        if hoverConfig.showTrafficLights {
-                            DockTrafficLightCluster(
-                                isWindowless: item.isWindowlessApp,
-                                isMinimized: item.isMinimized,
-                                isFullscreen: item.isFullscreen,
-                                onQuit: { onQuit(item) },
-                                onClose: { onClose(item) },
-                                onMinimize: { onMinimize(item) },
-                                onFullscreen: { onToggleFullscreen(item) }
-                            )
-                        }
-                        Spacer(minLength: 8)
-                        DockMaterialPill(horizontalPadding: 8, verticalPadding: 4) {
-                            let pillFont: Font = item.isWindowlessApp
-                                ? .system(size: 12, weight: .regular).italic()
-                                : .system(size: 12, weight: .regular)
-                            Text(item.isWindowlessApp ? DockPreviewStrings.text(.badgeNoWindow) : item.title)
-                                .font(pillFont)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
+        let toolbar = cardToolbar(
+            item: item,
+            model: model,
+            isHovered: isHovered,
+            controlsOnLeft: controlsOnLeft,
+            showControls: showControls,
+            showTitle: showTitle
+        )
+
+        let thumbnailBlock = cardThumbnail(
+            item: item,
+            model: model,
+            size: size,
+            imgShape: imgShape,
+            isDimmedState: isDimmedState,
+            embeddedToolbar: hoverConfig.embedControlsInPreviewFrames ? AnyView(toolbar.padding(6)) : nil,
+            controlsOnTop: controlsOnTop
+        )
+
+        let strokeColor: Color = {
+            if isHovered { return highlightColor }
+            if hoverConfig.showActiveWindowBorder && isActiveWindow { return highlightColor.opacity(0.85) }
+            return Color.primary.opacity(0.10)
+        }()
+        let strokeWidth: CGFloat = isHovered ? 2.5 : (hoverConfig.showActiveWindowBorder && isActiveWindow ? 2.0 : 1.5)
+
+        return VStack(alignment: .leading, spacing: 4) {
+            if !hoverConfig.embedControlsInPreviewFrames && controlsOnTop {
+                toolbar
+            }
+            thumbnailBlock
+            if !hoverConfig.embedControlsInPreviewFrames && !controlsOnTop {
+                toolbar
+            }
+        }
+        .padding(6)
+        .background {
+            if !hoverConfig.hidePreviewCardBackground {
+                ZStack {
+                    cardShape.fill(.ultraThinMaterial)
+                    if isHovered {
+                        cardShape.fill(highlightColor.opacity(hoverConfig.hoverHighlightOpacity))
                     }
+                }
+            } else if isHovered {
+                cardShape.fill(highlightColor.opacity(hoverConfig.hoverHighlightOpacity))
+            }
+        }
+        .overlay {
+            cardShape.strokeBorder(strokeColor, lineWidth: strokeWidth)
+        }
+        .opacity(isHovered ? 1.0 : hoverConfig.unselectedContentOpacity)
+        .overlay {
+            MiddleClickBridge(
+                isEnabled: hoverConfig.middleClickToClose && !item.isWindowlessApp,
+                onMiddleClick: { onClose(item) },
+                onRightClickState: onContextMenuOpenChanged
+            )
+        }
+        .contentShape(cardShape)
+        .onHover { inside in
+            withAnimation(.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.175)) {
+                if inside {
+                    hoveredID = item.id
+                } else if hoveredID == item.id {
+                    hoveredID = nil
+                }
+            }
+            onHoverItem(inside ? item : nil)
+        }
+        .onTapGesture { onFocus(item) }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onFocus(item) }
+        .contextMenu { contextMenu(for: item) }
+    }
 
-                    // Thumbnail area: uncropped .scaledToFit(), concentric 18.2pt radius, eye.slash for min/hidden
-                    ZStack {
-                        imgShape.fill(Color.primary.opacity(0.05))
+    private func cardToolbar(
+        item: CmdTabWindowItem,
+        model: CmdTabOverlayItemModel,
+        isHovered: Bool,
+        controlsOnLeft: Bool,
+        showControls: Bool,
+        showTitle: Bool
+    ) -> some View {
+        let cluster = Group {
+            if showControls {
+                DockTrafficLightCluster(
+                    enabledButtons: hoverConfig.enabledTrafficLightButtons,
+                    visibility: hoverConfig.effectiveTrafficLightVisibility,
+                    useMonochrome: hoverConfig.useMonochromeTrafficLights,
+                    scale: CGFloat(hoverConfig.trafficLightButtonScale),
+                    disablePillStyle: hoverConfig.disableTrafficLightPillStyle,
+                    isCardHovered: isHovered,
+                    isWindowless: item.isWindowlessApp,
+                    showQuitForWindowless: hoverConfig.showQuitForWindowlessApps,
+                    isMinimized: item.isMinimized,
+                    isFullscreen: item.isFullscreen,
+                    isHidden: item.isHidden,
+                    onQuit: { onQuit(item) },
+                    onClose: { onClose(item) },
+                    onMinimize: { onMinimize(item) },
+                    onFullscreen: { onToggleFullscreen(item) },
+                    onMaximize: { onMaximize(item) },
+                    onHide: { onToggleHide(item) },
+                    onNewWindow: { onNewWindow(item) }
+                )
+            }
+        }
 
-                        if let cg = model.thumbnail, hasScreenRecording, !item.isWindowlessApp {
-                            Image(decorative: cg, scale: 1.0)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(maxWidth: size.width, maxHeight: size.height)
-                                .clipShape(imgShape)
-                                .opacity((item.isMinimized || item.isHidden) ? 0.65 : 1.0)
-                        } else if let icon = model.appIcon {
+        let titlePill = Group {
+            if showTitle || hoverConfig.appHeaderStyle == .embedded {
+                let pillFont: Font = item.isWindowlessApp
+                    ? .system(size: 11.5, weight: .regular).italic()
+                    : .system(size: 11.5, weight: .regular)
+                DockMaterialPill(horizontalPadding: 7, verticalPadding: 3) {
+                    HStack(spacing: 4) {
+                        if hoverConfig.appHeaderStyle == .embedded, let icon = model.appIcon {
                             Image(nsImage: icon)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
-                                .padding(24)
-                                .frame(maxWidth: size.width, maxHeight: size.height)
+                                .frame(width: 13, height: 13)
                         }
-
-                        if item.isMinimized || item.isHidden {
-                            Image(systemName: "eye.slash")
-                                .font(.system(size: 28, weight: .light))
-                                .foregroundStyle(.primary)
-                                .shadow(color: .black.opacity(0.35), radius: 2)
-                        }
-                    }
-                    .frame(width: size.width, height: size.height)
-                    .clipShape(imgShape)
-                }
-                .padding(6)
-                .background {
-                    ZStack {
-                        cardShape.fill(.ultraThinMaterial)
-                        if isHovered {
-                            cardShape.fill(Color.accentColor.opacity(0.40))
-                        }
+                        Text(item.isWindowlessApp ? DockPreviewStrings.text(.badgeNoWindow) : item.title)
+                            .font(pillFont)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .truncationMode(truncationMode)
                     }
                 }
-                .overlay {
-                    cardShape.strokeBorder(
-                        isHovered ? Color.accentColor : Color.primary.opacity(0.10),
-                        lineWidth: isHovered ? 2.5 : 1.75
-                    )
-                }
-                .opacity(isHovered ? 1.0 : 0.78)
-                .overlay {
-                    MiddleClickBridge(
-                        isEnabled: hoverConfig.middleClickToClose && !item.isWindowlessApp,
-                        onMiddleClick: { onClose(item) },
-                        onRightClickState: onContextMenuOpenChanged
-                    )
-                }
-                .contentShape(cardShape)
-                .onHover { inside in
-                    withAnimation(.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.175)) {
-                        hoveredID = inside ? item.id : (hoveredID == item.id ? nil : hoveredID)
-                    }
-                    onHoverItem(inside ? item : nil)
-                }
-                .onTapGesture { onFocus(item) }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { onFocus(item) }
-                .contextMenu { contextMenu(for: item) }
             }
         }
+
+        return HStack(spacing: 6) {
+            if controlsOnLeft {
+                cluster
+                Spacer(minLength: 4)
+                titlePill
+            } else {
+                titlePill
+                Spacer(minLength: 4)
+                cluster
+            }
+        }
+        .frame(minHeight: max(18, CGFloat(14 * hoverConfig.trafficLightButtonScale)))
+    }
+
+    private func cardThumbnail(
+        item: CmdTabWindowItem,
+        model: CmdTabOverlayItemModel,
+        size: CGSize,
+        imgShape: RoundedRectangle,
+        isDimmedState: Bool,
+        embeddedToolbar: AnyView?,
+        controlsOnTop: Bool
+    ) -> some View {
+        ZStack(alignment: controlsOnTop ? .top : .bottom) {
+            ZStack {
+                imgShape.fill(Color.primary.opacity(0.05))
+
+                if let cg = model.thumbnail, hasScreenRecording, !item.isWindowlessApp {
+                    Image(decorative: cg, scale: 1.0)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: size.width, maxHeight: size.height)
+                        .clipShape(imgShape)
+                        .opacity(isDimmedState ? 0.65 : 1.0)
+                } else if let icon = model.appIcon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .padding(24)
+                        .frame(maxWidth: size.width, maxHeight: size.height)
+                }
+
+                if isDimmedState {
+                    Image(systemName: "eye.slash")
+                        .font(.system(size: 26, weight: .light))
+                        .foregroundStyle(.primary)
+                        .shadow(color: .black.opacity(0.35), radius: 2)
+                }
+
+                if hoverConfig.showSpaceNumberOnPreviews, let space = item.spaceNumber, space > 0 {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            Text("\(space)")
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color.black.opacity(0.60)))
+                                .padding(6)
+                        }
+                    }
+                }
+            }
+            if let embeddedToolbar {
+                embeddedToolbar
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(imgShape)
     }
 
     private var compactList: some View {
-        let cardShape = RoundedRectangle(cornerRadius: DockDoorRadius.card, style: .continuous)
-        return VStack(spacing: 4) {
+        let cardShape = RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
+        return VStack(spacing: max(3, 6 * CGFloat(hoverConfig.spacingScale))) {
             ForEach(Array(items.prefix(12))) { model in
                 compactRow(for: model, cardShape: cardShape)
             }
@@ -538,7 +862,7 @@ struct DockWindowPopoverView: View {
     private func compactRow(for model: CmdTabOverlayItemModel, cardShape: RoundedRectangle) -> some View {
         let item = model.item
         let isHovered = (hoveredID == item.id)
-        let isSpecial = item.isWindowlessApp || item.isMinimized || item.isHidden
+        let isSpecial = hoverConfig.distinguishMinimizedHidden && (item.isWindowlessApp || item.isMinimized || item.isHidden)
         let subtitle: String = {
             if item.isWindowlessApp { return DockPreviewStrings.text(.badgeNoWindow) }
             if item.isMinimized { return DockPreviewStrings.text(.badgeMinimized) }
@@ -546,55 +870,81 @@ struct DockWindowPopoverView: View {
             return item.title
         }()
         let subtitleFont: Font = isSpecial ? .system(size: 11).italic() : .system(size: 11)
-        let fillStrokeColor: Color = isHovered ? Color.accentColor : Color.primary.opacity(0.10)
-        let strokeWidth: CGFloat = isHovered ? 2.5 : 1.75
+        let strokeColor: Color = isHovered ? highlightColor : Color.primary.opacity(0.10)
+        let strokeWidth: CGFloat = isHovered ? 2.5 : 1.5
+        let iconSize: CGFloat = hoverConfig.compactItemSize == .small ? 24 : (hoverConfig.compactItemSize == .large ? 38 : 32)
+        let rowHeight: CGFloat = hoverConfig.compactItemSize == .small ? 40 : (hoverConfig.compactItemSize == .large ? 56 : 48)
+        let showLights = !hoverConfig.hideCompactTrafficLights && hoverConfig.effectiveTrafficLightVisibility != .never
 
         return HStack(spacing: 10) {
             if let icon = model.appIcon {
                 Image(nsImage: icon)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: 32, height: 32)
+                    .frame(width: iconSize, height: iconSize)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.appName)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(subtitle)
-                    .font(subtitleFont)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if hoverConfig.compactTitleFormat == .appAndTitle {
+                    Text(item.appName)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(subtitleFont)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(truncationMode)
+                } else {
+                    Text(subtitle)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(truncationMode)
+                }
             }
             Spacer(minLength: 8)
-            if hoverConfig.showTrafficLights {
+            if showLights {
                 DockTrafficLightCluster(
+                    enabledButtons: hoverConfig.enabledTrafficLightButtons,
+                    visibility: hoverConfig.effectiveTrafficLightVisibility,
+                    useMonochrome: hoverConfig.useMonochromeTrafficLights,
+                    scale: CGFloat(hoverConfig.trafficLightButtonScale),
+                    disablePillStyle: hoverConfig.disableTrafficLightPillStyle,
+                    isCardHovered: isHovered,
                     isWindowless: item.isWindowlessApp,
+                    showQuitForWindowless: hoverConfig.showQuitForWindowlessApps,
                     isMinimized: item.isMinimized,
                     isFullscreen: item.isFullscreen,
+                    isHidden: item.isHidden,
                     onQuit: { onQuit(item) },
                     onClose: { onClose(item) },
                     onMinimize: { onMinimize(item) },
-                    onFullscreen: { onToggleFullscreen(item) }
+                    onFullscreen: { onToggleFullscreen(item) },
+                    onMaximize: { onMaximize(item) },
+                    onHide: { onToggleHide(item) },
+                    onNewWindow: { onNewWindow(item) }
                 )
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(minWidth: 320, maxWidth: 320, minHeight: 48)
+        .padding(.vertical, 6)
+        .frame(minWidth: 320, maxWidth: 360, minHeight: rowHeight)
         .background {
-            ZStack {
-                cardShape.fill(.ultraThinMaterial)
-                if isHovered {
-                    cardShape.fill(Color.accentColor.opacity(0.40))
+            if !hoverConfig.hidePreviewCardBackground {
+                ZStack {
+                    cardShape.fill(.ultraThinMaterial)
+                    if isHovered {
+                        cardShape.fill(highlightColor.opacity(hoverConfig.hoverHighlightOpacity))
+                    }
                 }
+            } else if isHovered {
+                cardShape.fill(highlightColor.opacity(hoverConfig.hoverHighlightOpacity))
             }
         }
         .overlay {
-            cardShape.strokeBorder(fillStrokeColor, lineWidth: strokeWidth)
+            cardShape.strokeBorder(strokeColor, lineWidth: strokeWidth)
         }
-        .opacity(isHovered ? 1.0 : 0.78)
+        .opacity(isHovered ? 1.0 : hoverConfig.unselectedContentOpacity)
         .overlay {
             MiddleClickBridge(
                 isEnabled: hoverConfig.middleClickToClose && !item.isWindowlessApp,

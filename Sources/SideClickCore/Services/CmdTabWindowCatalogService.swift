@@ -439,6 +439,79 @@ public enum CmdTabWindowActionExecutor: Sendable {
         return app.forceTerminate()
     }
 
+    @discardableResult
+    public static func maximize(item: CmdTabWindowItem) -> Bool {
+        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
+              !item.isWindowlessApp,
+              AXIsProcessTrusted(),
+              let element = findAXWindowElement(for: item) else { return false }
+        AXUIElementSetMessagingTimeout(element, 0.20)
+        guard let primaryHeight = NSScreen.screens.first?.frame.height else { return false }
+        let targetScreen = NSScreen.screens.first { screen in
+            let axScreen = CGRect(
+                x: screen.frame.minX,
+                y: primaryHeight - screen.frame.maxY,
+                width: screen.frame.width,
+                height: screen.frame.height
+            )
+            return axScreen.intersects(item.bounds)
+        } ?? NSScreen.main ?? NSScreen.screens.first
+        guard let targetScreen else { return false }
+        let vf = targetScreen.visibleFrame
+        var origin = CGPoint(x: vf.minX, y: primaryHeight - vf.maxY)
+        var size = CGSize(width: vf.width, height: vf.height)
+        guard let posValue = AXValueCreate(.cgPoint, &origin),
+              let sizeValue = AXValueCreate(.cgSize, &size) else { return false }
+        _ = AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        let posErr = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, posValue)
+        let sizeErr = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sizeValue)
+        _ = AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+        return posErr == .success || sizeErr == .success
+    }
+
+    @discardableResult
+    public static func openNewWindow(item: CmdTabWindowItem) -> Bool {
+        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
+              AXIsProcessTrusted(),
+              let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
+        app.activate(options: [])
+        let appElement = AXUIElementCreateApplication(item.ownerPID)
+        AXUIElementSetMessagingTimeout(appElement, 0.20)
+        var menuBarRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElement, kAXMenuBarAttribute as CFString, &menuBarRef) == .success,
+              let menuBar = menuBarRef else { return false }
+        let menuBarEl = menuBar as! AXUIElement
+        var barItemsRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(menuBarEl, kAXChildrenAttribute as CFString, &barItemsRef) == .success,
+              let barItems = barItemsRef as? [AXUIElement] else { return false }
+        // Inspect the File menu (typically index 2 after Apple + App menus, capped to first 6 menus).
+        let candidates = ["new window", "new document", "new tab", "new"]
+        for barItem in barItems.prefix(6) {
+            AXUIElementSetMessagingTimeout(barItem, 0.20)
+            var subMenusRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(barItem, kAXChildrenAttribute as CFString, &subMenusRef) == .success,
+                  let subMenus = subMenusRef as? [AXUIElement],
+                  let menu = subMenus.first else { continue }
+            var itemsRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(menu, kAXChildrenAttribute as CFString, &itemsRef) == .success,
+                  let menuItems = itemsRef as? [AXUIElement] else { continue }
+            for keyword in candidates {
+                for menuItem in menuItems.prefix(20) {
+                    AXUIElementSetMessagingTimeout(menuItem, 0.20)
+                    var titleRef: CFTypeRef?
+                    if AXUIElementCopyAttributeValue(menuItem, kAXTitleAttribute as CFString, &titleRef) == .success,
+                       let title = titleRef as? String {
+                        let lower = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if lower == keyword || (keyword == "new window" && lower.contains("new window")) {
+                            return AXUIElementPerformAction(menuItem, kAXPressAction as CFString) == .success
+                        }
+                    }
+                }
+            }
+        }
+        return false
+    }
+
     public static func cycleWindows(forPID pid: pid_t, reverse: Bool) {
         guard pid != ProcessInfo.processInfo.processIdentifier,
               AXIsProcessTrusted() else { return }

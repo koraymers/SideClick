@@ -515,7 +515,9 @@ public enum DockPreviewGeometryEngine: Sendable {
     public static func filterDockWindows(
         _ items: [CmdTabWindowItem],
         bundleID: String,
-        config: DockPreviewConfig
+        config: DockPreviewConfig,
+        activeSpaceNumber: Int? = nil,
+        hoveredScreenFrame: CGRect? = nil
     ) -> [CmdTabWindowItem] {
         let lowerBundle = bundleID.lowercased()
         if config.filters.excludedBundleIds.contains(where: { $0.lowercased() == lowerBundle }) {
@@ -526,10 +528,25 @@ public enum DockPreviewGeometryEngine: Sendable {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .filter { !$0.isEmpty }
 
-        return items.filter { item in
+        let hoverCfg = config.hover
+        var filtered = items.filter { item in
             guard item.bundleIdentifier.lowercased() == lowerBundle else { return false }
-            if item.isMinimized && !config.hover.showMinimizedWindows { return false }
-            if item.isHidden && !config.hover.showHiddenWindows { return false }
+            if item.isWindowlessApp && !hoverCfg.showWindowlessApps { return false }
+            if item.isMinimized && !hoverCfg.showMinimizedWindows { return false }
+            if item.isHidden && !hoverCfg.showHiddenWindows { return false }
+            if !item.isWindowlessApp && !hoverCfg.showSmallWindowsUnder100px {
+                if item.bounds.width > 0 && item.bounds.height > 0 && (item.bounds.width < 100 || item.bounds.height < 100) {
+                    return false
+                }
+            }
+            if hoverCfg.showCurrentSpaceOnly, let activeSpaceNumber, let itemSpace = item.spaceNumber, itemSpace != activeSpaceNumber {
+                return false
+            }
+            if hoverCfg.showCurrentMonitorOnly, let hoveredScreenFrame, !item.isWindowlessApp, item.bounds.width > 0, item.bounds.height > 0 {
+                if !hoveredScreenFrame.intersects(item.bounds) {
+                    return false
+                }
+            }
             if !titleFilters.isEmpty {
                 let lowerTitle = item.title.lowercased()
                 if titleFilters.contains(where: { lowerTitle.contains($0) }) {
@@ -538,5 +555,22 @@ public enum DockPreviewGeometryEngine: Sendable {
             }
             return true
         }
+
+        let realWindowCount = filtered.filter { !$0.isWindowlessApp }.count
+        if hoverCfg.ignoreSingleWindowApps && realWindowCount == 1 {
+            return []
+        }
+
+        switch hoverCfg.windowSortOrder {
+        case .recentlyUsed:
+            break
+        case .title:
+            filtered.sort {
+                $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+            }
+        case .creationOrder:
+            filtered.sort { $0.windowID < $1.windowID }
+        }
+        return filtered
     }
 }

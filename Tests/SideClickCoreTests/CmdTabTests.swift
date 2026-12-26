@@ -11,6 +11,7 @@ struct CmdTabTests {
         let fresh = AppConfig()
         #expect(fresh.cmdTab.isEnabled == false)
         #expect(fresh.cmdTab.overrideNativeCommandTab == false)
+        #expect(fresh.cmdTab.controls.actionKeysEnabled == false)
         #expect(fresh.cmdTab.shortcuts.count == 2)
 
         var enabled = AppConfig()

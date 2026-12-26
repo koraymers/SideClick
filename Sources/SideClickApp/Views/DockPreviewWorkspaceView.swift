@@ -4,18 +4,20 @@ import SwiftUI
 
 private enum DockPreviewSubtab: String, CaseIterable, Identifiable {
     case previews
+    case appearance
     case widgets
     case gesturesSnap
-    case filtersAutomation
+    case filtersAdvanced
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .previews: return DockPreviewStrings.text(.subtabPreviews)
+        case .appearance: return DockPreviewStrings.text(.subtabAppearance)
         case .widgets: return DockPreviewStrings.text(.subtabWidgets)
         case .gesturesSnap: return DockPreviewStrings.text(.subtabGesturesSnap)
-        case .filtersAutomation: return DockPreviewStrings.text(.subtabFiltersAutomation)
+        case .filtersAdvanced: return DockPreviewStrings.text(.subtabFiltersAdvanced)
         }
     }
 }
@@ -39,7 +41,7 @@ private enum DockDemoStage: String, CaseIterable, Identifiable {
 }
 
 /// SideClick Studio v2.0 Workspace for the clean-room Dock Preview suite (`Önizleme` / `Preview`).
-/// Zero `Form {}`, 100% tokenized Light/Dark, 8-language overflow-safe via `ViewThatFits`.
+/// Mirrors DockDoor's live preview banner + complete traffic-light, display, interaction, appearance & advanced controls.
 struct DockPreviewWorkspaceView: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject var runtime: DockPreviewRuntime
@@ -53,8 +55,12 @@ struct DockPreviewWorkspaceView: View {
     @State private var newTitleFilter: String = ""
     @State private var showAppPickerSheet: Bool = false
     @State private var showResetConfirm: Bool = false
+    @State private var showAllButtonsDisabledAlert: Bool = false
     @State private var didCopyExample: Bool = false
     @State private var hasMounted: Bool = false
+
+    private static let sampleLandscapeThumb: CGImage? = DockPreviewSampleArt.makeLandscape(width: 480, height: 300)
+    private static let samplePortraitThumb: CGImage? = DockPreviewSampleArt.makePortrait(width: 240, height: 360)
 
     private var tokens: SideClickTokens {
         SideClickTokens.resolve(
@@ -87,7 +93,7 @@ struct DockPreviewWorkspaceView: View {
         let status = statusPresentation
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 18) {
                 SCWorkspaceHeader(
                     title: DockPreviewStrings.text(.workspaceTitle),
                     subtitle: DockPreviewStrings.text(.workspaceSubtitle),
@@ -139,7 +145,7 @@ struct DockPreviewWorkspaceView: View {
                     screenRecordingBanner
                 }
 
-                interactiveStageCard
+                livePreviewBannerCard
 
                 ViewThatFits(in: .horizontal) {
                     SCSegmentedPillSwitch(
@@ -160,12 +166,14 @@ struct DockPreviewWorkspaceView: View {
                 switch selectedSubtab {
                 case .previews:
                     previewsSubtab
+                case .appearance:
+                    appearanceSubtab
                 case .widgets:
                     widgetsSubtab
                 case .gesturesSnap:
                     gesturesSnapSubtab
-                case .filtersAutomation:
-                    filtersAutomationSubtab
+                case .filtersAdvanced:
+                    filtersAdvancedSubtab
                 }
             }
             .padding(.horizontal, 36)
@@ -185,6 +193,22 @@ struct DockPreviewWorkspaceView: View {
             }
         } message: {
             Text(DockPreviewStrings.text(.resetConfirmBody))
+        }
+        .alert(DockPreviewStrings.text(.allButtonsDisabledTitle), isPresented: $showAllButtonsDisabledAlert) {
+            Button("OK") {
+                appState.updateDockPreviewConfig { cfg in
+                    cfg.hover.trafficLightVisibility = .never
+                }
+            }
+            Button(DockPreviewStrings.text(.cancelButton), role: .cancel) {
+                appState.updateDockPreviewConfig { cfg in
+                    if cfg.hover.enabledTrafficLightButtons.isEmpty {
+                        cfg.hover.enabledTrafficLightButtons = [.close, .minimize, .fullscreen]
+                    }
+                }
+            }
+        } message: {
+            Text(DockPreviewStrings.text(.allButtonsDisabledBody))
         }
         .sheet(isPresented: $showAppPickerSheet) {
             DockPreviewAppPickerSheet(
@@ -239,321 +263,375 @@ struct DockPreviewWorkspaceView: View {
         }
     }
 
-    // MARK: - Interactive Live Dock Mockup Stage
+    // MARK: - Live Interactive Preview Banner (Matches DockDoor Gradient Stage)
 
-    private var interactiveStageCard: some View {
-        SCSectionCard(tokens: tokens, padding: 16) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    SCSectionOverline(title: DockPreviewStrings.text(.liveStageTitle), tokens: tokens)
-                    Spacer()
-                    ViewThatFits(in: .horizontal) {
-                        SCSegmentedPillSwitch(
-                            options: DockEdge.allCases,
-                            selection: $demoEdge,
-                            tokens: tokens,
-                            titleProvider: { $0.localizedTitle }
-                        )
-                        Picker("", selection: $demoEdge) {
-                            ForEach(DockEdge.allCases) { e in
-                                Text(e.localizedTitle).tag(e)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                    }
-                    ViewThatFits(in: .horizontal) {
-                        SCSegmentedPillSwitch(
-                            options: DockDemoStage.allCases,
-                            selection: $demoStage,
-                            tokens: tokens,
-                            titleProvider: { $0.title }
-                        )
-                        Picker("", selection: $demoStage) {
-                            ForEach(DockDemoStage.allCases) { s in
-                                Text(s.title).tag(s)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                    }
-                }
-
-                SCDottedGridStage(tokens: tokens, isHighlighted: dCfg.isEnabled, minHeight: 204) {
-                    dockStageLayout
-                        .padding(18)
-                }
-                .animation(
-                    hasMounted ? SideClickTokens.Motion.resolve(SideClickTokens.Motion.gentle, reduceMotion: reduceMotion) : nil,
-                    value: demoEdge
-                )
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var dockStageLayout: some View {
-        switch demoEdge {
-        case .bottom:
-            VStack(spacing: 10) {
-                Spacer(minLength: 0)
-                demoPopoverCard
-                mockDockBar(horizontal: true)
-            }
-        case .left:
-            HStack(spacing: 12) {
-                mockDockBar(horizontal: false)
-                demoPopoverCard
-                Spacer(minLength: 0)
-            }
-        case .right:
-            HStack(spacing: 12) {
-                Spacer(minLength: 0)
-                demoPopoverCard
-                mockDockBar(horizontal: false)
-            }
-        }
-    }
-
-    private func mockDockBar(horizontal: Bool) -> some View {
-        let icons = ["safari.fill", "folder.fill", "music.note", "calendar", "gearshape.fill"]
-        let activeIdx = demoStage == .windows ? 0 : (demoStage == .folder ? 1 : (demoStage == .media ? 2 : 3))
-
-        let container = Group {
-            ForEach(Array(icons.enumerated()), id: \.offset) { idx, symbol in
-                let isActive = (idx == activeIdx)
-                let iconView = Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isActive ? tokens.accentText : tokens.textSecondary)
-                    .frame(width: 28, height: 28)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(isActive ? tokens.accentSoft : tokens.surfaceControl)
+    private var livePreviewBannerCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                SCSectionOverline(title: DockPreviewStrings.text(.liveStageTitle), tokens: tokens)
+                Spacer()
+                ViewThatFits(in: .horizontal) {
+                    SCSegmentedPillSwitch(
+                        options: DockEdge.allCases,
+                        selection: $demoEdge,
+                        tokens: tokens,
+                        titleProvider: { $0.localizedTitle }
                     )
-
-                if dCfg.activeIndicator.isEnabled && isActive {
-                    let indicatorColor = dCfg.activeIndicator.useAccentColor ? tokens.accent : tokens.textPrimary
-                    let thick = max(2, CGFloat(dCfg.activeIndicator.thicknessPt))
-                    let len = dCfg.activeIndicator.style == .dot
-                        ? max(4, min(8, thick + 2))
-                        : min(26, CGFloat(dCfg.activeIndicator.lengthPt))
-
-                    if horizontal {
-                        VStack(spacing: 3) {
-                            iconView
-                            Capsule()
-                                .fill(indicatorColor)
-                                .frame(width: len, height: dCfg.activeIndicator.style == .dot ? len : thick)
-                        }
-                    } else {
-                        HStack(spacing: 3) {
-                            if demoEdge == .left {
-                                Capsule()
-                                    .fill(indicatorColor)
-                                    .frame(width: dCfg.activeIndicator.style == .dot ? len : thick, height: len)
-                            }
-                            iconView
-                            if demoEdge == .right {
-                                Capsule()
-                                    .fill(indicatorColor)
-                                    .frame(width: dCfg.activeIndicator.style == .dot ? len : thick, height: len)
-                            }
+                    Picker("", selection: $demoEdge) {
+                        ForEach(DockEdge.allCases) { e in
+                            Text(e.localizedTitle).tag(e)
                         }
                     }
-                } else {
-                    iconView
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                }
+                ViewThatFits(in: .horizontal) {
+                    SCSegmentedPillSwitch(
+                        options: DockDemoStage.allCases,
+                        selection: $demoStage,
+                        tokens: tokens,
+                        titleProvider: { $0.title }
+                    )
+                    Picker("", selection: $demoStage) {
+                        ForEach(DockDemoStage.allCases) { s in
+                            Text(s.title).tag(s)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
                 }
             }
-        }
 
-        return Group {
-            if horizontal {
-                HStack(spacing: 8) { container }
-            } else {
-                VStack(spacing: 8) { container }
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.34, green: 0.29, blue: 0.13),
+                                Color(red: 0.22, green: 0.25, blue: 0.21),
+                                Color(red: 0.10, green: 0.29, blue: 0.33)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                    }
+
+                bannerStageContent
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 18)
             }
-        }
-        .padding(8)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(tokens.surfaceCard)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(tokens.borderSubtle, lineWidth: 1)
+            .frame(minHeight: 168)
+            .clipped()
+            .animation(
+                hasMounted ? SideClickTokens.Motion.resolve(SideClickTokens.Motion.gentle, reduceMotion: reduceMotion) : nil,
+                value: demoEdge
+            )
         }
     }
 
     @ViewBuilder
-    private var demoPopoverCard: some View {
+    private var bannerStageContent: some View {
         switch demoStage {
         case .windows:
-            HStack(spacing: 8) {
-                mockWindowMiniCard(title: "SideClick Docs")
-                mockWindowMiniCard(title: "PR #8 — CI Checks")
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous).fill(tokens.surfaceCard))
-            .overlay(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous).stroke(tokens.borderSubtle, lineWidth: 1))
+            let sample1 = CmdTabWindowItem(
+                windowID: 1,
+                ownerPID: 1,
+                bundleIdentifier: "com.apple.Safari",
+                appName: "SideClick",
+                title: "Window 1",
+                bounds: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                spaceNumber: 1
+            )
+            let sample2 = CmdTabWindowItem(
+                windowID: 2,
+                ownerPID: 1,
+                bundleIdentifier: "com.apple.Safari",
+                appName: "SideClick",
+                title: "Window 2",
+                bounds: CGRect(x: 0, y: 0, width: 720, height: 1080),
+                spaceNumber: 2
+            )
+            let icon = NSImage(systemSymbolName: "macwindow", accessibilityDescription: "SideClick")
+            let models = [
+                CmdTabOverlayItemModel(item: sample1, appIcon: icon, thumbnail: Self.sampleLandscapeThumb),
+                CmdTabOverlayItemModel(item: sample2, appIcon: icon, thumbnail: Self.samplePortraitThumb)
+            ]
+            DockWindowPopoverView(
+                appName: "SideClick",
+                appIcon: icon,
+                items: models,
+                hoverConfig: scaledBannerHoverConfig(),
+                themeConfig: appState.config.theme,
+                hasScreenRecording: true,
+                onFocus: { _ in },
+                onClose: { _ in },
+                onMinimize: { _ in },
+                onToggleFullscreen: { _ in },
+                onToggleHide: { _ in },
+                onQuit: { _ in },
+                onForceQuit: { _ in },
+                onMaximize: { _ in },
+                onNewWindow: { _ in },
+                initialHoveredID: sample1.id,
+                activeWindowID: sample1.windowID,
+                dockEdge: demoEdge,
+                reserveOuterShadowMargin: false,
+                onHoverItem: { _ in },
+                onContextMenuOpenChanged: { _ in }
+            )
+            .allowsHitTesting(true)
         case .media:
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: "music.note")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(tokens.accentText)
-                    .frame(width: 34, height: 34)
-                    .background(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm).fill(tokens.accentSoft))
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.18)))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Midnight Drive")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(tokens.textPrimary)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
                     Text("Apple Music")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(tokens.textSecondary)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.75))
                 }
-                Spacer(minLength: 10)
-                Image(systemName: "play.circle.fill")
-                    .font(.system(size: 22))
-                    .foregroundStyle(tokens.accent)
+                Spacer(minLength: 16)
+                Image(systemName: "backward.fill").foregroundStyle(.white.opacity(0.85))
+                Image(systemName: "play.circle.fill").font(.system(size: 26)).foregroundStyle(.white)
+                Image(systemName: "forward.fill").foregroundStyle(.white.opacity(0.85))
             }
-            .padding(10)
-            .frame(width: 240)
-            .background(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous).fill(tokens.surfaceCard))
-            .overlay(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous).stroke(tokens.borderSubtle, lineWidth: 1))
+            .padding(14)
+            .frame(maxWidth: 320)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.ultraThinMaterial))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
         case .calendar:
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Circle().fill(tokens.accent).frame(width: 6, height: 6)
-                    Text("Design Review • 14:00")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(tokens.textPrimary)
+                    RoundedRectangle(cornerRadius: 2).fill(Color.orange).frame(width: 3, height: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Design Review").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                        Text("14:00 – 15:00").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.75))
+                    }
                     Spacer()
                     Text(DockPreviewStrings.text(.calendarJoinButton))
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(tokens.accentText)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.accentColor.opacity(0.85)))
                 }
                 HStack {
-                    Circle().fill(tokens.statusPositive).frame(width: 6, height: 6)
-                    Text("Release Sync • 16:30")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(tokens.textPrimary)
-                    Spacer()
-                }
-            }
-            .padding(10)
-            .frame(width: 240)
-            .background(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous).fill(tokens.surfaceCard))
-            .overlay(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous).stroke(tokens.borderSubtle, lineWidth: 1))
-        case .folder:
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Image(systemName: "doc.fill").font(.system(size: 11)).foregroundStyle(tokens.accentText)
-                    Text("ReleaseNotes.md").font(.system(size: 11.5)).foregroundStyle(tokens.textPrimary)
-                    Spacer()
-                    Text("4 KB").font(.system(size: 10).monospacedDigit()).foregroundStyle(tokens.textSecondary)
-                }
-                HStack(spacing: 6) {
-                    Image(systemName: "photo.fill").font(.system(size: 11)).foregroundStyle(tokens.textSecondary)
-                    Text("Screenshot.png").font(.system(size: 11.5)).foregroundStyle(tokens.textPrimary)
-                    Spacer()
-                    Text("1.2 MB").font(.system(size: 10).monospacedDigit()).foregroundStyle(tokens.textSecondary)
-                }
-            }
-            .padding(10)
-            .frame(width: 240)
-            .background(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous).fill(tokens.surfaceCard))
-            .overlay(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous).stroke(tokens.borderSubtle, lineWidth: 1))
-        }
-    }
-
-    private func mockWindowMiniCard(title: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous)
-                    .fill(tokens.surfaceControl)
-                    .frame(width: 116, height: 64)
-                if dCfg.hover.showTrafficLights {
-                    HStack(spacing: 3) {
-                        Circle().fill(Color.red.opacity(0.85)).frame(width: 6, height: 6)
-                        Circle().fill(Color.yellow.opacity(0.85)).frame(width: 6, height: 6)
-                        Circle().fill(Color.green.opacity(0.85)).frame(width: 6, height: 6)
+                    RoundedRectangle(cornerRadius: 2).fill(Color.green).frame(width: 3, height: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Release Sync").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                        Text("16:30 – 17:00").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.75))
                     }
-                    .padding(5)
+                    Spacer()
                 }
             }
-            Text(title)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(tokens.textPrimary)
-                .lineLimit(1)
+            .padding(14)
+            .frame(maxWidth: 300)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.ultraThinMaterial))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
+        case .folder:
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(systemName: "folder.fill").foregroundStyle(.white)
+                    Text("Downloads").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    Spacer()
+                    Text("1.2 MB").font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.white.opacity(0.7))
+                }
+                Divider().background(Color.white.opacity(0.15))
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.fill").foregroundStyle(.white.opacity(0.85))
+                    Text("ReleaseNotes.md").font(.system(size: 12)).foregroundStyle(.white)
+                    Spacer()
+                    Text("4 KB").font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.white.opacity(0.7))
+                }
+                HStack(spacing: 8) {
+                    Image(systemName: "photo.fill").foregroundStyle(.white.opacity(0.85))
+                    Text("Screenshot.png").font(.system(size: 12)).foregroundStyle(.white)
+                    Spacer()
+                    Text("1.2 MB").font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: 300)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.ultraThinMaterial))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
         }
-        .padding(5)
-        .background(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous).fill(tokens.surfaceControl.opacity(0.45)))
     }
 
-    // MARK: - Subtab 1: Previews & Active Indicator
+    // MARK: - Subtab 1: Previews (DockDoor Dock Previews Page 1-to-1)
+
+    private func scaledBannerHoverConfig() -> DockHoverPreviewConfig {
+        var copy = dCfg.hover
+        copy.previewWidthPx = min(195, max(120, Int(Double(dCfg.hover.previewWidthPx) * 0.62)))
+        copy.previewHeightPx = min(122, max(78, Int(Double(dCfg.hover.previewHeightPx) * 0.62)))
+        copy.maxRowsBottomDock = 1
+        return copy
+    }
 
     private var previewsSubtab: some View {
         VStack(alignment: .leading, spacing: 16) {
+            // Appearance & Traffic Light Controls
             SCSectionCard(tokens: tokens, padding: 20) {
                 VStack(alignment: .leading, spacing: 12) {
-                    SCSectionOverline(title: DockPreviewStrings.text(.hoverSectionTitle), tokens: tokens)
+                    SCSectionOverline(title: DockPreviewStrings.text(.appearanceSectionTitle), tokens: tokens)
 
-                    SCSettingRow(title: DockPreviewStrings.text(.displayModeLabel), tokens: tokens) {
-                        let modeBinding = Binding<DockPreviewDisplayMode>(
-                            get: { dCfg.hover.displayMode },
-                            set: { v in appState.updateDockPreviewConfig { $0.hover.displayMode = v } }
-                        )
-                        ViewThatFits(in: .horizontal) {
-                            SCSegmentedPillSwitch(
-                                options: DockPreviewDisplayMode.allCases,
-                                selection: modeBinding,
-                                tokens: tokens,
-                                titleProvider: { $0.localizedTitle }
-                            )
-                            Picker("", selection: modeBinding) {
-                                ForEach(DockPreviewDisplayMode.allCases) { m in Text(m.localizedTitle).tag(m) }
+                    SCSettingRow(title: DockPreviewStrings.text(.appHeaderStyleLabel), tokens: tokens) {
+                        enumMenu(options: DockAppHeaderStyle.allCases, selection: dCfg.hover.appHeaderStyle, label: { $0.localizedTitle }) { val in
+                            appState.updateDockPreviewConfig { $0.hover.appHeaderStyle = val }
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: DockPreviewStrings.text(.controlsPositionLabel), tokens: tokens) {
+                        enumMenu(options: DockControlsPosition.allCases, selection: dCfg.hover.controlsPosition, label: { $0.localizedTitle }) { val in
+                            appState.updateDockPreviewConfig { $0.hover.controlsPosition = val }
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: DockPreviewStrings.text(.windowTitleVisibilityLabel), tokens: tokens) {
+                        enumMenu(options: DockWindowTitleVisibility.allCases, selection: dCfg.hover.windowTitleVisibility, label: { $0.localizedTitle }) { val in
+                            appState.updateDockPreviewConfig { $0.hover.windowTitleVisibility = val }
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: DockPreviewStrings.text(.trafficLightVisibilityLabel), tokens: tokens) {
+                        enumMenu(options: DockTrafficLightVisibility.allCases, selection: dCfg.hover.effectiveTrafficLightVisibility, label: { $0.localizedTitle }) { val in
+                            appState.updateDockPreviewConfig { cfg in
+                                cfg.hover.trafficLightVisibility = val
+                                cfg.hover.showTrafficLights = (val != .never)
                             }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
                         }
                     }
 
-                    if dCfg.hover.displayMode == .auto {
+                    if dCfg.hover.effectiveTrafficLightVisibility != .never {
+                        SCHairlineDivider(tokens: tokens)
+                        enabledTrafficLightButtonsControl
+
+                        SCHairlineDivider(tokens: tokens)
+                        toggleRow(DockPreviewStrings.text(.useMonochromeLabel), isOn: Binding(
+                            get: { dCfg.hover.useMonochromeTrafficLights },
+                            set: { v in appState.updateDockPreviewConfig { $0.hover.useMonochromeTrafficLights = v } }
+                        ))
                         SCHairlineDivider(tokens: tokens)
                         SCThinSliderRow(
-                            title: DockPreviewStrings.text(.autoCompactThresholdLabel),
-                            valueText: "\(dCfg.hover.autoCompactThreshold)",
+                            title: DockPreviewStrings.text(.buttonScaleLabel),
+                            valueText: String(format: "%.2f×", dCfg.hover.trafficLightButtonScale),
                             value: Binding(
-                                get: { Double(dCfg.hover.autoCompactThreshold) },
-                                set: { v in appState.updateDockPreviewConfig { $0.hover.autoCompactThreshold = Int(v.rounded()) } }
+                                get: { dCfg.hover.trafficLightButtonScale },
+                                set: { v in appState.updateDockPreviewConfig { $0.hover.trafficLightButtonScale = v } }
                             ),
-                            range: Double(DockHoverPreviewConfig.minCompactThreshold)...Double(DockHoverPreviewConfig.maxCompactThreshold),
-                            step: 1,
+                            range: DockHoverPreviewConfig.minTrafficLightScale...DockHoverPreviewConfig.maxTrafficLightScale,
+                            step: 0.05,
                             tokens: tokens
                         )
+                        SCHairlineDivider(tokens: tokens)
+                        toggleRow(DockPreviewStrings.text(.disablePillStyleLabel), isOn: Binding(
+                            get: { dCfg.hover.disableTrafficLightPillStyle },
+                            set: { v in appState.updateDockPreviewConfig { $0.hover.disableTrafficLightPillStyle = v } }
+                        ))
                     }
 
                     SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.showCloseMinAllLabel), isOn: Binding(
+                        get: { dCfg.hover.showCloseAllMinimizeAll },
+                        set: { v in appState.updateDockPreviewConfig { $0.hover.showCloseAllMinimizeAll = v } }
+                    ))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.embedControlsLabel), isOn: Binding(
+                        get: { dCfg.hover.embedControlsInPreviewFrames },
+                        set: { v in appState.updateDockPreviewConfig { $0.hover.embedControlsInPreviewFrames = v } }
+                    ))
+                    SCHairlineDivider(tokens: tokens)
+                    SCThinSliderRow(
+                        title: DockPreviewStrings.text(.maxRowsLabel),
+                        valueText: "\(dCfg.hover.maxRowsBottomDock)",
+                        value: Binding(
+                            get: { Double(dCfg.hover.maxRowsBottomDock) },
+                            set: { v in appState.updateDockPreviewConfig { $0.hover.maxRowsBottomDock = Int(v.rounded()) } }
+                        ),
+                        range: Double(DockHoverPreviewConfig.minMaxGridCount)...Double(DockHoverPreviewConfig.maxMaxGridCount),
+                        step: 1,
+                        tokens: tokens
+                    )
+                    SCHairlineDivider(tokens: tokens)
+                    SCThinSliderRow(
+                        title: DockPreviewStrings.text(.maxColumnsLabel),
+                        valueText: "\(dCfg.hover.maxColumnsSideDock)",
+                        value: Binding(
+                            get: { Double(dCfg.hover.maxColumnsSideDock) },
+                            set: { v in appState.updateDockPreviewConfig { $0.hover.maxColumnsSideDock = Int(v.rounded()) } }
+                        ),
+                        range: Double(DockHoverPreviewConfig.minMaxGridCount)...Double(DockHoverPreviewConfig.maxMaxGridCount),
+                        step: 1,
+                        tokens: tokens
+                    )
+                }
+            }
 
-                    SCSettingRow(title: DockPreviewStrings.text(.cardSizeLabel), tokens: tokens) {
-                        let sizeBinding = Binding<DockPreviewCardSize>(
-                            get: { dCfg.hover.cardSize },
-                            set: { v in appState.updateDockPreviewConfig { $0.hover.cardSize = v } }
-                        )
-                        ViewThatFits(in: .horizontal) {
-                            SCSegmentedPillSwitch(
-                                options: DockPreviewCardSize.allCases,
-                                selection: sizeBinding,
-                                tokens: tokens,
-                                titleProvider: { $0.localizedTitle }
-                            )
-                            Picker("", selection: sizeBinding) {
-                                ForEach(DockPreviewCardSize.allCases) { s in Text(s.localizedTitle).tag(s) }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
+            // Window Display
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SCSectionOverline(title: DockPreviewStrings.text(.windowDisplaySectionTitle), tokens: tokens)
+
+                    toggleRow(DockPreviewStrings.text(.currentSpaceOnlyLabel), isOn: Binding(get: { dCfg.hover.showCurrentSpaceOnly }, set: { v in appState.updateDockPreviewConfig { $0.hover.showCurrentSpaceOnly = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.currentMonitorOnlyLabel), isOn: Binding(get: { dCfg.hover.showCurrentMonitorOnly }, set: { v in appState.updateDockPreviewConfig { $0.hover.showCurrentMonitorOnly = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.showMinimizedToggle), isOn: Binding(get: { dCfg.hover.showMinimizedWindows }, set: { v in appState.updateDockPreviewConfig { $0.hover.showMinimizedWindows = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.showHiddenToggle), isOn: Binding(get: { dCfg.hover.showHiddenWindows }, set: { v in appState.updateDockPreviewConfig { $0.hover.showHiddenWindows = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.showWindowlessLabel), isOn: Binding(get: { dCfg.hover.showWindowlessApps }, set: { v in appState.updateDockPreviewConfig { $0.hover.showWindowlessApps = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.ignoreSingleWindowLabel), isOn: Binding(get: { dCfg.hover.ignoreSingleWindowApps }, set: { v in appState.updateDockPreviewConfig { $0.hover.ignoreSingleWindowApps = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: DockPreviewStrings.text(.windowSortOrderLabel), tokens: tokens) {
+                        enumMenu(options: DockWindowSortOrder.allCases, selection: dCfg.hover.windowSortOrder, label: { $0.localizedTitle }) { val in
+                            appState.updateDockPreviewConfig { $0.hover.windowSortOrder = val }
                         }
                     }
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.keepOnTerminateLabel), isOn: Binding(get: { dCfg.hover.keepPreviewOnAppTerminate }, set: { v in appState.updateDockPreviewConfig { $0.hover.keepPreviewOnAppTerminate = v } }))
+                }
+            }
 
+            // Dock Interaction
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SCSectionOverline(title: DockPreviewStrings.text(.dockInteractionSectionTitle), tokens: tokens)
+
+                    toggleRow(DockPreviewStrings.text(.middleClickCloseToggle), isOn: Binding(get: { dCfg.hover.middleClickToClose }, set: { v in appState.updateDockPreviewConfig { $0.hover.middleClickToClose = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.hoverPeekToggle), isOn: Binding(get: { dCfg.hover.hoverPeekWindow }, set: { v in appState.updateDockPreviewConfig { $0.hover.hoverPeekWindow = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: DockPreviewStrings.text(.quickQuitToggle), subtitle: DockPreviewStrings.text(.quickQuitSubtitle), tokens: tokens) {
+                        Toggle("", isOn: Binding(get: { dCfg.dockGestures.quickQuitEnabled }, set: { v in appState.updateDockPreviewConfig { $0.dockGestures.quickQuitEnabled = v } }))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .accessibilityLabel(DockPreviewStrings.text(.quickQuitToggle))
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.quitOnLastWindowLabel), isOn: Binding(get: { dCfg.hover.quitAppWhenClosingLastWindow }, set: { v in appState.updateDockPreviewConfig { $0.hover.quitAppWhenClosingLastWindow = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    SCThinSliderRow(
+                        title: DockPreviewStrings.text(.windowBufferLabel),
+                        valueText: "\(dCfg.hover.windowBufferPx) px",
+                        value: Binding(
+                            get: { Double(dCfg.hover.windowBufferPx) },
+                            set: { v in appState.updateDockPreviewConfig { $0.hover.windowBufferPx = Int(v.rounded()) } }
+                        ),
+                        range: Double(DockHoverPreviewConfig.minWindowBufferPx)...Double(DockHoverPreviewConfig.maxWindowBufferPx),
+                        step: 1,
+                        tokens: tokens
+                    )
                     SCHairlineDivider(tokens: tokens)
                     SCThinSliderRow(
                         title: DockPreviewStrings.text(.hoverDelayLabel),
@@ -564,6 +642,20 @@ struct DockPreviewWorkspaceView: View {
                         ),
                         range: Double(DockHoverPreviewConfig.minHoverDelayMs)...Double(DockHoverPreviewConfig.maxHoverDelayMs),
                         step: 20,
+                        tokens: tokens
+                    )
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.onlyDelayInitialLabel), isOn: Binding(get: { dCfg.hover.onlyDelayInitialOpen }, set: { v in appState.updateDockPreviewConfig { $0.hover.onlyDelayInitialOpen = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    SCThinSliderRow(
+                        title: DockPreviewStrings.text(.fadeOutDurationLabel),
+                        valueText: String(format: "%.2f s", Double(dCfg.hover.fadeOutDurationMs) / 1000.0),
+                        value: Binding(
+                            get: { Double(dCfg.hover.fadeOutDurationMs) },
+                            set: { v in appState.updateDockPreviewConfig { $0.hover.fadeOutDurationMs = Int(v.rounded()) } }
+                        ),
+                        range: Double(DockHoverPreviewConfig.minFadeOutDurationMs)...Double(DockHoverPreviewConfig.maxFadeOutDurationMs),
+                        step: 50,
                         tokens: tokens
                     )
                     SCHairlineDivider(tokens: tokens)
@@ -579,18 +671,322 @@ struct DockPreviewWorkspaceView: View {
                         tokens: tokens
                     )
                     SCHairlineDivider(tokens: tokens)
-                    toggleRow(DockPreviewStrings.text(.showTrafficLightsToggle), isOn: Binding(get: { dCfg.hover.showTrafficLights }, set: { v in appState.updateDockPreviewConfig { $0.hover.showTrafficLights = v } }))
+                    toggleRow(DockPreviewStrings.text(.preventReappearFadeLabel), isOn: Binding(get: { dCfg.hover.preventReappearDuringFadeOut }, set: { v in appState.updateDockPreviewConfig { $0.hover.preventReappearDuringFadeOut = v } }))
+                }
+            }
+        }
+    }
+
+    // Enabled Traffic Light Buttons multi-select menu + interactive toggle chips
+    private var enabledTrafficLightButtonsControl: some View {
+        let enabledSet = Set(dCfg.hover.enabledTrafficLightButtons)
+        let summaryText: String = {
+            let names = DockTrafficLightButton.allCases.filter { enabledSet.contains($0) }.map(\.localizedTitle)
+            if names.count <= 3 {
+                return names.isEmpty ? "—" : names.joined(separator: ", ")
+            }
+            return "\(names.count) / \(DockTrafficLightButton.allCases.count)"
+        }()
+
+        return VStack(alignment: .leading, spacing: 10) {
+            SCSettingRow(title: DockPreviewStrings.text(.enabledButtonsLabel), tokens: tokens) {
+                Menu {
+                    ForEach(DockTrafficLightButton.allCases) { btn in
+                        Toggle(btn.localizedTitle, isOn: trafficLightToggleBinding(for: btn))
+                    }
+                } label: {
+                    SCInlineDropdownLabel(value: summaryText, tokens: tokens)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], alignment: .leading, spacing: 8) {
+                ForEach(DockTrafficLightButton.allCases) { btn in
+                    let isOn = enabledSet.contains(btn)
+                    Button {
+                        toggleTrafficLightButton(btn, newValue: !isOn)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(isOn ? btn.accentColor : tokens.textMuted.opacity(0.35))
+                                .frame(width: 9, height: 9)
+                            Text(btn.localizedTitle)
+                                .font(.system(size: 11.5, weight: isOn ? .semibold : .regular))
+                                .foregroundStyle(isOn ? tokens.textPrimary : tokens.textSecondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            if isOn {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundStyle(tokens.accentText)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(isOn ? tokens.accentSoft : tokens.surfaceControl.opacity(0.65))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(isOn ? tokens.accent.opacity(0.45) : tokens.borderSubtle, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private func trafficLightToggleBinding(for button: DockTrafficLightButton) -> Binding<Bool> {
+        Binding(
+            get: { dCfg.hover.enabledTrafficLightButtons.contains(button) },
+            set: { newValue in toggleTrafficLightButton(button, newValue: newValue) }
+        )
+    }
+
+    private func toggleTrafficLightButton(_ button: DockTrafficLightButton, newValue: Bool) {
+        var next = Set(dCfg.hover.enabledTrafficLightButtons)
+        if newValue {
+            next.insert(button)
+        } else {
+            next.remove(button)
+        }
+        let ordered = DockTrafficLightButton.allCases.filter { next.contains($0) }
+        appState.updateDockPreviewConfig { cfg in
+            cfg.hover.enabledTrafficLightButtons = ordered
+        }
+        if ordered.isEmpty {
+            showAllButtonsDisabledAlert = true
+        }
+    }
+
+    // MARK: - Subtab 2: Appearance (Matches DockDoor Appearance Page)
+
+    private var appearanceSubtab: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            // Window Preview Size
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SCSectionOverline(title: DockPreviewStrings.text(.previewSizeSectionTitle), tokens: tokens)
+
+                    toggleRow(DockPreviewStrings.text(.lockAspectRatioLabel), isOn: Binding(
+                        get: { dCfg.hover.lockAspectRatio16x10 },
+                        set: { locked in
+                            appState.updateDockPreviewConfig { cfg in
+                                cfg.hover.lockAspectRatio16x10 = locked
+                                if locked {
+                                    cfg.hover.previewHeightPx = max(DockHoverPreviewConfig.minPreviewHeightPx, min(DockHoverPreviewConfig.maxPreviewHeightPx, Int((Double(cfg.hover.previewWidthPx) * 10.0 / 16.0).rounded())))
+                                }
+                            }
+                        }
+                    ))
                     SCHairlineDivider(tokens: tokens)
-                    toggleRow(DockPreviewStrings.text(.showMinimizedToggle), isOn: Binding(get: { dCfg.hover.showMinimizedWindows }, set: { v in appState.updateDockPreviewConfig { $0.hover.showMinimizedWindows = v } }))
+                    toggleRow(DockPreviewStrings.text(.dynamicSizingLabel), isOn: Binding(
+                        get: { dCfg.hover.dynamicImageSizing },
+                        set: { v in appState.updateDockPreviewConfig { $0.hover.dynamicImageSizing = v } }
+                    ))
                     SCHairlineDivider(tokens: tokens)
-                    toggleRow(DockPreviewStrings.text(.showHiddenToggle), isOn: Binding(get: { dCfg.hover.showHiddenWindows }, set: { v in appState.updateDockPreviewConfig { $0.hover.showHiddenWindows = v } }))
+                    SCThinSliderRow(
+                        title: DockPreviewStrings.text(.previewWidthLabel),
+                        valueText: "\(dCfg.hover.previewWidthPx) px",
+                        value: Binding(
+                            get: { Double(dCfg.hover.previewWidthPx) },
+                            set: { v in
+                                appState.updateDockPreviewConfig { cfg in
+                                    let w = Int(v.rounded())
+                                    cfg.hover.previewWidthPx = w
+                                    if cfg.hover.lockAspectRatio16x10 {
+                                        cfg.hover.previewHeightPx = max(DockHoverPreviewConfig.minPreviewHeightPx, min(DockHoverPreviewConfig.maxPreviewHeightPx, Int((Double(w) * 10.0 / 16.0).rounded())))
+                                    }
+                                }
+                            }
+                        ),
+                        range: Double(DockHoverPreviewConfig.minPreviewWidthPx)...Double(DockHoverPreviewConfig.maxPreviewWidthPx),
+                        step: 2,
+                        tokens: tokens
+                    )
                     SCHairlineDivider(tokens: tokens)
-                    toggleRow(DockPreviewStrings.text(.middleClickCloseToggle), isOn: Binding(get: { dCfg.hover.middleClickToClose }, set: { v in appState.updateDockPreviewConfig { $0.hover.middleClickToClose = v } }))
-                    SCHairlineDivider(tokens: tokens)
-                    toggleRow(DockPreviewStrings.text(.hoverPeekToggle), isOn: Binding(get: { dCfg.hover.hoverPeekWindow }, set: { v in appState.updateDockPreviewConfig { $0.hover.hoverPeekWindow = v } }))
+                    SCThinSliderRow(
+                        title: DockPreviewStrings.text(.previewHeightLabel),
+                        valueText: "\(dCfg.hover.previewHeightPx) px",
+                        value: Binding(
+                            get: { Double(dCfg.hover.previewHeightPx) },
+                            set: { v in
+                                appState.updateDockPreviewConfig { cfg in
+                                    let h = Int(v.rounded())
+                                    cfg.hover.previewHeightPx = h
+                                    if cfg.hover.lockAspectRatio16x10 {
+                                        cfg.hover.previewWidthPx = max(DockHoverPreviewConfig.minPreviewWidthPx, min(DockHoverPreviewConfig.maxPreviewWidthPx, Int((Double(h) * 16.0 / 10.0).rounded())))
+                                    }
+                                }
+                            }
+                        ),
+                        range: Double(DockHoverPreviewConfig.minPreviewHeightPx)...Double(DockHoverPreviewConfig.maxPreviewHeightPx),
+                        step: 2,
+                        tokens: tokens
+                    )
+                    let ratioText = String(format: "%.2f : 1", Double(dCfg.hover.previewWidthPx) / max(1.0, Double(dCfg.hover.previewHeightPx)))
+                    Text("\(DockPreviewStrings.text(.aspectRatioNote)) \(dCfg.hover.lockAspectRatio16x10 ? "16:10" : ratioText)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(tokens.textMuted)
                 }
             }
 
+            // Background
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SCSectionOverline(title: DockPreviewStrings.text(.backgroundSectionTitle), tokens: tokens)
+
+                    SCSettingRow(title: DockPreviewStrings.text(.bgStyleLabel), tokens: tokens) {
+                        enumMenu(options: DockPreviewBackgroundStyle.allCases, selection: dCfg.hover.backgroundStyle, label: { $0.localizedTitle }) { val in
+                            appState.updateDockPreviewConfig { $0.hover.backgroundStyle = val }
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCThinSliderRow(
+                        title: DockPreviewStrings.text(.bgOpacityLabel),
+                        valueText: String(format: "%.2f", dCfg.hover.backgroundOpacity),
+                        value: Binding(
+                            get: { dCfg.hover.backgroundOpacity },
+                            set: { v in appState.updateDockPreviewConfig { $0.hover.backgroundOpacity = v } }
+                        ),
+                        range: DockHoverPreviewConfig.minBackgroundOpacity...DockHoverPreviewConfig.maxBackgroundOpacity,
+                        step: 0.05,
+                        tokens: tokens
+                    )
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.refractionLabel), isOn: Binding(get: { dCfg.hover.refractionEnabled }, set: { v in appState.updateDockPreviewConfig { $0.hover.refractionEnabled = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.shadowBeneathLabel), isOn: Binding(get: { dCfg.hover.showShadowBeneathPreviews }, set: { v in appState.updateDockPreviewConfig { $0.hover.showShadowBeneathPreviews = v } }))
+                }
+            }
+
+            // General Appearance
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SCSectionOverline(title: DockPreviewStrings.text(.generalAppearanceSectionTitle), tokens: tokens)
+
+                    SCThinSliderRow(
+                        title: DockPreviewStrings.text(.spacingScaleLabel),
+                        valueText: String(format: "%.2f×", dCfg.hover.spacingScale),
+                        value: Binding(
+                            get: { dCfg.hover.spacingScale },
+                            set: { v in appState.updateDockPreviewConfig { $0.hover.spacingScale = v } }
+                        ),
+                        range: DockHoverPreviewConfig.minSpacingScale...DockHoverPreviewConfig.maxSpacingScale,
+                        step: 0.05,
+                        tokens: tokens
+                    )
+                    SCHairlineDivider(tokens: tokens)
+                    SCThinSliderRow(
+                        title: DockPreviewStrings.text(.unselectedOpacityLabel),
+                        valueText: String(format: "%.2f", dCfg.hover.unselectedContentOpacity),
+                        value: Binding(
+                            get: { dCfg.hover.unselectedContentOpacity },
+                            set: { v in appState.updateDockPreviewConfig { $0.hover.unselectedContentOpacity = v } }
+                        ),
+                        range: DockHoverPreviewConfig.minUnselectedOpacity...DockHoverPreviewConfig.maxUnselectedOpacity,
+                        step: 0.05,
+                        tokens: tokens
+                    )
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.roundedCornersLabel), isOn: Binding(get: { dCfg.hover.roundedCorners }, set: { v in appState.updateDockPreviewConfig { $0.hover.roundedCorners = v } }))
+                    if dCfg.hover.roundedCorners {
+                        SCHairlineDivider(tokens: tokens)
+                        SCThinSliderRow(
+                            title: DockPreviewStrings.text(.cornerRadiusLabel),
+                            valueText: "\(Int(dCfg.hover.cornerRadiusPt.rounded())) pt",
+                            value: Binding(
+                                get: { dCfg.hover.cornerRadiusPt },
+                                set: { v in appState.updateDockPreviewConfig { $0.hover.cornerRadiusPt = v } }
+                            ),
+                            range: DockHoverPreviewConfig.minCornerRadiusPt...DockHoverPreviewConfig.maxCornerRadiusPt,
+                            step: 1,
+                            tokens: tokens
+                        )
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: DockPreviewStrings.text(.titleOverflowLabel), tokens: tokens) {
+                        enumMenu(options: DockTitleOverflowStyle.allCases, selection: dCfg.hover.titleOverflow, label: { $0.localizedTitle }) { val in
+                            appState.updateDockPreviewConfig { $0.hover.titleOverflow = val }
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.distinguishMinHiddenLabel), isOn: Binding(get: { dCfg.hover.distinguishMinimizedHidden }, set: { v in appState.updateDockPreviewConfig { $0.hover.distinguishMinimizedHidden = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.controlsOnMinHiddenLabel), isOn: Binding(get: { dCfg.hover.showControlsOnMinimizedHidden }, set: { v in appState.updateDockPreviewConfig { $0.hover.showControlsOnMinimizedHidden = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.showSpaceNumberLabel), isOn: Binding(get: { dCfg.hover.showSpaceNumberOnPreviews }, set: { v in appState.updateDockPreviewConfig { $0.hover.showSpaceNumberOnPreviews = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.quitForWindowlessLabel), isOn: Binding(get: { dCfg.hover.showQuitForWindowlessApps }, set: { v in appState.updateDockPreviewConfig { $0.hover.showQuitForWindowlessApps = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.hideCardBgLabel), isOn: Binding(get: { dCfg.hover.hidePreviewCardBackground }, set: { v in appState.updateDockPreviewConfig { $0.hover.hidePreviewCardBackground = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.hideContainerBgLabel), isOn: Binding(get: { dCfg.hover.hideHoverContainerBackground }, set: { v in appState.updateDockPreviewConfig { $0.hover.hideHoverContainerBackground = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.showActiveBorderLabel), isOn: Binding(get: { dCfg.hover.showActiveWindowBorder }, set: { v in appState.updateDockPreviewConfig { $0.hover.showActiveWindowBorder = v } }))
+                }
+            }
+
+            // Compact Mode & Highlight
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SCSectionOverline(title: DockPreviewStrings.text(.compactModeSectionTitle), tokens: tokens)
+
+                    SCSettingRow(title: DockPreviewStrings.text(.displayModeLabel), tokens: tokens) {
+                        enumMenu(options: DockPreviewDisplayMode.allCases, selection: dCfg.hover.displayMode, label: { $0.localizedTitle }) { val in
+                            appState.updateDockPreviewConfig { $0.hover.displayMode = val }
+                        }
+                    }
+                    if dCfg.hover.displayMode == .auto {
+                        SCHairlineDivider(tokens: tokens)
+                        SCThinSliderRow(
+                            title: DockPreviewStrings.text(.autoCompactThresholdLabel),
+                            valueText: "\(dCfg.hover.autoCompactThreshold)",
+                            value: Binding(
+                                get: { Double(dCfg.hover.autoCompactThreshold) },
+                                set: { v in appState.updateDockPreviewConfig { $0.hover.autoCompactThreshold = Int(v.rounded()) } }
+                            ),
+                            range: Double(DockHoverPreviewConfig.minCompactThreshold)...Double(DockHoverPreviewConfig.maxCompactThreshold),
+                            step: 1,
+                            tokens: tokens
+                        )
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: DockPreviewStrings.text(.compactItemSizeLabel), tokens: tokens) {
+                        enumMenu(options: DockPreviewCardSize.allCases, selection: dCfg.hover.compactItemSize, label: { $0.localizedTitle }) { val in
+                            appState.updateDockPreviewConfig { $0.hover.compactItemSize = val }
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: DockPreviewStrings.text(.compactTitleFormatLabel), tokens: tokens) {
+                        enumMenu(options: DockCompactTitleFormat.allCases, selection: dCfg.hover.compactTitleFormat, label: { $0.localizedTitle }) { val in
+                            appState.updateDockPreviewConfig { $0.hover.compactTitleFormat = val }
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.hideCompactLightsLabel), isOn: Binding(get: { dCfg.hover.hideCompactTrafficLights }, set: { v in appState.updateDockPreviewConfig { $0.hover.hideCompactTrafficLights = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.customHoverHighlightLabel), isOn: Binding(get: { dCfg.hover.useCustomHoverHighlight }, set: { v in appState.updateDockPreviewConfig { $0.hover.useCustomHoverHighlight = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    SCThinSliderRow(
+                        title: DockPreviewStrings.text(.highlightOpacityLabel),
+                        valueText: String(format: "%.2f", dCfg.hover.hoverHighlightOpacity),
+                        value: Binding(
+                            get: { dCfg.hover.hoverHighlightOpacity },
+                            set: { v in appState.updateDockPreviewConfig { $0.hover.hoverHighlightOpacity = v } }
+                        ),
+                        range: DockHoverPreviewConfig.minHoverHighlightOpacity...DockHoverPreviewConfig.maxHoverHighlightOpacity,
+                        step: 0.05,
+                        tokens: tokens
+                    )
+                }
+            }
+
+            // Active App Dock Indicator
             SCSectionCard(tokens: tokens, padding: 20) {
                 VStack(alignment: .leading, spacing: 12) {
                     SCSectionOverline(title: DockPreviewStrings.text(.indicatorSectionTitle), tokens: tokens)
@@ -598,22 +994,8 @@ struct DockPreviewWorkspaceView: View {
                     if dCfg.activeIndicator.isEnabled {
                         SCHairlineDivider(tokens: tokens)
                         SCSettingRow(title: DockPreviewStrings.text(.indicatorStyleLabel), tokens: tokens) {
-                            let styleBinding = Binding<DockIndicatorStyle>(
-                                get: { dCfg.activeIndicator.style },
-                                set: { v in appState.updateDockPreviewConfig { $0.activeIndicator.style = v } }
-                            )
-                            ViewThatFits(in: .horizontal) {
-                                SCSegmentedPillSwitch(
-                                    options: DockIndicatorStyle.allCases,
-                                    selection: styleBinding,
-                                    tokens: tokens,
-                                    titleProvider: { $0.localizedTitle }
-                                )
-                                Picker("", selection: styleBinding) {
-                                    ForEach(DockIndicatorStyle.allCases) { s in Text(s.localizedTitle).tag(s) }
-                                }
-                                .labelsHidden()
-                                .pickerStyle(.menu)
+                            enumMenu(options: DockIndicatorStyle.allCases, selection: dCfg.activeIndicator.style, label: { $0.localizedTitle }) { val in
+                                appState.updateDockPreviewConfig { $0.activeIndicator.style = val }
                             }
                         }
                         SCHairlineDivider(tokens: tokens)
@@ -652,11 +1034,10 @@ struct DockPreviewWorkspaceView: View {
         }
     }
 
-    // MARK: - Subtab 2: Widgets (Folder Pop, Media + Lyrics, Calendar)
+    // MARK: - Subtab 3: Widgets (Folder Pop, Media + Lyrics, Calendar)
 
     private var widgetsSubtab: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Folder Pop
             SCSectionCard(tokens: tokens, padding: 20) {
                 VStack(alignment: .leading, spacing: 12) {
                     SCSectionOverline(title: DockPreviewStrings.text(.folderSectionTitle), tokens: tokens)
@@ -688,7 +1069,6 @@ struct DockPreviewWorkspaceView: View {
                 }
             }
 
-            // Media Controls + Opt-In Synced Lyrics
             SCSectionCard(tokens: tokens, padding: 20) {
                 VStack(alignment: .leading, spacing: 12) {
                     SCSectionOverline(title: DockPreviewStrings.text(.mediaSectionTitle), tokens: tokens)
@@ -714,7 +1094,6 @@ struct DockPreviewWorkspaceView: View {
                 }
             }
 
-            // Calendar Agenda
             SCSectionCard(tokens: tokens, padding: 20) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
@@ -765,7 +1144,7 @@ struct DockPreviewWorkspaceView: View {
         }
     }
 
-    // MARK: - Subtab 3: Gestures & Snap
+    // MARK: - Subtab 4: Gestures & Snap
 
     private var gesturesSnapSubtab: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -823,22 +1202,8 @@ struct DockPreviewWorkspaceView: View {
                         toggleRow(DockPreviewStrings.text(.edgeSnapToggle), isOn: Binding(get: { dCfg.windowSnap.edgeSnapEnabled }, set: { v in appState.updateDockPreviewConfig { $0.windowSnap.edgeSnapEnabled = v } }))
                         SCHairlineDivider(tokens: tokens)
                         SCSettingRow(title: DockPreviewStrings.text(.snapGridPresetLabel), tokens: tokens) {
-                            let gridBinding = Binding<WindowSnapGridPreset>(
-                                get: { dCfg.windowSnap.gridPreset },
-                                set: { v in appState.updateDockPreviewConfig { $0.windowSnap.gridPreset = v } }
-                            )
-                            ViewThatFits(in: .horizontal) {
-                                SCSegmentedPillSwitch(
-                                    options: WindowSnapGridPreset.allCases,
-                                    selection: gridBinding,
-                                    tokens: tokens,
-                                    titleProvider: { $0.localizedTitle }
-                                )
-                                Picker("", selection: gridBinding) {
-                                    ForEach(WindowSnapGridPreset.allCases) { p in Text(p.localizedTitle).tag(p) }
-                                }
-                                .labelsHidden()
-                                .pickerStyle(.menu)
+                            enumMenu(options: WindowSnapGridPreset.allCases, selection: dCfg.windowSnap.gridPreset, label: { $0.localizedTitle }) { val in
+                                appState.updateDockPreviewConfig { $0.windowSnap.gridPreset = val }
                             }
                         }
                         SCHairlineDivider(tokens: tokens)
@@ -859,12 +1224,34 @@ struct DockPreviewWorkspaceView: View {
         }
     }
 
-    // MARK: - Subtab 4: Filters, Automation & Shared Permissions
+    // MARK: - Subtab 5: Filters, Advanced Tuning, Automation & Permissions
 
-    private var filtersAutomationSubtab: some View {
+    private var filtersAdvancedSubtab: some View {
         let exampleScript = "osascript -e 'tell application \"SideClick\" to show previews'"
 
         return VStack(alignment: .leading, spacing: 16) {
+            // Advanced Tuning
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SCSectionOverline(title: DockPreviewStrings.text(.advancedTuningSectionTitle), tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.showSmallWindowsLabel), isOn: Binding(get: { dCfg.hover.showSmallWindowsUnder100px }, set: { v in appState.updateDockPreviewConfig { $0.hover.showSmallWindowsUnder100px = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(DockPreviewStrings.text(.openNewOnWindowlessLabel), isOn: Binding(get: { dCfg.hover.openNewWindowOnWindowlessClick }, set: { v in appState.updateDockPreviewConfig { $0.hover.openNewWindowOnWindowlessClick = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    SCThinSliderRow(
+                        title: DockPreviewStrings.text(.imageCacheLifespanLabel),
+                        valueText: "\(dCfg.hover.imageCacheLifespanSec) s",
+                        value: Binding(
+                            get: { Double(dCfg.hover.imageCacheLifespanSec) },
+                            set: { v in appState.updateDockPreviewConfig { $0.hover.imageCacheLifespanSec = Int(v.rounded()) } }
+                        ),
+                        range: Double(DockHoverPreviewConfig.minImageCacheLifespanSec)...Double(DockHoverPreviewConfig.maxImageCacheLifespanSec),
+                        step: 5,
+                        tokens: tokens
+                    )
+                }
+            }
+
             // Excluded Apps
             SCSectionCard(tokens: tokens, padding: 20) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -1134,6 +1521,73 @@ struct DockPreviewWorkspaceView: View {
     }
 }
 
+// MARK: - Crisp Procedural Sample Thumbnails for Settings Live Preview Banner
+
+private enum DockPreviewSampleArt {
+    static func makeLandscape(width: Int, height: Int) -> CGImage? {
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                  data: nil,
+                  width: width,
+                  height: height,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: cs,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+
+        let w = CGFloat(width), h = CGFloat(height)
+        // Sky gradient
+        let skyColors = [
+            CGColor(red: 0.14, green: 0.42, blue: 0.88, alpha: 1.0),
+            CGColor(red: 0.56, green: 0.78, blue: 0.99, alpha: 1.0)
+        ] as CFArray
+        if let grad = CGGradient(colorsSpace: cs, colors: skyColors, locations: [0.0, 1.0]) {
+            ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: h), end: CGPoint(x: 0, y: h * 0.35), options: [])
+        }
+        // Soft clouds
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.82))
+        ctx.fillEllipse(in: CGRect(x: w * 0.52, y: h * 0.62, width: w * 0.28, height: h * 0.16))
+        ctx.fillEllipse(in: CGRect(x: w * 0.66, y: h * 0.66, width: w * 0.22, height: h * 0.14))
+        ctx.fillEllipse(in: CGRect(x: w * 0.18, y: h * 0.68, width: w * 0.24, height: h * 0.12))
+        // Rolling meadow hill
+        let hillPath = CGMutablePath()
+        hillPath.move(to: CGPoint(x: 0, y: 0))
+        hillPath.addLine(to: CGPoint(x: 0, y: h * 0.44))
+        hillPath.addQuadCurve(to: CGPoint(x: w, y: h * 0.34), control: CGPoint(x: w * 0.42, y: h * 0.62))
+        hillPath.addLine(to: CGPoint(x: w, y: 0))
+        hillPath.closeSubpath()
+        ctx.addPath(hillPath)
+        ctx.clip()
+        let hillColors = [
+            CGColor(red: 0.45, green: 0.76, blue: 0.14, alpha: 1.0),
+            CGColor(red: 0.19, green: 0.45, blue: 0.08, alpha: 1.0)
+        ] as CFArray
+        if let grad = CGGradient(colorsSpace: cs, colors: hillColors, locations: [0.0, 1.0]) {
+            ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: h * 0.56), end: CGPoint(x: 0, y: 0), options: [])
+        }
+        return ctx.makeImage()
+    }
+
+    static func makePortrait(width: Int, height: Int) -> CGImage? {
+        guard let landscape = makeLandscape(width: height, height: width),
+              let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                  data: nil,
+                  width: width,
+                  height: height,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: cs,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        ctx.translateBy(x: CGFloat(width), y: 0)
+        ctx.rotate(by: .pi / 2)
+        ctx.draw(landscape, in: CGRect(x: 0, y: 0, width: height, height: width))
+        return ctx.makeImage()
+    }
+}
+
 // MARK: - App Picker Sheet
 
 private struct DockPreviewAppPickerSheet: View {
@@ -1309,6 +1763,113 @@ extension WindowSnapModifier {
         case .controlOption: return "⌃⌥"
         case .optionShift: return "⌥⇧"
         case .commandShift: return "⌘⇧"
+        }
+    }
+}
+
+extension DockTrafficLightButton {
+    var localizedTitle: String {
+        switch self {
+        case .quit: return DockPreviewStrings.text(.btnQuit)
+        case .close: return DockPreviewStrings.text(.btnClose)
+        case .minimize: return DockPreviewStrings.text(.btnMinimize)
+        case .fullscreen: return DockPreviewStrings.text(.btnFullscreen)
+        case .maximize: return DockPreviewStrings.text(.btnMaximize)
+        case .hide: return DockPreviewStrings.text(.btnHide)
+        case .newWindow: return DockPreviewStrings.text(.btnNewWindow)
+        }
+    }
+
+    var accentColor: Color {
+        switch self {
+        case .quit: return Color(red: 0.88, green: 0.22, blue: 0.42)
+        case .close: return Color(red: 1.00, green: 0.30, blue: 0.28)
+        case .minimize: return Color(red: 1.00, green: 0.80, blue: 0.20)
+        case .fullscreen: return Color(red: 0.26, green: 0.84, blue: 0.36)
+        case .maximize: return Color(red: 0.22, green: 0.62, blue: 0.96)
+        case .hide: return Color(red: 0.62, green: 0.44, blue: 0.95)
+        case .newWindow: return Color(red: 0.20, green: 0.78, blue: 0.76)
+        }
+    }
+}
+
+extension DockTrafficLightVisibility {
+    var localizedTitle: String {
+        switch self {
+        case .never: return DockPreviewStrings.text(.tlVisNever)
+        case .dimmedOnPreviewHover: return DockPreviewStrings.text(.tlVisDimmedOnHover)
+        case .fullOpacityOnPreviewHover: return DockPreviewStrings.text(.tlVisFullOnHover)
+        case .alwaysVisible: return DockPreviewStrings.text(.tlVisAlways)
+        }
+    }
+}
+
+extension DockAppHeaderStyle {
+    var localizedTitle: String {
+        switch self {
+        case .hidden: return DockPreviewStrings.text(.headerHidden)
+        case .iconAndName: return DockPreviewStrings.text(.headerIconAndName)
+        case .embedded: return DockPreviewStrings.text(.headerEmbedded)
+        }
+    }
+}
+
+extension DockControlsPosition {
+    var localizedTitle: String {
+        switch self {
+        case .topLeftControls: return DockPreviewStrings.text(.posTopLeft)
+        case .topRightControls: return DockPreviewStrings.text(.posTopRight)
+        case .bottomLeftControls: return DockPreviewStrings.text(.posBottomLeft)
+        case .bottomRightControls: return DockPreviewStrings.text(.posBottomRight)
+        }
+    }
+}
+
+extension DockWindowTitleVisibility {
+    var localizedTitle: String {
+        switch self {
+        case .hidden: return DockPreviewStrings.text(.titleVisHidden)
+        case .onHover: return DockPreviewStrings.text(.titleVisOnHover)
+        case .alwaysVisible: return DockPreviewStrings.text(.titleVisAlways)
+        }
+    }
+}
+
+extension DockPreviewBackgroundStyle {
+    var localizedTitle: String {
+        switch self {
+        case .liquidGlass: return DockPreviewStrings.text(.bgLiquidGlass)
+        case .frosted: return DockPreviewStrings.text(.bgFrosted)
+        case .solid: return DockPreviewStrings.text(.bgSolid)
+        }
+    }
+}
+
+extension DockTitleOverflowStyle {
+    var localizedTitle: String {
+        switch self {
+        case .truncateMiddle: return DockPreviewStrings.text(.overflowMiddle)
+        case .truncateTail: return DockPreviewStrings.text(.overflowTail)
+        case .truncateHead: return DockPreviewStrings.text(.overflowHead)
+        }
+    }
+}
+
+extension DockWindowSortOrder {
+    var localizedTitle: String {
+        switch self {
+        case .recentlyUsed: return DockPreviewStrings.text(.sortRecentlyUsed)
+        case .title: return DockPreviewStrings.text(.sortTitle)
+        case .creationOrder: return DockPreviewStrings.text(.sortCreationOrder)
+        }
+    }
+}
+
+extension DockCompactTitleFormat {
+    var localizedTitle: String {
+        switch self {
+        case .appAndTitle: return DockPreviewStrings.text(.formatAppAndTitle)
+        case .titleOnly: return DockPreviewStrings.text(.formatTitleOnly)
         }
     }
 }

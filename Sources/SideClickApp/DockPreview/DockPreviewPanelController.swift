@@ -18,6 +18,10 @@ public final class DockPreviewPanelController {
     private var activeDockEdge: DockEdge = .bottom
     private var activeCursorOrigin: CGPoint = .zero
     private var activeDismissDelayMs: Int = 220
+    private var activeWindowBufferPx: Int = -10
+    private var activeFadeOutDurationMs: Int = 400
+    private var activePreventReappearDuringFadeOut: Bool = false
+    private(set) var isFadingOut: Bool = false
 
     private var corridorTimer: Timer?
     private var pendingDismissTask: Task<Void, Never>?
@@ -79,16 +83,26 @@ public final class DockPreviewPanelController {
         anchorRect: CGRect,
         dockEdge: DockEdge,
         dismissDelayMs: Int,
+        windowBufferPx: Int = -10,
+        fadeOutDurationMs: Int = 400,
+        preventReappearDuringFadeOut: Bool = false,
         cursorOrigin: CGPoint? = nil
     ) {
+        if preventReappearDuringFadeOut && isFadingOut {
+            return
+        }
         transitionGeneration &+= 1
         pendingDismissTask?.cancel()
         pendingDismissTask = nil
+        isFadingOut = false
 
         activeAnchorRect = anchorRect
         activeDockEdge = dockEdge
         activeCursorOrigin = cursorOrigin ?? NSEvent.mouseLocation
         activeDismissDelayMs = dismissDelayMs
+        activeWindowBufferPx = windowBufferPx
+        activeFadeOutDurationMs = fadeOutDurationMs
+        activePreventReappearDuringFadeOut = preventReappearDuringFadeOut
 
         guard let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchorRect) })
             ?? NSScreen.main ?? NSScreen.screens.first else {
@@ -111,7 +125,7 @@ public final class DockPreviewPanelController {
             popoverSize: size,
             dockEdge: dockEdge,
             visibleScreenFrame: screen.visibleFrame,
-            gap: -10
+            gap: CGFloat(windowBufferPx)
         )
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -173,7 +187,7 @@ public final class DockPreviewPanelController {
             popoverSize: size,
             dockEdge: activeDockEdge,
             visibleScreenFrame: screen.visibleFrame,
-            gap: -10
+            gap: CGFloat(activeWindowBufferPx)
         )
         panel.setFrame(finalFrame, display: true)
     }
@@ -222,20 +236,24 @@ public final class DockPreviewPanelController {
         transitionGeneration &+= 1
         let gen = transitionGeneration
 
-        if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if !animated || activeFadeOutDurationMs <= 0 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            isFadingOut = false
             targetPanel.orderOut(nil)
             targetPanel.alphaValue = 1.0
             onDismissed?()
             return
         }
 
+        isFadingOut = true
+        let fadeSeconds = Double(activeFadeOutDurationMs) / 1000.0
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = SideClickTokens.Motion.dockPopoverExitDuration
+            ctx.duration = fadeSeconds
             ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1.0, 0.32, 1.0)
             targetPanel.animator().alphaValue = 0.0
         }, completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.transitionGeneration == gen else { return }
+                self.isFadingOut = false
                 self.panel?.orderOut(nil)
                 self.panel?.alphaValue = 1.0
                 self.onDismissed?()

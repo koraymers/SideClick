@@ -15,6 +15,11 @@ struct DockPreviewTests {
         #expect(fresh.dockPreview.activeIndicator.isEnabled == false)
         #expect(fresh.dockPreview.windowSnap.isEnabled == false)
         #expect(fresh.dockPreview.automationEnabled == false)
+        #expect(fresh.dockPreview.hover.enabledTrafficLightButtons == [.close, .minimize, .fullscreen])
+        #expect(fresh.dockPreview.hover.trafficLightVisibility == .fullOpacityOnPreviewHover)
+        #expect(fresh.dockPreview.hover.appHeaderStyle == .hidden)
+        #expect(fresh.dockPreview.hover.disableTrafficLightPillStyle == true)
+        #expect(fresh.dockPreview.hover.windowTitleVisibility == .hidden)
 
         var dirty = AppConfig()
         dirty.dockPreview.isEnabled = true
@@ -26,6 +31,13 @@ struct DockPreviewTests {
         dirty.dockPreview.hover.autoCompactThreshold = 99
         dirty.dockPreview.hover.hoverDelayMs = -10
         dirty.dockPreview.hover.dismissDelayMs = 2000
+        dirty.dockPreview.hover.trafficLightButtonScale = 9.0
+        dirty.dockPreview.hover.maxRowsBottomDock = 99
+        dirty.dockPreview.hover.windowBufferPx = 200
+        dirty.dockPreview.hover.fadeOutDurationMs = 9999
+        dirty.dockPreview.hover.previewWidthPx = 999
+        dirty.dockPreview.hover.previewHeightPx = 10
+        dirty.dockPreview.hover.enabledTrafficLightButtons = [.fullscreen, .close, .close, .quit]
         dirty.dockPreview.folderPop.maxItems = 500
         dirty.dockPreview.calendarWidget.maxEvents = 0
         dirty.dockPreview.activeIndicator.thicknessPt = 100
@@ -39,6 +51,13 @@ struct DockPreviewTests {
         #expect(decoded.dockPreview.hover.autoCompactThreshold == DockHoverPreviewConfig.maxCompactThreshold)
         #expect(decoded.dockPreview.hover.hoverDelayMs == DockHoverPreviewConfig.minHoverDelayMs)
         #expect(decoded.dockPreview.hover.dismissDelayMs == DockHoverPreviewConfig.maxDismissDelayMs)
+        #expect(decoded.dockPreview.hover.trafficLightButtonScale == DockHoverPreviewConfig.maxTrafficLightScale)
+        #expect(decoded.dockPreview.hover.maxRowsBottomDock == DockHoverPreviewConfig.maxMaxGridCount)
+        #expect(decoded.dockPreview.hover.windowBufferPx == DockHoverPreviewConfig.maxWindowBufferPx)
+        #expect(decoded.dockPreview.hover.fadeOutDurationMs == DockHoverPreviewConfig.maxFadeOutDurationMs)
+        #expect(decoded.dockPreview.hover.previewWidthPx == DockHoverPreviewConfig.maxPreviewWidthPx)
+        #expect(decoded.dockPreview.hover.previewHeightPx == DockHoverPreviewConfig.minPreviewHeightPx)
+        #expect(decoded.dockPreview.hover.enabledTrafficLightButtons == [.quit, .close, .fullscreen])
         #expect(decoded.dockPreview.folderPop.maxItems == DockFolderPopConfig.maxItemsAllowed)
         #expect(decoded.dockPreview.calendarWidget.maxEvents == DockCalendarWidgetConfig.minEvents)
         #expect(decoded.dockPreview.activeIndicator.thicknessPt == DockActiveIndicatorConfig.maxThicknessPt)
