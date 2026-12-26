@@ -274,6 +274,19 @@ public final class CmdTabRuntime: ObservableObject {
         }
     }
 
+    private func resolvedIsDark(for config: AppConfig) -> Bool {
+        switch config.cmdTab.appearance.theme {
+        case .dark: return true
+        case .light: return false
+        case .system:
+            if let preferred = config.theme.preferredColorScheme {
+                return preferred == .dark
+            }
+            let match = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .vibrantDark, .aqua])
+            return match == .darkAqua || match == .vibrantDark
+        }
+    }
+
     private func presentOverlay() {
         guard session.isActive, let config = configProvider?() else { return }
         session.markVisible()
@@ -281,7 +294,9 @@ public final class CmdTabRuntime: ObservableObject {
         overlayController.show(
             content: AnyView(makeOverlayView(config: config)),
             onScreen: config.cmdTab.appearance.showOnScreen,
-            anchorWindowBounds: session.selectedItem?.bounds
+            anchorWindowBounds: session.selectedItem?.bounds,
+            isDarkAppearance: resolvedIsDark(for: config),
+            isSearching: session.isSearching
         )
         loadThumbnailsIfAllowed(config: config)
         updateFocusedPreviewIfAllowed(config: config)
@@ -291,7 +306,9 @@ public final class CmdTabRuntime: ObservableObject {
         guard session.isActive, session.isVisible, let config = configProvider?() else { return }
         overlayController.updateContent(
             AnyView(makeOverlayView(config: config)),
-            onScreen: config.cmdTab.appearance.showOnScreen
+            onScreen: config.cmdTab.appearance.showOnScreen,
+            isDarkAppearance: resolvedIsDark(for: config),
+            isSearching: session.isSearching
         )
         updateFocusedPreviewIfAllowed(config: config)
     }
@@ -515,6 +532,7 @@ public final class CmdTabRuntime: ObservableObject {
             self.stripModels = models
             let stripView = CmdTabEnhancementStripView(
                 appName: state.appName,
+                appIcon: models.first?.appIcon,
                 items: models,
                 themeConfig: liveCfg.theme,
                 hasScreenRecording: hasScreenRec,
@@ -529,6 +547,16 @@ public final class CmdTabRuntime: ObservableObject {
                         _ = CmdTabWindowActionExecutor.close(item: item)
                     }
                     self?.stripModels.removeAll { $0.item.id == item.id }
+                },
+                onMinimize: { item in
+                    Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleMinimize(item: item) }
+                },
+                onFullscreen: { item in
+                    Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleFullscreen(item: item) }
+                },
+                onQuit: { [weak self] item in
+                    self?.overlayController.dismissEnhancementStrip(animated: false)
+                    Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.quitApp(item: item) }
                 }
             )
             self.overlayController.showEnhancementStrip(
@@ -551,6 +579,7 @@ public final class CmdTabRuntime: ObservableObject {
                     self.stripModels = models
                     let updatedView = CmdTabEnhancementStripView(
                         appName: state.appName,
+                        appIcon: models.first?.appIcon,
                         items: models,
                         themeConfig: liveCfg.theme,
                         hasScreenRecording: true,
@@ -565,6 +594,16 @@ public final class CmdTabRuntime: ObservableObject {
                                 _ = CmdTabWindowActionExecutor.close(item: item)
                             }
                             self?.stripModels.removeAll { $0.item.id == item.id }
+                        },
+                        onMinimize: { item in
+                            Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleMinimize(item: item) }
+                        },
+                        onFullscreen: { item in
+                            Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleFullscreen(item: item) }
+                        },
+                        onQuit: { [weak self] item in
+                            self?.overlayController.dismissEnhancementStrip(animated: false)
+                            Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.quitApp(item: item) }
                         }
                     )
                     self.overlayController.showEnhancementStrip(
@@ -656,10 +695,11 @@ public final class CmdTabRuntime: ObservableObject {
             return
         }
         previewTask?.cancel()
+        let accentNS = NSColor(config.theme.accentColor.swiftUIColor(isDark: resolvedIsDark(for: config)))
         previewTask = Task { @MainActor [weak self] in
             let image = await CmdTabThumbnailCaptureService.shared.captureThumbnail(windowID: item.windowID, maxDimension: 1200)
             guard !Task.isCancelled, let self, self.session.isActive, self.session.selectedItem?.id == item.id else { return }
-            self.overlayController.showPreviewBehindHUD(image: image, targetBounds: item.bounds)
+            self.overlayController.showPreviewBehindHUD(image: image, targetBounds: item.bounds, accentColor: accentNS)
         }
     }
 

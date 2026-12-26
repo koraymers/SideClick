@@ -7,20 +7,59 @@ private final class CmdTabKeyablePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Manages the centered floating Cmd+Tab HUD panel, the optional large focused-window preview behind it,
-/// and the Dock-adjacent native `⌘Tab` Enhancement Strip. Reuses persistent `NSHostingView` instances with
-/// `transitionGeneration` guards so rapid toggles never race.
+private final class CmdTabPreviewPanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        // Allow preview behind HUD to cover the exact window frame including near/over the menu bar
+        frameRect
+    }
+}
+
+/// 5pt inner translucent accent border frame matching AltTab's behind-HUD PreviewPanel.
+private final class CmdTabPreviewBorderView: NSView {
+    var borderColor: NSColor = NSColor.controlAccentColor.withAlphaComponent(0.50) {
+        didSet { needsDisplay = true }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let path = NSBezierPath(rect: bounds)
+        let innerRect = bounds.insetBy(dx: 5, dy: 5)
+        if innerRect.width > 10 && innerRect.height > 10 {
+            let hole = NSBezierPath(roundedRect: innerRect, xRadius: 5, yRadius: 5)
+            path.append(hole)
+        }
+        path.windingRule = .evenOdd
+        borderColor.setFill()
+        path.fill()
+    }
+}
+
+/// Manages AltTab-style centered frosted Cmd+Tab HUD panel, behind-HUD PreviewPanel
+/// (level = hudLevel - 1, 5pt accent inner frame, 0.30s fade-in), and DockDoor-style
+/// native `⌘Tab` Enhancement Strip (`5pt` anchor gap, `0ms` app-to-app swap).
 @MainActor
 public final class CmdTabOverlayPanelController {
     private var hudPanel: CmdTabKeyablePanel?
     private var hudHostingView: NSHostingView<AnyView>?
-    private var previewPanel: NSPanel?
+    private var previewPanel: CmdTabPreviewPanel?
     private var previewImageView: NSImageView?
+    private var previewBorderView: CmdTabPreviewBorderView?
     private var stripPanel: NSPanel?
     private var stripHostingView: NSHostingView<AnyView>?
 
     private var hudTransitionGeneration: UInt64 = 0
+    private var previewTransitionGeneration: UInt64 = 0
     private var stripTransitionGeneration: UInt64 = 0
+    private var searchHighWaterHeight: CGFloat?
 
     public var isVisible: Bool {
         hudPanel?.isVisible == true
@@ -39,40 +78,77 @@ public final class CmdTabOverlayPanelController {
     public func show(
         content: AnyView,
         onScreen mode: CmdTabShowOnScreen,
-        anchorWindowBounds: CGRect? = nil
+        anchorWindowBounds: CGRect? = nil,
+        isDarkAppearance: Bool = true,
+        isSearching: Bool = false
     ) {
         hudTransitionGeneration &+= 1
+        if !isSearching {
+            searchHighWaterHeight = nil
+        }
         guard let targetScreen = Self.resolveTargetScreen(mode: mode, anchorBounds: anchorWindowBounds) else { return }
         let panel = ensureHUDPanel()
+        panel.appearance = NSAppearance(named: isDarkAppearance ? .vibrantDark : .vibrantLight)
+
         let hosting = ensureHUDHosting(in: panel, rootView: content)
         hosting.rootView = content
         hosting.layoutSubtreeIfNeeded()
 
-        let fitted = hosting.fittingSize
-        let width = min(max(fitted.width, 280), targetScreen.visibleFrame.width - 40)
-        let height = min(max(fitted.height, 96), targetScreen.visibleFrame.height - 60)
-        let originX = targetScreen.visibleFrame.midX - width / 2
-        let originY = targetScreen.visibleFrame.midY - height / 2
-        panel.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
+        let frame = computeHUDFrame(for: hosting, on: targetScreen, isSearching: isSearching)
+        panel.setFrame(frame, display: true)
         panel.alphaValue = 1.0
-        NSApp.activate(ignoringOtherApps: true)
+        if isSearching {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         panel.makeKeyAndOrderFront(nil)
     }
 
-    public func updateContent(_ content: AnyView, onScreen mode: CmdTabShowOnScreen) {
+    public func updateContent(
+        _ content: AnyView,
+        onScreen mode: CmdTabShowOnScreen,
+        isDarkAppearance: Bool = true,
+        isSearching: Bool = false
+    ) {
         guard let panel = hudPanel, panel.isVisible, let hosting = hudHostingView else { return }
         guard let targetScreen = Self.resolveTargetScreen(mode: mode, anchorBounds: nil) else { return }
+        panel.appearance = NSAppearance(named: isDarkAppearance ? .vibrantDark : .vibrantLight)
         hosting.rootView = content
         hosting.layoutSubtreeIfNeeded()
-        let fitted = hosting.fittingSize
-        let width = min(max(fitted.width, 280), targetScreen.visibleFrame.width - 40)
-        let height = min(max(fitted.height, 96), targetScreen.visibleFrame.height - 60)
-        let originX = targetScreen.visibleFrame.midX - width / 2
-        let originY = targetScreen.visibleFrame.midY - height / 2
-        panel.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
+
+        let previousFrame = panel.frame
+        var frame = computeHUDFrame(for: hosting, on: targetScreen, isSearching: isSearching)
+        if isSearching {
+            // Freeze top edge of the HUD while searching so the centered search field never jumps
+            let topEdge = previousFrame.maxY
+            frame.origin.y = max(targetScreen.visibleFrame.minY + 12, topEdge - frame.height)
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            searchHighWaterHeight = nil
+        }
+        panel.setFrame(frame, display: true)
     }
 
-    // MARK: - Native Cmd+Tab Enhancement Strip
+    private func computeHUDFrame(
+        for hosting: NSHostingView<AnyView>,
+        on screen: NSScreen,
+        isSearching: Bool
+    ) -> NSRect {
+        let fitted = hosting.fittingSize
+        let maxW = screen.visibleFrame.width * 0.90
+        let maxH = screen.frame.height * 0.80
+        let width = ceil(min(max(fitted.width, 220), maxW))
+        var height = ceil(min(max(fitted.height, 84), maxH))
+        if isSearching {
+            let high = max(searchHighWaterHeight ?? height, height)
+            searchHighWaterHeight = high
+            height = min(high, maxH)
+        }
+        let originX = floor(screen.visibleFrame.midX - width / 2)
+        let originY = floor(screen.visibleFrame.midY - height / 2)
+        return NSRect(x: originX, y: originY, width: width, height: height)
+    }
+
+    // MARK: - Native Cmd+Tab Enhancement Strip (DockDoor 5pt Anchor Gap)
 
     public func showEnhancementStrip(
         content: AnyView,
@@ -91,15 +167,15 @@ public final class CmdTabOverlayPanelController {
 
         let fitted = hosting.fittingSize
         let stripSize = CGSize(
-            width: min(max(fitted.width, 240), targetScreen.visibleFrame.width - 32),
-            height: min(max(fitted.height, 84), targetScreen.visibleFrame.height * 0.45)
+            width: min(max(fitted.width, 240), targetScreen.visibleFrame.width - 24),
+            height: min(max(fitted.height, 100), targetScreen.visibleFrame.height * 0.48)
         )
         let finalFrame = DockPreviewGeometryEngine.enhancementStripFrame(
             switcherFrame: switcherFrame,
             stripSize: stripSize,
             position: position,
             visibleScreenFrame: targetScreen.visibleFrame,
-            gap: 12
+            gap: 5
         )
 
         if wasVisible {
@@ -115,14 +191,14 @@ public final class CmdTabOverlayPanelController {
             panel.alphaValue = 1.0
             panel.orderFrontRegardless()
         } else {
-            let startY = finalFrame.minY >= switcherFrame.maxY ? (finalFrame.minY - 4) : (finalFrame.minY + 4)
+            let startY = finalFrame.minY >= switcherFrame.maxY ? (finalFrame.minY - 7) : (finalFrame.minY + 7)
             let startFrame = CGRect(x: finalFrame.minX, y: startY, width: finalFrame.width, height: finalFrame.height)
             panel.setFrame(startFrame, display: true)
             panel.alphaValue = 0.0
             panel.orderFrontRegardless()
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = SideClickTokens.Motion.cmdTabStripEnterDuration
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1.0, 0.32, 1.0)
+                ctx.duration = 0.175
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 panel.animator().setFrame(finalFrame, display: true)
                 panel.animator().alphaValue = 1.0
             }
@@ -152,14 +228,22 @@ public final class CmdTabOverlayPanelController {
         })
     }
 
-    // MARK: - Large Preview Behind HUD
+    // MARK: - Behind-HUD Window Preview (AltTab PreviewPanel)
 
-    public func showPreviewBehindHUD(image: CGImage?, targetBounds: CGRect) {
+    public func showPreviewBehindHUD(image: CGImage?, targetBounds: CGRect, accentColor: NSColor = .controlAccentColor) {
         guard let image, targetBounds.width >= 40, targetBounds.height >= 40 else {
-            previewPanel?.orderOut(nil)
+            hidePreview()
             return
         }
+        previewTransitionGeneration &+= 1
         let panel = ensurePreviewPanel()
+        if let hudPanel {
+            panel.level = NSWindow.Level(rawValue: hudPanel.level.rawValue - 1)
+        }
+
+        let container = panel.contentView ?? NSView(frame: NSRect(origin: .zero, size: targetBounds.size))
+        panel.contentView = container
+
         let imageView: NSImageView
         if let existing = previewImageView {
             imageView = existing
@@ -167,28 +251,58 @@ public final class CmdTabOverlayPanelController {
             let created = NSImageView(frame: NSRect(origin: .zero, size: targetBounds.size))
             created.imageScaling = .scaleProportionallyUpOrDown
             created.wantsLayer = true
-            created.layer?.cornerRadius = 10
-            created.layer?.masksToBounds = true
+            created.autoresizingMask = [.width, .height]
             previewImageView = created
-            panel.contentView = created
+            container.addSubview(created)
             imageView = created
         }
+
+        let borderView: CmdTabPreviewBorderView
+        if let existing = previewBorderView {
+            borderView = existing
+        } else {
+            let created = CmdTabPreviewBorderView(frame: NSRect(origin: .zero, size: targetBounds.size))
+            created.autoresizingMask = [.width, .height]
+            previewBorderView = created
+            container.addSubview(created)
+            borderView = created
+        }
+
         imageView.frame = NSRect(origin: .zero, size: targetBounds.size)
         imageView.image = NSImage(cgImage: image, size: targetBounds.size)
+        borderView.frame = NSRect(origin: .zero, size: targetBounds.size)
+        borderView.borderColor = accentColor.withAlphaComponent(0.50)
+
+        let wasVisible = panel.isVisible
         panel.setFrame(targetBounds, display: true)
         if let hudPanel, hudPanel.isVisible {
             panel.order(.below, relativeTo: hudPanel.windowNumber)
         } else {
             panel.orderFrontRegardless()
         }
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !wasVisible && !reduceMotion {
+            panel.alphaValue = 0.0
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.30
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1.0
+            }
+        } else {
+            panel.alphaValue = 1.0
+        }
     }
 
     public func hidePreview() {
+        previewTransitionGeneration &+= 1
         previewPanel?.orderOut(nil)
+        previewPanel?.alphaValue = 1.0
     }
 
     public func dismiss(animated: Bool) {
         hidePreview()
+        searchHighWaterHeight = nil
         guard let panel = hudPanel, panel.isVisible else { return }
         hudTransitionGeneration &+= 1
         let gen = hudTransitionGeneration
@@ -222,10 +336,12 @@ public final class CmdTabOverlayPanelController {
         )
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = false
+        panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
         panel.level = .popUpMenu
+        panel.titleVisibility = .hidden
+        panel.animationBehavior = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isMovableByWindowBackground = false
         self.hudPanel = panel
@@ -243,8 +359,8 @@ public final class CmdTabOverlayPanelController {
     private func ensureStripPanel() -> NSPanel {
         if let stripPanel { return stripPanel }
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 140),
-            styleMask: [.borderless, .nonactivatingPanel],
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 180),
+            styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -255,7 +371,7 @@ public final class CmdTabOverlayPanelController {
         panel.isFloatingPanel = true
         panel.level = .statusBar
         panel.ignoresMouseEvents = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.collectionBehavior = [.canJoinAllSpaces, .transient, .fullScreenAuxiliary, .ignoresCycle]
         self.stripPanel = panel
         return panel
     }
@@ -268,20 +384,21 @@ public final class CmdTabOverlayPanelController {
         return hosting
     }
 
-    private func ensurePreviewPanel() -> NSPanel {
+    private func ensurePreviewPanel() -> CmdTabPreviewPanel {
         if let previewPanel { return previewPanel }
-        let panel = NSPanel(
+        let panel = CmdTabPreviewPanel(
             contentRect: .zero,
-            styleMask: [.borderless, .nonactivatingPanel],
+            styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
-        panel.level = .floating
+        panel.isFloatingPanel = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         self.previewPanel = panel
         return panel

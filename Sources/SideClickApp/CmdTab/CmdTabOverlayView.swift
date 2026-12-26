@@ -14,8 +14,13 @@ struct CmdTabOverlayItemModel: Identifiable, Equatable {
     }
 }
 
-/// Studio v2.0 floating Cmd+Tab HUD supporting Thumbnails, App Icons, Titles, Auto-Compact List,
-/// `0.92` glass backing, traffic-light contrast scrim, middle-click close, and native context menu.
+/// Clean-room 1-to-1 AltTab-style floating Cmd+Tab HUD:
+/// - Pure frosted vibrancy (`mediumLight` rawValue 8 / `dark` rawValue 2), NO opaque tint veil, NO outer stroke
+/// - Native `23pt` continuous outer corner radius, `panel.hasShadow = true`
+/// - Variable-width centered masonry rows for Thumbnails (`1pt` inter-cell gap, `12pt` inset, `3pt` accent selection)
+/// - Native macOS `⌘Tab`-style App Icons (`70/110/150pt` icons, single active label directly beneath hovered/selected icon)
+/// - Compact Titles list (`1pt` gap, `7pt` inset, `2pt` accent border, trailing monochrome SF Symbol status icons)
+/// - 4 hover-only macOS Traffic Lights (`Quit`, `Close`, `Minimize`, `Fullscreen`, `16×16pt`, `8pt` gap, zero dark scrim)
 struct CmdTabOverlayView: View {
     let items: [CmdTabOverlayItemModel]
     let selectedIndex: Int
@@ -39,7 +44,6 @@ struct CmdTabOverlayView: View {
 
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var hoveredID: String?
 
@@ -49,6 +53,12 @@ struct CmdTabOverlayView: View {
         case .light: return .light
         case .dark: return .dark
         }
+    }
+
+    private var isDark: Bool { effectiveScheme == .dark }
+
+    private var fontColor: Color {
+        isDark ? Color.white.opacity(0.85) : Color.black.opacity(0.80)
     }
 
     private var tokens: SideClickTokens {
@@ -71,57 +81,38 @@ struct CmdTabOverlayView: View {
         return appearance.style
     }
 
-    private var cardWidth: CGFloat {
+    private var resolvedSize: CmdTabAppearanceSize {
+        if appearance.size != .auto { return appearance.size }
+        if items.count <= 6 { return .large }
+        if items.count <= 14 { return .medium }
+        return .small
+    }
+
+    private var outerCornerRadius: CGFloat { 23 }
+
+    private var outerPadding: CGFloat {
         switch effectiveStyle {
-        case .thumbnails:
-            switch appearance.size {
-            case .small: return 164
-            case .medium: return 208
-            case .large: return 256
-            case .auto: return items.count <= 4 ? 236 : (items.count <= 8 ? 196 : 168)
-            }
-        case .appIcons:
-            switch appearance.size {
-            case .small: return 78
-            case .medium: return 94
-            case .large: return 114
-            case .auto: return 94
-            }
-        case .titles:
-            switch appearance.size {
-            case .small: return 380
-            case .medium: return 460
-            case .large: return 540
-            case .auto: return 460
-            }
+        case .thumbnails, .titles: return 18
+        case .appIcons: return resolvedSize == .large ? 28 : 25
         }
     }
 
-    private var columnsCount: Int {
-        switch effectiveStyle {
-        case .titles:
-            return 1
-        case .appIcons:
-            return min(max(1, items.count), 8)
-        case .thumbnails:
-            switch appearance.size {
-            case .small: return min(max(1, items.count), 6)
-            case .medium: return min(max(1, items.count), 5)
-            case .large: return min(max(1, items.count), 4)
-            case .auto: return min(max(1, items.count), 5)
-            }
-        }
+    private var viewportMaxWidth: CGFloat {
+        let screenW = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.width ?? 1440
+        return max(320, screenW * 0.90 - outerPadding * 2)
     }
 
     var body: some View {
-        let isLight = (effectiveScheme == .light)
-        let bgColor = reduceTransparency
-            ? tokens.surfaceCard
-            : (isLight ? Color.white.opacity(0.92) : Color(red: 0x1B / 255.0, green: 0x1D / 255.0, blue: 0x24 / 255.0).opacity(0.92))
+        let shape = RoundedRectangle(cornerRadius: outerCornerRadius, style: .continuous)
 
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .center, spacing: 10) {
             if isSearching {
-                searchBar
+                AltTabSearchField(
+                    text: $searchQuery,
+                    placeholder: CmdTabStrings.text(.searchPlaceholder),
+                    isDark: isDark
+                )
+                .frame(width: min(viewportMaxWidth, 320), height: 30)
             }
 
             if items.isEmpty {
@@ -129,9 +120,9 @@ struct CmdTabOverlayView: View {
             } else {
                 switch effectiveStyle {
                 case .thumbnails:
-                    thumbnailsGrid
+                    thumbnailsMasonryGrid
                 case .appIcons:
-                    appIconsGrid
+                    appIconsRowGrid
                 case .titles:
                     titlesList
                 }
@@ -141,166 +132,166 @@ struct CmdTabOverlayView: View {
                 footerHints
             }
         }
-        .padding(16)
-        .background(
-            ZStack {
-                if !reduceTransparency {
-                    CmdTabBlurBackdrop(material: isLight ? .hudWindow : .popover)
-                }
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.xl, style: .continuous)
-                    .fill(bgColor)
+        .padding(.horizontal, outerPadding)
+        .padding(.top, outerPadding)
+        .padding(.bottom, effectiveStyle == .appIcons ? max(12, outerPadding - 2) : outerPadding)
+        .frame(minWidth: isSearching ? min(viewportMaxWidth, 320) + outerPadding * 2 : nil)
+        .background {
+            if reduceTransparency {
+                shape.fill(isDark ? Color(white: 0.14) : Color(white: 0.96))
+            } else {
+                AltTabFrostedBackdrop(isDark: isDark, cornerRadius: outerCornerRadius)
+                    .clipShape(shape)
             }
-            .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.xl, style: .continuous))
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: SideClickTokens.Radius.xl, style: .continuous)
-                .stroke(isLight ? Color.black.opacity(0.10) : Color.white.opacity(0.14), lineWidth: 1)
         }
-        .shadow(color: Color.black.opacity(isLight ? 0.18 : 0.45), radius: 28, x: 0, y: 12)
-        .padding(12)
         .environment(\.colorScheme, effectiveScheme)
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(tokens.accentText)
-
-            TextField(CmdTabStrings.text(.searchPlaceholder), text: $searchQuery)
-                .textFieldStyle(.plain)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(tokens.textPrimary)
-
-            if !searchQuery.isEmpty {
-                Button(action: onClearSearch) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(tokens.textSecondary)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(CmdTabStrings.text(.hintSearch))
-            }
-
-            Text("\(items.count)")
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                .foregroundStyle(tokens.textSecondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(tokens.surfaceControl))
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
-                .fill(tokens.surfaceControl)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
-                .stroke(tokens.accentBorder, lineWidth: 1)
-        }
+        .transaction { $0.disablesAnimations = true }
     }
 
     private var emptyState: some View {
-        HStack(spacing: 10) {
-            Image(systemName: isSearching ? "magnifyingglass" : "macwindow")
-                .font(.system(size: 16))
-                .foregroundStyle(tokens.textSecondary)
-            Text(isSearching ? CmdTabStrings.text(.noSearchResults) : CmdTabStrings.text(.noWindowsFound))
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(tokens.textSecondary)
-        }
-        .frame(minWidth: 320, minHeight: 72)
-        .frame(maxWidth: .infinity)
+        Text(isSearching ? CmdTabStrings.text(.noSearchResults) : CmdTabStrings.text(.noWindowsFound))
+            .font(.system(size: 13))
+            .foregroundStyle(isDark ? Color.white.opacity(0.60) : Color.black.opacity(0.55))
+            .frame(minWidth: 240, minHeight: 54)
     }
 
-    private var thumbnailsGrid: some View {
-        let cols = Array(repeating: GridItem(.fixed(cardWidth), spacing: 12), count: columnsCount)
-        return LazyVGrid(columns: cols, spacing: 12) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { idx, model in
-                thumbnailCard(model: model, index: idx, isSelected: idx == selectedIndex)
+    // MARK: - Layout 1: Thumbnails Variable-Width Masonry Grid
+
+    private var thumbnailMetrics: (iconSize: CGFloat, fontSize: CGFloat, rowHeight: CGFloat, minW: CGFloat, maxW: CGFloat) {
+        switch resolvedSize {
+        case .small: return (16, 13, 146, 132, 240)
+        case .medium: return (24, 14, 186, 168, 300)
+        case .large, .auto: return (28, 16, 232, 200, 360)
+        }
+    }
+
+    private func computeThumbnailTileSize(for item: CmdTabWindowItem) -> CGSize {
+        let m = thumbnailMetrics
+        let maxThumbH = m.rowHeight - 24 - 5 - m.iconSize
+        if item.isWindowlessApp || item.bounds.width < 10 || item.bounds.height < 10 {
+            let side = min(maxThumbH + 24, m.minW)
+            return CGSize(width: max(side, m.minW), height: m.rowHeight)
+        }
+        let ratio = min(max(item.bounds.width / item.bounds.height, 0.55), 2.2)
+        let idealThumbW = maxThumbH * ratio
+        let clampedThumbW = min(max(idealThumbW, m.minW - 24), m.maxW - 24)
+        return CGSize(width: round(clampedThumbW + 24), height: m.rowHeight)
+    }
+
+    private func makeMasonryRows(indexed: [(Int, CmdTabOverlayItemModel)], maxWidth: CGFloat, spacing: CGFloat) -> [[(Int, CmdTabOverlayItemModel, CGSize)]] {
+        var rows: [[(Int, CmdTabOverlayItemModel, CGSize)]] = []
+        var current: [(Int, CmdTabOverlayItemModel, CGSize)] = []
+        var currentW: CGFloat = 0
+
+        for entry in indexed {
+            let sz = computeThumbnailTileSize(for: entry.1.item)
+            let needed = current.isEmpty ? sz.width : (currentW + spacing + sz.width)
+            if !current.isEmpty && needed > maxWidth {
+                rows.append(current)
+                current = [(entry.0, entry.1, sz)]
+                currentW = sz.width
+            } else {
+                current.append((entry.0, entry.1, sz))
+                currentW = needed
+            }
+        }
+        if !current.isEmpty { rows.append(current) }
+        return rows
+    }
+
+    private var thumbnailsMasonryGrid: some View {
+        let indexed = Array(items.enumerated())
+        let rows = makeMasonryRows(indexed: indexed, maxWidth: viewportMaxWidth, spacing: 1)
+
+        return VStack(alignment: .center, spacing: 1) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(alignment: .center, spacing: 1) {
+                    ForEach(row, id: \.1.id) { idx, model, tileSize in
+                        altTabThumbnailTile(model: model, index: idx, tileSize: tileSize, isSelected: idx == selectedIndex)
+                    }
+                }
             }
         }
     }
 
-    private func thumbnailCard(model: CmdTabOverlayItemModel, index: Int, isSelected: Bool) -> some View {
+    private func altTabThumbnailTile(
+        model: CmdTabOverlayItemModel,
+        index: Int,
+        tileSize: CGSize,
+        isSelected: Bool
+    ) -> some View {
         let item = model.item
         let isHovered = (hoveredID == item.id)
-        let previewHeight = (cardWidth - 12) * 0.62
+        let m = thumbnailMetrics
+        let innerW = tileSize.width - 24
+        let thumbH = tileSize.height - 24 - 5 - m.iconSize
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
 
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                iconView(model.appIcon, size: 18)
+        let tileFill: Color = isSelected
+            ? Color.accentColor.opacity(0.20)
+            : (isHovered ? Color.accentColor.opacity(0.10) : .clear)
+        let tileBorder: Color = isSelected
+            ? Color.accentColor
+            : (isHovered ? Color.accentColor.opacity(0.70) : .clear)
 
-                Text(item.formattedTitle(mode: appearance.titleDisplay))
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(tokens.textPrimary)
+        return VStack(alignment: .leading, spacing: 5) {
+            // Header row: [AppIcon] + 2pt + [Title] ... [Monochrome SF Symbol Status Icons]
+            HStack(spacing: 2) {
+                appIconView(model.appIcon, size: m.iconSize)
+                    .shadow(color: Color.gray.opacity(0.40), radius: 2, x: 0.1, y: 1.0)
+
+                highlightedTitleText(item.formattedTitle(mode: appearance.titleDisplay), fontSize: m.fontSize)
                     .lineLimit(1)
                     .truncationMode(truncationMode)
+                    .padding(.leading, 2)
 
-                Spacer(minLength: 2)
+                Spacer(minLength: 4)
 
-                if appearance.showSpaceBadges, let space = item.spaceNumber {
-                    Text("S\(space)")
-                        .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(tokens.textSecondary)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(tokens.surfaceControl))
-                }
+                statusSymbolRow(for: item, fontHeight: m.fontSize)
             }
+            .frame(height: max(m.iconSize, m.fontSize + 2))
 
-            ZStack {
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous)
-                    .fill(tokens.surfaceControl)
-
-                if let cgImage = model.thumbnail, hasScreenRecording {
-                    Image(decorative: cgImage, scale: 1.0)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: cardWidth - 12, height: previewHeight)
-                        .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous))
-                } else {
-                    iconView(model.appIcon, size: min(52, previewHeight * 0.52))
-                        .opacity(item.isMinimized || item.isHidden ? 0.62 : 0.94)
-                }
-
-                if appearance.showStatusIcons {
-                    VStack {
-                        Spacer()
-                        HStack {
-                            statusBadges(for: item)
-                            Spacer()
+            // Thumbnail area: uncropped .fit, 0pt clip, shadow only, NO card box behind it
+            ZStack(alignment: .topLeading) {
+                Group {
+                    if let cgImage = model.thumbnail, hasScreenRecording, !item.isWindowlessApp {
+                        Image(decorative: cgImage, scale: 1.0)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(maxWidth: innerW, maxHeight: thumbH)
+                            .shadow(color: Color.gray.opacity(0.40), radius: 3, x: 0.8, y: 2.2)
+                    } else {
+                        VStack(spacing: 4) {
+                            appIconView(model.appIcon, size: min(innerW, thumbH) * 0.72)
+                                .shadow(color: Color.gray.opacity(0.40), radius: 3, x: 0.8, y: 2.2)
+                            if item.isWindowlessApp {
+                                windowlessPill(large: resolvedSize == .large)
+                            }
                         }
                     }
-                    .padding(6)
                 }
+                .frame(width: innerW, height: thumbH, alignment: .center)
 
-                if appearance.showTrafficLightsOnHover && (isHovered || isSelected) && !item.isWindowlessApp {
-                    VStack {
-                        HStack {
-                            trafficLightCluster(for: item)
-                            Spacer()
-                        }
-                        Spacer()
-                    }
-                    .padding(6)
+                // AltTab 4 hover-only macOS Traffic Lights (NO dark scrim!)
+                if appearance.showTrafficLightsOnHover && isHovered && !item.isWindowlessApp {
+                    AltTabTrafficLights(
+                        isMinimized: item.isMinimized,
+                        isFullscreen: item.isFullscreen,
+                        onQuit: { onQuitItem(item) },
+                        onClose: { onCloseItem(item) },
+                        onMinimize: { onMinimizeItem(item) },
+                        onFullscreen: { onToggleFullscreenItem(item) }
+                    )
+                    .padding(.leading, 3)
+                    .padding(.top, 2)
                 }
             }
-            .frame(width: cardWidth - 12, height: previewHeight)
-            .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous))
+            .frame(width: innerW, height: thumbH)
         }
-        .padding(6)
-        .background(
-            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                .fill(isSelected ? tokens.accentSoft : (isHovered ? tokens.surfaceControl.opacity(0.6) : Color.clear))
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                .stroke(isSelected ? tokens.accent : tokens.borderSubtle.opacity(0.7), lineWidth: isSelected ? 2 : 1)
-        }
+        .padding(12)
+        .frame(width: tileSize.width, height: tileSize.height)
+        .background(shape.fill(tileFill))
+        .overlay(shape.strokeBorder(tileBorder, lineWidth: 3))
         .overlay {
             MiddleClickBridge(
                 isEnabled: controls.middleClickToClose && !item.isWindowlessApp,
@@ -308,7 +299,7 @@ struct CmdTabOverlayView: View {
                 onRightClickState: onContextMenuOpenChanged
             )
         }
-        .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
+        .contentShape(shape)
         .onHover { hovering in
             hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
             if hovering && controls.mouseHoverEnabled {
@@ -321,131 +312,141 @@ struct CmdTabOverlayView: View {
         .contextMenu {
             windowContextMenu(for: item, index: index)
         }
-        .animation(SideClickTokens.Motion.resolve(SideClickTokens.Motion.snappy, reduceMotion: reduceMotion), value: isSelected)
     }
 
-    private var appIconsGrid: some View {
-        let cols = Array(repeating: GridItem(.fixed(cardWidth), spacing: 10), count: columnsCount)
-        return VStack(spacing: 10) {
-            LazyVGrid(columns: cols, spacing: 10) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { idx, model in
-                    let isSelected = (idx == selectedIndex)
-                    VStack(spacing: 4) {
-                        ZStack(alignment: .bottomTrailing) {
-                            iconView(model.appIcon, size: cardWidth - 28)
-                                .opacity(model.item.isMinimized || model.item.isHidden ? 0.65 : 1.0)
-                            if appearance.showStatusIcons && (model.item.isMinimized || model.item.isHidden || model.item.isFullscreen) {
-                                Circle()
-                                    .fill(tokens.accent)
-                                    .frame(width: 10, height: 10)
-                                    .overlay(Circle().stroke(tokens.surfaceCard, lineWidth: 1.5))
+    // MARK: - Layout 2: App Icons (Native macOS Cmd+Tab Style)
+
+    private var appIconMetrics: (iconSize: CGFloat, fontSize: CGFloat, inset: CGFloat) {
+        switch resolvedSize {
+        case .small: return (70, 13, 5)
+        case .medium: return (110, 14, 5)
+        case .large, .auto: return (150, 16, 5)
+        }
+    }
+
+    private var appIconsRowGrid: some View {
+        let m = appIconMetrics
+        let tileW = m.iconSize + m.inset * 2
+        let maxPerRow = max(1, Int((viewportMaxWidth + 1) / (tileW + 1)))
+        let rows: [[(Int, CmdTabOverlayItemModel)]] = stride(from: 0, to: items.count, by: maxPerRow).map { start in
+            let end = min(start + maxPerRow, items.count)
+            return (start..<end).map { ($0, items[$0]) }
+        }
+        let activeLabelIndex = hoveredID.flatMap { hid in items.firstIndex(where: { $0.id == hid }) } ?? selectedIndex
+
+        return VStack(spacing: m.fontSize + 14) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 1) {
+                    ForEach(row, id: \.1.id) { idx, model in
+                        let isSelected = (idx == selectedIndex)
+                        let isHovered = (hoveredID == model.id)
+                        let showLabel = (idx == activeLabelIndex)
+                        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+                        let tileFill: Color = isSelected
+                            ? Color.accentColor.opacity(0.20)
+                            : (isHovered ? Color.accentColor.opacity(0.10) : .clear)
+                        let tileBorder: Color = isSelected
+                            ? Color.accentColor
+                            : (isHovered ? Color.accentColor.opacity(0.70) : .clear)
+
+                        ZStack(alignment: .bottom) {
+                            appIconView(model.appIcon, size: m.iconSize)
+                                .shadow(color: Color.gray.opacity(0.35), radius: 2, x: 0, y: 1)
+                                .padding(m.inset)
+                                .background(shape.fill(tileFill))
+                                .overlay(shape.strokeBorder(tileBorder, lineWidth: 3))
+                                .overlay(alignment: .bottom) {
+                                    if model.item.isWindowlessApp {
+                                        windowlessPill(large: resolvedSize == .large)
+                                            .offset(y: 6)
+                                    }
+                                }
+
+                            if showLabel {
+                                highlightedTitleText(
+                                    model.item.formattedTitle(mode: appearance.titleDisplay),
+                                    fontSize: m.fontSize
+                                )
+                                .lineLimit(1)
+                                .truncationMode(truncationMode)
+                                .frame(width: min(tileW * 2.0, viewportMaxWidth))
+                                .fixedSize(horizontal: true, vertical: false)
+                                .offset(y: m.fontSize + 10)
                             }
                         }
-                        Text(model.item.appName)
-                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .regular))
-                            .foregroundStyle(isSelected ? tokens.textPrimary : tokens.textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(truncationMode)
-                    }
-                    .padding(8)
-                    .frame(width: cardWidth)
-                    .background(
-                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                            .fill(isSelected ? tokens.accentSoft : Color.clear)
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                            .stroke(isSelected ? tokens.accent : Color.clear, lineWidth: 2)
-                    }
-                    .overlay {
-                        MiddleClickBridge(
-                            isEnabled: controls.middleClickToClose && !model.item.isWindowlessApp,
-                            onMiddleClick: { onCloseItem(model.item) },
-                            onRightClickState: onContextMenuOpenChanged
-                        )
-                    }
-                    .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
-                    .onHover { hovering in
-                        if hovering && controls.mouseHoverEnabled {
-                            onSelectIndex(idx)
+                        .frame(width: tileW, height: tileW)
+                        .overlay {
+                            MiddleClickBridge(
+                                isEnabled: controls.middleClickToClose && !model.item.isWindowlessApp,
+                                onMiddleClick: { onCloseItem(model.item) },
+                                onRightClickState: onContextMenuOpenChanged
+                            )
                         }
-                    }
-                    .onTapGesture {
-                        onActivateIndex(idx)
-                    }
-                    .contextMenu {
-                        windowContextMenu(for: model.item, index: idx)
+                        .contentShape(shape)
+                        .onHover { hovering in
+                            hoveredID = hovering ? model.id : (hoveredID == model.id ? nil : hoveredID)
+                            if hovering && controls.mouseHoverEnabled {
+                                onSelectIndex(idx)
+                            }
+                        }
+                        .onTapGesture {
+                            onActivateIndex(idx)
+                        }
+                        .contextMenu {
+                            windowContextMenu(for: model.item, index: idx)
+                        }
                     }
                 }
             }
+        }
+        .padding(.bottom, m.fontSize + 10)
+    }
 
-            if items.indices.contains(selectedIndex) {
-                Text(items[selectedIndex].item.formattedTitle(mode: appearance.titleDisplay))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(tokens.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(truncationMode)
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
+    // MARK: - Layout 3: Titles List (AltTab Compact List)
+
+    private var titlesMetrics: (iconSize: CGFloat, fontSize: CGFloat, width: CGFloat) {
+        switch resolvedSize {
+        case .small: return (18, 13, 420)
+        case .medium: return (24, 14, 520)
+        case .large, .auto: return (30, 16, 620)
         }
     }
 
     private var titlesList: some View {
-        VStack(spacing: 4) {
+        let m = titlesMetrics
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+        return VStack(spacing: 1) {
             ForEach(Array(items.enumerated()), id: \.element.id) { idx, model in
                 let item = model.item
                 let isSelected = (idx == selectedIndex)
                 let isHovered = (hoveredID == item.id)
 
-                HStack(spacing: 10) {
-                    iconView(model.appIcon, size: 22)
+                let rowFill: Color = isSelected
+                    ? Color.accentColor.opacity(0.20)
+                    : (isHovered ? Color.accentColor.opacity(0.10) : .clear)
+                let rowBorder: Color = isSelected
+                    ? Color.accentColor
+                    : (isHovered ? Color.accentColor.opacity(0.70) : .clear)
 
-                    Text(item.formattedTitle(mode: appearance.titleDisplay))
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(tokens.textPrimary)
+                HStack(spacing: 2) {
+                    appIconView(model.appIcon, size: m.iconSize)
+                        .shadow(color: Color.gray.opacity(0.35), radius: 1.5, x: 0, y: 1)
+
+                    highlightedTitleText(item.formattedTitle(mode: appearance.titleDisplay), fontSize: m.fontSize)
                         .lineLimit(1)
                         .truncationMode(truncationMode)
+                        .padding(.leading, 4)
 
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 10)
 
-                    if appearance.showStatusIcons {
-                        statusBadges(for: item)
-                    }
-
-                    if appearance.showSpaceBadges, let space = item.spaceNumber {
-                        Text("S\(space)")
-                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(tokens.textSecondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(RoundedRectangle(cornerRadius: 5).fill(tokens.surfaceControl))
-                    }
-
-                    if (isHovered || isSelected) && !item.isWindowlessApp {
-                        Button {
-                            onCloseItem(item)
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(tokens.textSecondary)
-                                .frame(width: 24, height: 24)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(CmdTabStrings.text(.hintClose))
-                    }
+                    statusSymbolRow(for: item, fontHeight: m.fontSize)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .frame(width: cardWidth)
-                .background(
-                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
-                        .fill(isSelected ? tokens.accentSoft : (isHovered ? tokens.surfaceControl : Color.clear))
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
-                        .stroke(isSelected ? tokens.accent : Color.clear, lineWidth: 1.5)
-                }
+                .padding(7)
+                .frame(width: min(m.width, viewportMaxWidth))
+                .background(shape.fill(rowFill))
+                .overlay(shape.strokeBorder(rowBorder, lineWidth: 2))
                 .overlay {
                     MiddleClickBridge(
                         isEnabled: controls.middleClickToClose && !item.isWindowlessApp,
@@ -453,7 +454,7 @@ struct CmdTabOverlayView: View {
                         onRightClickState: onContextMenuOpenChanged
                     )
                 }
-                .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous))
+                .contentShape(shape)
                 .onHover { hovering in
                     hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
                     if hovering && controls.mouseHoverEnabled {
@@ -468,6 +469,64 @@ struct CmdTabOverlayView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Monochrome SF Symbol Status Icons (Right-to-Left AltTab Order)
+
+    @ViewBuilder
+    private func statusSymbolRow(for item: CmdTabWindowItem, fontHeight: CGFloat) -> some View {
+        let symSize = round(fontHeight * 0.85)
+        if appearance.showStatusIcons || appearance.showSpaceBadges {
+            HStack(spacing: 3) {
+                if appearance.showStatusIcons {
+                    if item.isMinimized {
+                        Image(systemName: "minus.circle")
+                            .font(.system(size: symSize))
+                            .foregroundStyle(fontColor)
+                    }
+                    if item.isFullscreen {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: symSize))
+                            .foregroundStyle(fontColor)
+                    }
+                    if item.isHidden {
+                        Image(systemName: "circle.slash")
+                            .font(.system(size: symSize))
+                            .foregroundStyle(fontColor)
+                    }
+                }
+                if appearance.showSpaceBadges, let space = item.spaceNumber {
+                    let sym = (0...19).contains(space) ? "\(space).circle" : "star.circle"
+                    Image(systemName: sym)
+                        .font(.system(size: symSize))
+                        .foregroundStyle(fontColor)
+                }
+            }
+        }
+    }
+
+    private func windowlessPill(large: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 2, style: .continuous)
+            .fill(fontColor.opacity(0.50))
+            .frame(width: large ? 12 : 10, height: 5)
+    }
+
+    private func highlightedTitleText(_ title: String, fontSize: CGFloat) -> Text {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSearching, !query.isEmpty,
+              let range = title.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) else {
+            return Text(title)
+                .font(.system(size: fontSize, weight: .regular))
+                .foregroundColor(fontColor)
+        }
+        var attr = AttributedString(title)
+        attr.font = .system(size: fontSize, weight: .regular)
+        attr.foregroundColor = fontColor
+        if let attrRange = Range(range, in: attr) {
+            attr[attrRange].backgroundColor = Color.yellow.opacity(0.50)
+            attr[attrRange].foregroundColor = Color(white: 0.12)
+        }
+        return Text(attr)
     }
 
     @ViewBuilder
@@ -509,110 +568,39 @@ struct CmdTabOverlayView: View {
         }
     }
 
-    private func trafficLightCluster(for item: CmdTabWindowItem) -> some View {
-        HStack(spacing: 2) {
-            trafficLightButton(color: Color(red: 1.0, green: 0.37, blue: 0.34), symbol: "xmark", label: CmdTabStrings.text(.hintClose)) {
-                onCloseItem(item)
-            }
-            trafficLightButton(color: Color(red: 1.0, green: 0.74, blue: 0.18), symbol: "minus", label: CmdTabStrings.text(.hintMinimize)) {
-                onMinimizeItem(item)
-            }
-            trafficLightButton(color: Color(red: 0.16, green: 0.78, blue: 0.25), symbol: "arrow.up.left.and.arrow.down.right", label: CmdTabStrings.text(.ctxFullscreen)) {
-                onToggleFullscreenItem(item)
-            }
-        }
-        .padding(.horizontal, 3)
-        .background(Capsule().fill(Color.black.opacity(0.32)))
-    }
-
-    private func statusBadges(for item: CmdTabWindowItem) -> some View {
-        HStack(spacing: 4) {
-            if item.isMinimized {
-                miniBadge(CmdTabStrings.text(.badgeMinimized))
-            }
-            if item.isHidden {
-                miniBadge(CmdTabStrings.text(.badgeHidden))
-            }
-            if item.isFullscreen {
-                miniBadge(CmdTabStrings.text(.badgeFullscreen))
-            }
-            if item.isWindowlessApp {
-                miniBadge(CmdTabStrings.text(.badgeNoWindow))
-            }
-        }
-    }
-
-    private func miniBadge(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 9.5, weight: .semibold))
-            .foregroundStyle(tokens.textPrimary)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(tokens.surfaceCard.opacity(0.95)))
-    }
-
-    private func trafficLightButton(color: Color, symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            ZStack {
-                Circle()
-                    .fill(color)
-                    .frame(width: 14, height: 14)
-                Image(systemName: symbol)
-                    .font(.system(size: 7.5, weight: .bold))
-                    .foregroundStyle(Color.black.opacity(0.80))
-            }
-            .frame(width: 24, height: 24)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-
     private var footerHints: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                hintChip("↩", CmdTabStrings.text(.hintFocus))
-                hintChip("S", CmdTabStrings.text(.hintSearch))
-                if controls.actionKeysEnabled {
-                    hintChip("W", CmdTabStrings.text(.hintClose))
-                    hintChip("M", CmdTabStrings.text(.hintMinimize))
-                    hintChip("H", CmdTabStrings.text(.hintHide))
-                    hintChip("Q", CmdTabStrings.text(.hintQuit))
-                }
-                Spacer(minLength: 4)
-                hintChip("⎋", CmdTabStrings.text(.cancelButton))
+        HStack(spacing: 8) {
+            hintChip("↩", CmdTabStrings.text(.hintFocus))
+            hintChip("S", CmdTabStrings.text(.hintSearch))
+            if controls.actionKeysEnabled {
+                hintChip("W", CmdTabStrings.text(.hintClose))
+                hintChip("M", CmdTabStrings.text(.hintMinimize))
+                hintChip("H", CmdTabStrings.text(.hintHide))
+                hintChip("Q", CmdTabStrings.text(.hintQuit))
             }
-            HStack(spacing: 8) {
-                hintChip("↩", CmdTabStrings.text(.hintFocus))
-                hintChip("S", CmdTabStrings.text(.hintSearch))
-                if controls.actionKeysEnabled {
-                    hintChip("W", CmdTabStrings.text(.hintClose))
-                    hintChip("Q", CmdTabStrings.text(.hintQuit))
-                }
-                Spacer(minLength: 4)
-                hintChip("⎋", CmdTabStrings.text(.cancelButton))
-            }
+            Spacer(minLength: 4)
+            hintChip("⎋", CmdTabStrings.text(.cancelButton))
         }
         .padding(.top, 2)
     }
 
     private func hintChip(_ key: String, _ label: String) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             Text(key)
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundStyle(tokens.textPrimary)
+                .foregroundStyle(fontColor)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 4).fill(tokens.surfaceControl))
+                .background(RoundedRectangle(cornerRadius: 4).fill(fontColor.opacity(0.10)))
             Text(label)
                 .font(.system(size: 10))
-                .foregroundStyle(tokens.textSecondary)
+                .foregroundStyle(fontColor.opacity(0.75))
                 .lineLimit(1)
         }
     }
 
     @ViewBuilder
-    private func iconView(_ image: NSImage?, size: CGFloat) -> some View {
+    private func appIconView(_ image: NSImage?, size: CGFloat) -> some View {
         if let image {
             Image(nsImage: image)
                 .resizable()
@@ -623,7 +611,7 @@ struct CmdTabOverlayView: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: size, height: size)
-                .foregroundStyle(tokens.textSecondary)
+                .foregroundStyle(fontColor.opacity(0.65))
         }
     }
 
@@ -636,7 +624,169 @@ struct CmdTabOverlayView: View {
     }
 }
 
-/// Transparent hit-test bridge catching middle-click (`otherMouseDown` button 2) without blocking left/right clicks.
+// MARK: - AltTab 4 Hover-Only Traffic Light Buttons (16pt, 8pt gap, NO dark scrim)
+
+private struct AltTabTrafficLights: View {
+    let isMinimized: Bool
+    let isFullscreen: Bool
+    let onQuit: () -> Void
+    let onClose: () -> Void
+    let onMinimize: () -> Void
+    let onFullscreen: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            AltTabTrafficDot(
+                top: Color(red: 0.77, green: 0.35, blue: 1.0),
+                bottom: Color(red: 0.74, green: 0.32, blue: 1.0),
+                stroke: Color(red: 0.62, green: 0.23, blue: 0.88),
+                symbolColor: Color(red: 0.25, green: 0.0, blue: 0.40),
+                symbol: "power",
+                label: CmdTabStrings.text(.hintQuit),
+                action: onQuit
+            )
+            AltTabTrafficDot(
+                top: Color(red: 1.0, green: 0.388, blue: 0.357),
+                bottom: Color(red: 1.0, green: 0.373, blue: 0.337),
+                stroke: Color(red: 0.886, green: 0.243, blue: 0.216),
+                symbolColor: Color(red: 0.302, green: 0.0, blue: 0.0),
+                symbol: "xmark",
+                label: CmdTabStrings.text(.hintClose),
+                action: onClose
+            )
+            AltTabTrafficDot(
+                top: Color(red: 1.0, green: 0.773, blue: 0.184),
+                bottom: Color(red: 1.0, green: 0.741, blue: 0.180),
+                stroke: Color(red: 0.875, green: 0.616, blue: 0.094),
+                symbolColor: Color(red: 0.600, green: 0.345, blue: 0.004),
+                symbol: "minus",
+                label: CmdTabStrings.text(isMinimized ? .ctxRestore : .hintMinimize),
+                action: onMinimize
+            )
+            AltTabTrafficDot(
+                top: Color(red: 0.153, green: 0.816, blue: 0.255),
+                bottom: Color(red: 0.153, green: 0.788, blue: 0.247),
+                stroke: Color(red: 0.180, green: 0.690, blue: 0.235),
+                symbolColor: Color(red: 0.004, green: 0.392, blue: 0.0),
+                symbol: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                label: CmdTabStrings.text(isFullscreen ? .ctxExitFullscreen : .ctxFullscreen),
+                action: onFullscreen
+            )
+        }
+    }
+}
+
+private struct AltTabTrafficDot: View {
+    let top: Color
+    let bottom: Color
+    let stroke: Color
+    let symbolColor: Color
+    let symbol: String
+    let label: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @State private var isPressed = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
+                .overlay(Circle().strokeBorder(stroke, lineWidth: 0.5))
+                .overlay(
+                    Circle().fill(isPressed ? Color.black.opacity(0.50) : (isHovered ? Color.black.opacity(0.25) : .clear))
+                )
+            Image(systemName: symbol)
+                .font(.system(size: 7.5, weight: .bold))
+                .foregroundStyle(symbolColor)
+        }
+        .frame(width: 16, height: 16)
+        .contentShape(Circle().inset(by: -3))
+        .onHover { isHovered = $0 }
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in isPressed = true }
+                .onEnded { _ in
+                    isPressed = false
+                    action()
+                }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { action() }
+    }
+}
+
+// MARK: - Native Centered NSSearchField
+
+private struct AltTabSearchField: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let isDark: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.bezelStyle = .roundedBezel
+        field.controlSize = .large
+        field.usesSingleLineMode = true
+        field.placeholderString = placeholder
+        field.delegate = context.coordinator
+        field.stringValue = text
+        return field
+    }
+
+    func updateNSView(_ nsView: NSSearchField, context: Context) {
+        if nsView.stringValue != text {
+            nsView.stringValue = text
+        }
+        nsView.placeholderString = placeholder
+        nsView.appearance = NSAppearance(named: isDark ? .vibrantDark : .vibrantLight)
+    }
+
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        @Binding var text: String
+        init(text: Binding<String>) { _text = text }
+        func controlTextDidChange(_ obj: Notification) {
+            if let field = obj.object as? NSSearchField {
+                text = field.stringValue
+            }
+        }
+    }
+}
+
+// MARK: - Pure Frosted Vibrancy Backdrop (AltTab Materials: rawValue 8 Light / 2 Dark)
+
+private struct AltTabFrostedBackdrop: NSViewRepresentable {
+    let isDark: Bool
+    let cornerRadius: CGFloat
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.state = .active
+        updateAppearance(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        updateAppearance(nsView)
+    }
+
+    private func updateAppearance(_ view: NSVisualEffectView) {
+        view.material = isDark ? .hudWindow : .popover
+        view.appearance = NSAppearance(named: isDark ? .vibrantDark : .vibrantLight)
+        view.wantsLayer = true
+        view.layer?.cornerRadius = cornerRadius
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
+    }
+}
+
+// MARK: - Middle-Click Bridge (shared with Dock Preview cards)
+
 struct MiddleClickBridge: NSViewRepresentable {
     let isEnabled: Bool
     let onMiddleClick: () -> Void
@@ -682,21 +832,5 @@ struct MiddleClickBridge: NSViewRepresentable {
             }
             super.otherMouseDown(with: event)
         }
-    }
-}
-
-private struct CmdTabBlurBackdrop: NSViewRepresentable {
-    let material: NSVisualEffectView.Material
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
     }
 }

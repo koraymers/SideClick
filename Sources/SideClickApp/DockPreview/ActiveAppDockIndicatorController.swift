@@ -77,6 +77,7 @@ public final class ActiveAppDockIndicatorController {
             return
         }
 
+        let edgeOffset: CGFloat = (anchor.dockEdge == .bottom) ? 4.0 : 2.0
         let targetFrame = DockPreviewGeometryEngine.activeIndicatorFrame(
             iconFrame: anchor.iconFrame,
             restingEdgeCoord: anchor.restingEdgeCoord,
@@ -84,7 +85,7 @@ public final class ActiveAppDockIndicatorController {
             style: activeConfig.style,
             thickness: CGFloat(activeConfig.thicknessPt),
             length: CGFloat(activeConfig.lengthPt),
-            edgeInset: 2.0
+            edgeInset: edgeOffset
         )
 
         let p = ensurePanel()
@@ -100,29 +101,36 @@ public final class ActiveAppDockIndicatorController {
         if !p.isVisible {
             transitionGeneration &+= 1
             let gen = transitionGeneration
-            // Snap frame before opacity reveal after a hide
-            p.setFrame(targetFrame, display: true)
             if reduceMotion {
+                p.setFrame(targetFrame, display: true)
                 p.alphaValue = 1.0
                 p.orderFrontRegardless()
             } else {
-                p.alphaValue = 0.0
+                // DockDoor widen-from-center reveal (0.25s easeOut)
+                let collapsedFrame: CGRect
+                if anchor.dockEdge == .bottom {
+                    collapsedFrame = CGRect(x: targetFrame.midX, y: targetFrame.minY, width: 0, height: targetFrame.height)
+                } else {
+                    collapsedFrame = CGRect(x: targetFrame.minX, y: targetFrame.midY, width: targetFrame.width, height: 0)
+                }
+                p.setFrame(collapsedFrame, display: true)
+                p.alphaValue = 1.0
                 p.orderFrontRegardless()
                 NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = SideClickTokens.Motion.dockIndicatorRevealDuration
-                    ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1.0, 0.32, 1.0)
-                    p.animator().alphaValue = 1.0
+                    ctx.duration = 0.25
+                    ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    p.animator().setFrame(targetFrame, display: true)
                 } completionHandler: { [weak self] in
                     Task { @MainActor [weak self] in
                         guard let self, self.transitionGeneration == gen else { return }
-                        self.panel?.alphaValue = 1.0
+                        self.panel?.setFrame(targetFrame, display: true)
                     }
                 }
             }
         } else if animated && !reduceMotion {
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = SideClickTokens.Motion.dockIndicatorGlideDuration
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                ctx.duration = 0.25
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 p.animator().setFrame(targetFrame, display: true)
             }
         } else {

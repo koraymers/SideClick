@@ -7,13 +7,26 @@ import Foundation
 
 public enum DockFolderScanner: Sendable {
     public static func scan(url: URL, config: DockFolderPopConfig) -> [DockFolderItem] {
+        scanWithSummary(url: url, rootBoundaryURL: url, config: config).items
+    }
+
+    public static func scanWithSummary(
+        url: URL,
+        rootBoundaryURL: URL,
+        config: DockFolderPopConfig
+    ) -> (items: [DockFolderItem], totalBytes: Int64) {
+        let boundary = rootBoundaryURL.resolvingSymlinksInPath().standardizedFileURL
         let canonical = url.resolvingSymlinksInPath().standardizedFileURL
-        guard canonical.isFileURL else { return [] }
+        guard canonical.isFileURL, boundary.isFileURL else { return ([], 0) }
+        let boundaryPrefix = boundary.path.hasSuffix("/") ? boundary.path : boundary.path + "/"
+        guard canonical.path == boundary.path || canonical.path.hasPrefix(boundaryPrefix) else {
+            return ([], 0)
+        }
 
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: canonical.path, isDirectory: &isDir),
               isDir.boolValue else {
-            return []
+            return ([], 0)
         }
 
         // Prevent iCloud Drive dataless files from materializing on hover
@@ -39,27 +52,32 @@ public enum DockFolderScanner: Sendable {
             includingPropertiesForKeys: keys,
             options: options
         ) else {
-            return []
+            return ([], 0)
         }
 
         let rootPrefix = canonical.path.hasSuffix("/") ? canonical.path : canonical.path + "/"
         var items: [DockFolderItem] = []
         items.reserveCapacity(min(entries.count, config.maxItems))
         var inspected = 0
+        var totalBytes: Int64 = 0
         let maxInspected = 2000
 
         for entry in entries {
             inspected += 1
             if inspected > maxInspected { break }
-            // Resolve symlinks to prevent escaping the hovered Dock folder
+            // Resolve symlinks to prevent escaping the hovered Dock folder or root boundary
             let resolvedEntry = entry.resolvingSymlinksInPath().standardizedFileURL
-            guard resolvedEntry.path.hasPrefix(rootPrefix) else { continue }
+            guard resolvedEntry.path.hasPrefix(rootPrefix),
+                  resolvedEntry.path.hasPrefix(boundaryPrefix) else { continue }
             guard let vals = try? resolvedEntry.resourceValues(forKeys: Set(keys)) else { continue }
             if !config.showHiddenFiles && vals.isHidden == true { continue }
 
             let name = vals.name ?? resolvedEntry.lastPathComponent
             let entryIsDir = vals.isDirectory ?? false
             let size = Int64(max(0, vals.fileSize ?? 0))
+            if !entryIsDir {
+                totalBytes = totalBytes.addingReportingOverflow(size).partialValue
+            }
             let modified = vals.contentModificationDate ?? .distantPast
             let kind = vals.localizedTypeDescription ?? (entryIsDir ? "Folder" : resolvedEntry.pathExtension.uppercased())
 
@@ -83,7 +101,7 @@ public enum DockFolderScanner: Sendable {
             by: config.defaultSort,
             ascending: config.sortAscending
         )
-        return Array(sorted.prefix(max(1, min(config.maxItems, DockFolderPopConfig.maxItemsAllowed))))
+        return (Array(sorted.prefix(max(1, min(config.maxItems, DockFolderPopConfig.maxItemsAllowed)))), max(0, totalBytes))
     }
 
     public static func open(url: URL) {
@@ -174,8 +192,11 @@ private final class LrcLibRedirectGuard: NSObject, URLSessionTaskDelegate, Senda
 @MainActor
 public final class DockMediaService: ObservableObject {
     @Published public private(set) var currentTrack: DockMediaTrackState?
+    @Published public private(set) var currentArtwork: NSImage?
+    @Published public private(set) var artworkAverageColor: (r: Double, g: Double, b: Double)?
     @Published public private(set) var lyrics: [DockLyricLine] = []
     @Published public private(set) var isLoadingLyrics: Bool = false
+    private var lastArtworkCacheKey: String?
 
     private var musicObserver: NSObjectProtocol?
     private var spotifyObserver: NSObjectProtocol?
@@ -225,6 +246,9 @@ public final class DockMediaService: ObservableObject {
         lyricsCache.removeAll()
         lyricsCacheOrder.removeAll()
         currentTrack = nil
+        currentArtwork = nil
+        artworkAverageColor = nil
+        lastArtworkCacheKey = nil
     }
 
     public func sync(config: DockMediaWidgetConfig, parentEnabled: Bool) {
@@ -288,6 +312,50 @@ public final class DockMediaService: ObservableObject {
                 isPlaying: t.isPlaying
             )
         }
+    }
+
+    public func seekRelative(player: DockMediaPlayerApp, deltaSeconds: Double) {
+        guard let t = currentTrack, t.player == player, deltaSeconds.isFinite else { return }
+        let target = max(0, min(t.positionSeconds + deltaSeconds, t.durationSeconds > 0 ? t.durationSeconds : 86_400))
+        seek(player: player, toSeconds: target)
+    }
+
+    public func refreshArtwork(player: DockMediaPlayerApp) {
+        guard let trackKey = currentTrack?.cacheKey, trackKey != lastArtworkCacheKey else { return }
+        if player == .appleMusic {
+            let source = "tell application \"Music\" to if running and (count of artworks of current track) > 0 then return raw data of artwork 1 of current track"
+            Task.detached(priority: .userInitiated) { [weak self] in
+                var error: NSDictionary?
+                guard let descriptor = NSAppleScript(source: source)?.executeAndReturnError(&error) else { return }
+                let data = descriptor.data
+                guard !data.isEmpty, data.count <= 8 * 1024 * 1024, let img = NSImage(data: data) else { return }
+                let avg = Self.computeAverageRGB(for: img)
+                await MainActor.run { [weak self] in
+                    guard let self, self.currentTrack?.cacheKey == trackKey else { return }
+                    self.lastArtworkCacheKey = trackKey
+                    self.currentArtwork = img
+                    self.artworkAverageColor = avg
+                }
+            }
+        }
+    }
+
+    nonisolated private static func computeAverageRGB(for image: NSImage) -> (r: Double, g: Double, b: Double)? {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                  data: &pixel,
+                  width: 1,
+                  height: 1,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 4,
+                  space: cs,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        ctx.interpolationQuality = .low
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (Double(pixel[0]) / 255.0, Double(pixel[1]) / 255.0, Double(pixel[2]) / 255.0)
     }
 
     public func refreshPosition(player: DockMediaPlayerApp) {
@@ -451,6 +519,9 @@ public final class DockMediaService: ObservableObject {
     private func applyParsedTrackState(_ next: DockMediaTrackState?) {
         guard let next else {
             currentTrack = nil
+            currentArtwork = nil
+            artworkAverageColor = nil
+            lastArtworkCacheKey = nil
             lyrics = []
             return
         }
@@ -458,6 +529,10 @@ public final class DockMediaService: ObservableObject {
         currentTrack = next
         if changedTrack {
             lyrics = []
+            currentArtwork = nil
+            artworkAverageColor = nil
+            lastArtworkCacheKey = nil
+            refreshArtwork(player: next.player)
         }
     }
 
@@ -485,6 +560,7 @@ public struct DockCalendarAgendaEvent: Equatable, Identifiable, Sendable {
     public let endDate: Date
     public let isAllDay: Bool
     public let calendarHex: String
+    public let location: String?
     public let meetingURL: URL?
 
     public init(
@@ -494,6 +570,7 @@ public struct DockCalendarAgendaEvent: Equatable, Identifiable, Sendable {
         endDate: Date,
         isAllDay: Bool,
         calendarHex: String,
+        location: String? = nil,
         meetingURL: URL?
     ) {
         self.id = id
@@ -502,6 +579,7 @@ public struct DockCalendarAgendaEvent: Equatable, Identifiable, Sendable {
         self.endDate = endDate
         self.isAllDay = isAllDay
         self.calendarHex = calendarHex
+        self.location = location
         self.meetingURL = meetingURL
     }
 }
@@ -618,6 +696,7 @@ public final class DockCalendarService: ObservableObject {
             let meetingURL = config.showJoinMeetingButton
                 ? DockPreviewGeometryEngine.extractAllowedMeetingURL(from: texts)
                 : nil
+            let trimmedLocation = ev.location?.trimmingCharacters(in: .whitespacesAndNewlines)
             return DockCalendarAgendaEvent(
                 id: ev.eventIdentifier ?? UUID().uuidString,
                 title: ev.title ?? "",
@@ -625,6 +704,7 @@ public final class DockCalendarService: ObservableObject {
                 endDate: ev.endDate,
                 isAllDay: ev.isAllDay,
                 calendarHex: Self.hexString(from: ev.calendar.cgColor),
+                location: (trimmedLocation?.isEmpty == false) ? trimmedLocation : nil,
                 meetingURL: meetingURL
             )
         }

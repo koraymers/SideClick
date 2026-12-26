@@ -111,7 +111,7 @@ public final class DockPreviewPanelController {
             popoverSize: size,
             dockEdge: dockEdge,
             visibleScreenFrame: screen.visibleFrame,
-            gap: 10
+            gap: -10
         )
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -136,20 +136,19 @@ public final class DockPreviewPanelController {
             let startFrame: CGRect
             switch dockEdge {
             case .bottom:
-                startFrame = finalFrame.offsetBy(dx: 0, dy: -6)
+                startFrame = finalFrame.offsetBy(dx: 0, dy: -7)
             case .left:
-                startFrame = finalFrame.offsetBy(dx: -6, dy: 0)
+                startFrame = finalFrame.offsetBy(dx: -7, dy: 0)
             case .right:
-                startFrame = finalFrame.offsetBy(dx: 6, dy: 0)
+                startFrame = finalFrame.offsetBy(dx: 7, dy: 0)
             }
             targetPanel.setFrame(startFrame, display: true)
-            targetPanel.alphaValue = 0.0
+            targetPanel.alphaValue = 1.0
             targetPanel.orderFrontRegardless()
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = SideClickTokens.Motion.dockPopoverEnterDuration
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1.0, 0.32, 1.0)
+                ctx.duration = 0.175
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 targetPanel.animator().setFrame(finalFrame, display: true)
-                targetPanel.animator().alphaValue = 1.0
             }
         }
 
@@ -174,7 +173,7 @@ public final class DockPreviewPanelController {
             popoverSize: size,
             dockEdge: activeDockEdge,
             visibleScreenFrame: screen.visibleFrame,
-            gap: 10
+            gap: -10
         )
         panel.setFrame(finalFrame, display: true)
     }

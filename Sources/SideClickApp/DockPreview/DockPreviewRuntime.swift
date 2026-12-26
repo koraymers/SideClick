@@ -27,7 +27,11 @@ public final class DockPreviewRuntime: ObservableObject {
     private var peekTask: Task<Void, Never>?
     private var activeHoverBundleID: String?
     private var activeFolderURL: URL?
+    private var activeFolderRootURL: URL?
+    private var folderNavStack: [(url: URL, title: String)] = []
     private var activeFolderSort: DockFolderSortBy = .modified
+    private var activeFolderAscending: Bool = false
+    private var activeFolderShowHidden: Bool = false
     private var activeItems: [CmdTabOverlayItemModel] = []
     private var iconCache: [String: NSImage] = [:]
     nonisolated(unsafe) private var sleepObserver: NSObjectProtocol?
@@ -58,6 +62,8 @@ public final class DockPreviewRuntime: ObservableObject {
             self?.isPopoverVisible = false
             self?.activeHoverBundleID = nil
             self?.activeFolderURL = nil
+            self?.activeFolderRootURL = nil
+            self?.folderNavStack.removeAll()
             self?.thumbnailTask?.cancel()
             self?.peekTask?.cancel()
         }
@@ -256,8 +262,14 @@ public final class DockPreviewRuntime: ObservableObject {
         if dCfg.mediaWidget.isEnabled && (isMusic || isSpotify) {
             let player: DockMediaPlayerApp = isMusic ? .appleMusic : .spotify
             mediaService.refreshPosition(player: player)
+            mediaService.refreshArtwork(player: player)
+            let mediaIcon = resolvedIcon(bundleID: bundleID, pid: pid)
             let mediaView = DockMediaPopoverView(
+                appName: appName,
+                appIcon: mediaIcon,
                 track: mediaService.currentTrack,
+                artwork: mediaService.currentArtwork,
+                artworkAverageRGB: mediaService.artworkAverageColor,
                 lyrics: mediaService.lyrics,
                 isLoadingLyrics: mediaService.isLoadingLyrics,
                 allowOnlineLyrics: dCfg.mediaWidget.allowOnlineLyrics,
@@ -265,6 +277,8 @@ public final class DockPreviewRuntime: ObservableObject {
                 onPlayPause: { [weak self] in self?.mediaService.playPause(player: player) },
                 onPrevious: { [weak self] in self?.mediaService.previousTrack(player: player) },
                 onNext: { [weak self] in self?.mediaService.nextTrack(player: player) },
+                onSkipBackward15: { [weak self] in self?.mediaService.seekRelative(player: player, deltaSeconds: -15) },
+                onSkipForward15: { [weak self] in self?.mediaService.seekRelative(player: player, deltaSeconds: 15) },
                 onSeek: { [weak self] secs in self?.mediaService.seek(player: player, toSeconds: secs) },
                 onRequestLyrics: { [weak self] in
                     Task { @MainActor [weak self] in
@@ -373,64 +387,170 @@ public final class DockPreviewRuntime: ObservableObject {
 
     private func presentFolderPreview(url: URL, title: String, iconFrame: CGRect, dockEdge: DockEdge) {
         guard let config = configProvider?(), config.dockPreview.folderPop.isEnabled else { return }
+        activeFolderRootURL = url
         activeFolderURL = url
+        folderNavStack = [(url: url, title: title)]
         activeFolderSort = config.dockPreview.folderPop.defaultSort
+        activeFolderAscending = config.dockPreview.folderPop.sortAscending
+        activeFolderShowHidden = config.dockPreview.folderPop.showHiddenFiles
+
+        loadAndDisplayFolder(
+            url: url,
+            title: title,
+            rootBoundaryURL: url,
+            iconFrame: iconFrame,
+            dockEdge: dockEdge,
+            isInitialShow: true
+        )
+    }
+
+    private func loadAndDisplayFolder(
+        url: URL,
+        title: String,
+        rootBoundaryURL: URL,
+        iconFrame: CGRect,
+        dockEdge: DockEdge,
+        isInitialShow: Bool
+    ) {
+        guard let config = configProvider?(), config.dockPreview.folderPop.isEnabled else { return }
         var folderCfg = config.dockPreview.folderPop
         folderCfg.defaultSort = activeFolderSort
+        folderCfg.sortAscending = activeFolderAscending
+        folderCfg.showHiddenFiles = activeFolderShowHidden
+
+        activeFolderURL = url
 
         Task { @MainActor [weak self] in
-            let entries = await Task.detached(priority: .userInitiated) {
-                DockFolderScanner.scan(url: url, config: folderCfg)
+            let summary = await Task.detached(priority: .userInitiated) {
+                DockFolderScanner.scanWithSummary(
+                    url: url,
+                    rootBoundaryURL: rootBoundaryURL,
+                    config: folderCfg
+                )
             }.value
             guard let self, let liveCfg = self.configProvider?(), self.activeFolderURL == url else { return }
-            let sortBinding = Binding<DockFolderSortBy>(
-                get: { [weak self] in self?.activeFolderSort ?? .modified },
-                set: { [weak self] nextSort in
-                    guard let self else { return }
-                    self.activeFolderSort = nextSort
-                    var updatedCfg = liveCfg.dockPreview.folderPop
-                    updatedCfg.defaultSort = nextSort
-                    Task { @MainActor [weak self] in
-                        let resorted = await Task.detached(priority: .userInitiated) {
-                            DockFolderScanner.scan(url: url, config: updatedCfg)
-                        }.value
-                        guard let self, self.activeFolderURL == url else { return }
-                        let updatedView = DockFolderPopoverView(
-                            folderTitle: title,
-                            items: resorted,
-                            sortBy: Binding(get: { nextSort }, set: { _ in }),
-                            themeConfig: liveCfg.theme,
-                            onOpen: { [weak self] u in DockFolderScanner.open(url: u); self?.panelController.dismiss(animated: false) },
-                            onReveal: { [weak self] u in DockFolderScanner.revealInFinder(url: u); self?.panelController.dismiss(animated: false) },
-                            onCopyPath: { u in
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(u.path, forType: .string)
-                            }
-                        )
-                        self.panelController.updateContentOnly(AnyView(updatedView))
-                    }
-                }
-            )
-            let view = DockFolderPopoverView(
-                folderTitle: title,
-                items: entries,
-                sortBy: sortBinding,
-                themeConfig: liveCfg.theme,
-                onOpen: { [weak self] u in DockFolderScanner.open(url: u); self?.panelController.dismiss(animated: false) },
-                onReveal: { [weak self] u in DockFolderScanner.revealInFinder(url: u); self?.panelController.dismiss(animated: false) },
-                onCopyPath: { u in
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(u.path, forType: .string)
-                }
-            )
-            self.isPopoverVisible = true
-            self.panelController.show(
-                content: AnyView(view),
-                anchorRect: iconFrame,
+            let view = self.makeFolderPopoverView(
+                url: url,
+                title: title,
+                totalBytes: summary.totalBytes,
+                items: summary.items,
+                rootBoundaryURL: rootBoundaryURL,
+                iconFrame: iconFrame,
                 dockEdge: dockEdge,
-                dismissDelayMs: liveCfg.dockPreview.hover.dismissDelayMs
+                themeConfig: liveCfg.theme
             )
+            if isInitialShow {
+                self.isPopoverVisible = true
+                self.panelController.show(
+                    content: AnyView(view),
+                    anchorRect: iconFrame,
+                    dockEdge: dockEdge,
+                    dismissDelayMs: liveCfg.dockPreview.hover.dismissDelayMs
+                )
+            } else {
+                self.panelController.updateContentOnly(AnyView(view))
+            }
         }
+    }
+
+    private func makeFolderPopoverView(
+        url: URL,
+        title: String,
+        totalBytes: Int64,
+        items: [DockFolderItem],
+        rootBoundaryURL: URL,
+        iconFrame: CGRect,
+        dockEdge: DockEdge,
+        themeConfig: ThemeConfig
+    ) -> DockFolderPopoverView {
+        DockFolderPopoverView(
+            folderURL: url,
+            folderTitle: title,
+            totalBytes: totalBytes,
+            canGoBack: folderNavStack.count > 1,
+            items: items,
+            sortBy: activeFolderSort,
+            sortAscending: activeFolderAscending,
+            showHidden: activeFolderShowHidden,
+            themeConfig: themeConfig,
+            onSelectSort: { [weak self] nextSort in
+                guard let self else { return }
+                self.activeFolderSort = nextSort
+                self.loadAndDisplayFolder(
+                    url: url,
+                    title: title,
+                    rootBoundaryURL: rootBoundaryURL,
+                    iconFrame: iconFrame,
+                    dockEdge: dockEdge,
+                    isInitialShow: false
+                )
+            },
+            onToggleDirection: { [weak self] in
+                guard let self else { return }
+                self.activeFolderAscending.toggle()
+                self.loadAndDisplayFolder(
+                    url: url,
+                    title: title,
+                    rootBoundaryURL: rootBoundaryURL,
+                    iconFrame: iconFrame,
+                    dockEdge: dockEdge,
+                    isInitialShow: false
+                )
+            },
+            onToggleHidden: { [weak self] in
+                guard let self else { return }
+                self.activeFolderShowHidden.toggle()
+                self.loadAndDisplayFolder(
+                    url: url,
+                    title: title,
+                    rootBoundaryURL: rootBoundaryURL,
+                    iconFrame: iconFrame,
+                    dockEdge: dockEdge,
+                    isInitialShow: false
+                )
+            },
+            onBack: { [weak self] in
+                guard let self, self.folderNavStack.count > 1 else { return }
+                self.folderNavStack.removeLast()
+                guard let previous = self.folderNavStack.last else { return }
+                self.loadAndDisplayFolder(
+                    url: previous.url,
+                    title: previous.title,
+                    rootBoundaryURL: rootBoundaryURL,
+                    iconFrame: iconFrame,
+                    dockEdge: dockEdge,
+                    isInitialShow: false
+                )
+            },
+            onOpenSubfolder: { [weak self] subURL, subTitle in
+                guard let self else { return }
+                let boundary = rootBoundaryURL.resolvingSymlinksInPath().standardizedFileURL
+                let canonical = subURL.resolvingSymlinksInPath().standardizedFileURL
+                let prefix = boundary.path.hasSuffix("/") ? boundary.path : boundary.path + "/"
+                guard canonical.path == boundary.path || canonical.path.hasPrefix(prefix) else { return }
+                self.folderNavStack.append((url: canonical, title: subTitle))
+                self.loadAndDisplayFolder(
+                    url: canonical,
+                    title: subTitle,
+                    rootBoundaryURL: rootBoundaryURL,
+                    iconFrame: iconFrame,
+                    dockEdge: dockEdge,
+                    isInitialShow: false
+                )
+            },
+            onOpen: { [weak self] u in
+                DockFolderScanner.open(url: u)
+                self?.panelController.dismiss(animated: false)
+            },
+            onReveal: { [weak self] u in
+                DockFolderScanner.revealInFinder(url: u)
+                self?.panelController.dismiss(animated: false)
+            },
+            onCopyPath: { u in
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(u.path, forType: .string)
+            }
+        )
     }
 
     private func makeWindowPopoverView(

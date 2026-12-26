@@ -2,172 +2,325 @@ import AppKit
 import SideClickCore
 import SwiftUI
 
-// MARK: - Shared Floating Glass Shell (0.92 backing tint, Reduce Transparency safe, WCAG AA)
+// MARK: - DockDoor Concentric Radii & Shared Glass Chrome
 
+enum DockDoorRadius {
+    static let base: CGFloat = 20.0
+    static let globalPaddingMultiplier: CGFloat = 0.7
+    static let innerPadding: CGFloat = 6.0
+    static let outerPadding: CGFloat = 20.0
+
+    static let container: CGFloat = base + outerPadding * globalPaddingMultiplier // 34.0pt
+    static let card: CGFloat = base + innerPadding * globalPaddingMultiplier      // 24.2pt
+    static let image: CGFloat = max(0, card - innerPadding)                       // 18.2pt
+}
+
+/// Pure translucent DockDoor-style glass shell:
+/// - `.ultraThinMaterial` (solid card fallback ONLY under Reduce Transparency)
+/// - 5-stop diagonal specular rim-light gradient border `[0.35, 0.12, 0.05, 0.12, 0.28]`
+/// - AppKit `.evenOdd` cutout outer shadow (shadow never muddies translucent glass interior)
+/// - Optional `ambientColor` glow at `0.20` opacity for Media Controls
 struct DockGlassShell<Content: View>: View {
     let themeConfig: ThemeConfig
-    var padding: CGFloat = 10
+    var cornerRadius: CGFloat = DockDoorRadius.container
+    var padding: CGFloat = 14
+    var ambientColor: Color? = nil
+    var reserveOuterShadowMargin: Bool = true
     @ViewBuilder let content: () -> Content
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var effectiveScheme: ColorScheme {
         themeConfig.preferredColorScheme ?? colorScheme
     }
 
-    private var tokens: SideClickTokens {
-        SideClickTokens.resolve(theme: themeConfig, colorScheme: effectiveScheme, contrast: contrast, reduceTransparency: reduceTransparency)
-    }
-
     var body: some View {
-        let isLight = (effectiveScheme == .light)
-        let backingColor = reduceTransparency
-            ? tokens.surfaceCard
-            : (isLight
-               ? Color.white.opacity(0.92)
-               : Color(red: 0x1B / 255.0, green: 0x1D / 255.0, blue: 0x24 / 255.0).opacity(0.92))
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let isDark = (effectiveScheme == .dark)
 
         content()
             .padding(padding)
-            .background(
+            .background {
                 ZStack {
-                    if !reduceTransparency {
-                        DockBlurBackdrop(material: isLight ? .hudWindow : .popover)
+                    if reduceTransparency {
+                        shape.fill(isDark ? Color(red: 0.12, green: 0.13, blue: 0.16) : Color.white)
+                    } else {
+                        shape.fill(.ultraThinMaterial)
                     }
-                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.xl, style: .continuous)
-                        .fill(backingColor)
+                    if let ambientColor {
+                        RadialGradient(
+                            colors: [
+                                ambientColor.opacity(0.24),
+                                ambientColor.opacity(0.10),
+                                .clear
+                            ],
+                            center: .topLeading,
+                            startRadius: 10,
+                            endRadius: 280
+                        )
+                    }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.xl, style: .continuous))
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.xl, style: .continuous)
-                    .stroke(isLight ? Color.black.opacity(0.10) : Color.white.opacity(0.14), lineWidth: 1)
+                .clipShape(shape)
             }
-            .shadow(color: Color.black.opacity(isLight ? 0.16 : 0.42), radius: 22, x: 0, y: 8)
-            .padding(10)
+            .overlay {
+                shape.strokeBorder(
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.white.opacity(0.35), location: 0.00),
+                            .init(color: Color.white.opacity(0.12), location: 0.25),
+                            .init(color: Color.white.opacity(0.05), location: 0.50),
+                            .init(color: Color.white.opacity(0.12), location: 0.75),
+                            .init(color: Color.white.opacity(0.28), location: 1.00)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.0
+                )
+            }
+            .background {
+                DockCutoutShadowView(cornerRadius: cornerRadius)
+            }
+            .padding(reserveOuterShadowMargin ? 16 : 0)
             .environment(\.colorScheme, effectiveScheme)
     }
 }
 
-private struct DockBlurBackdrop: NSViewRepresentable {
-    let material: NSVisualEffectView.Material
+/// AppKit CALayer shadow clipped strictly OUTSIDE the glass shape via `.evenOdd` cutout mask.
+private struct DockCutoutShadowView: NSViewRepresentable {
+    let cornerRadius: CGFloat
 
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = material
-        v.blendingMode = .behindWindow
-        v.state = .active
+    func makeNSView(context: Context) -> CutoutShadowNSView {
+        let v = CutoutShadowNSView()
+        v.cornerRadius = cornerRadius
         return v
     }
 
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
+    func updateNSView(_ nsView: CutoutShadowNSView, context: Context) {
+        if nsView.cornerRadius != cornerRadius {
+            nsView.cornerRadius = cornerRadius
+            nsView.needsLayout = true
+        }
+    }
+
+    final class CutoutShadowNSView: NSView {
+        var cornerRadius: CGFloat = DockDoorRadius.container
+        private let shadowLayer = CALayer()
+        private let maskLayer = CAShapeLayer()
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            wantsLayer = true
+            layer?.masksToBounds = false
+            shadowLayer.shadowColor = NSColor.black.cgColor
+            shadowLayer.shadowOpacity = 0.20
+            shadowLayer.shadowRadius = 8.0
+            shadowLayer.shadowOffset = CGSize(width: 0, height: -3.2)
+            shadowLayer.backgroundColor = NSColor.clear.cgColor
+            maskLayer.fillRule = .evenOdd
+            shadowLayer.mask = maskLayer
+            layer?.addSublayer(shadowLayer)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func layout() {
+            super.layout()
+            shadowLayer.frame = bounds
+            let insetBounds = bounds
+            let outerPath = CGMutablePath()
+            outerPath.addRect(insetBounds.insetBy(dx: -32, dy: -32))
+            let hole = CGPath(
+                roundedRect: insetBounds,
+                cornerWidth: cornerRadius,
+                cornerHeight: cornerRadius,
+                transform: nil
+            )
+            outerPath.addPath(hole)
+            maskLayer.path = outerPath
+            shadowLayer.shadowPath = hole
+        }
     }
 }
 
-// MARK: - 1. Native Command+Tab Enhancement Strip View
+/// Reusable DockDoor `.materialPill` chrome (blurred capsule + `primary@0.10` `1.5pt` border).
+struct DockMaterialPill<Content: View>: View {
+    var horizontalPadding: CGFloat = 8
+    var verticalPadding: CGFloat = 4
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let cap = Capsule(style: .continuous)
+        content()
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, verticalPadding)
+            .background {
+                if reduceTransparency {
+                    cap.fill(Color(nsColor: .controlBackgroundColor))
+                } else {
+                    cap.fill(.ultraThinMaterial)
+                }
+            }
+            .overlay(cap.strokeBorder(Color.primary.opacity(0.10), lineWidth: 1.5))
+    }
+}
+
+// MARK: - 4 Glossy Specular Traffic Light Orbs (DockDoor Anatomy: 0.25 dimmed -> 1.0 on pill hover)
+
+struct DockTrafficLightCluster: View {
+    let isWindowless: Bool
+    let isMinimized: Bool
+    let isFullscreen: Bool
+    let onQuit: () -> Void
+    let onClose: () -> Void
+    let onMinimize: () -> Void
+    let onFullscreen: () -> Void
+
+    @State private var isPillHovered = false
+
+    var body: some View {
+        DockMaterialPill(horizontalPadding: 5, verticalPadding: 4) {
+            HStack(spacing: 6) {
+                DockTrafficLightOrb(
+                    baseColor: Color(red: 0.88, green: 0.22, blue: 0.42),
+                    glyphColor: Color(red: 0.29, green: 0.01, blue: 0.10),
+                    symbol: "power",
+                    label: DockPreviewStrings.text(.ctxQuitApp),
+                    action: onQuit
+                )
+                if !isWindowless {
+                    DockTrafficLightOrb(
+                        baseColor: Color(red: 1.00, green: 0.30, blue: 0.28),
+                        glyphColor: Color(red: 0.49, green: 0.02, blue: 0.04),
+                        symbol: "xmark",
+                        label: DockPreviewStrings.text(.ctxCloseWindow),
+                        action: onClose
+                    )
+                    DockTrafficLightOrb(
+                        baseColor: Color(red: 1.00, green: 0.80, blue: 0.20),
+                        glyphColor: Color(red: 0.60, green: 0.34, blue: 0.07),
+                        symbol: "minus",
+                        label: DockPreviewStrings.text(isMinimized ? .ctxRestore : .ctxMinimize),
+                        action: onMinimize
+                    )
+                    DockTrafficLightOrb(
+                        baseColor: Color(red: 0.26, green: 0.84, blue: 0.36),
+                        glyphColor: Color(red: 0.05, green: 0.40, blue: 0.05),
+                        symbol: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                        label: DockPreviewStrings.text(isFullscreen ? .ctxExitFullscreen : .ctxFullscreen),
+                        action: onFullscreen
+                    )
+                }
+            }
+        }
+        .opacity(isPillHovered ? 1.0 : 0.28)
+        .onHover { hovering in
+            withAnimation(.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.175)) {
+                isPillHovered = hovering
+            }
+        }
+    }
+}
+
+private struct DockTrafficLightOrb: View {
+    let baseColor: Color
+    let glyphColor: Color
+    let symbol: String
+    let label: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [baseColor.opacity(0.86), baseColor],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay {
+                    Circle().strokeBorder(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .white.opacity(0.72), location: 0.0),
+                                .init(color: .white.opacity(0.18), location: 0.28),
+                                .init(color: .clear, location: 0.50),
+                                .init(color: .white.opacity(0.18), location: 0.78),
+                                .init(color: .white.opacity(0.60), location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.96
+                    )
+                }
+            Image(systemName: symbol)
+                .font(.system(size: 7.0, weight: .bold))
+                .foregroundStyle(glyphColor)
+                .opacity(isHovered ? 1.0 : 0.72)
+        }
+        .frame(width: 13.5, height: 13.5)
+        .frame(width: 17, height: 17)
+        .contentShape(Circle().inset(by: -3))
+        .onHover { isHovered = $0 }
+        .onTapGesture { action() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { action() }
+    }
+}
+
+// MARK: - 1. Native Command+Tab Enhancement Strip View (DockDoor Unified Card Anatomy)
 
 struct CmdTabEnhancementStripView: View {
     let appName: String
+    let appIcon: NSImage?
     let items: [CmdTabOverlayItemModel]
     let themeConfig: ThemeConfig
     let hasScreenRecording: Bool
     let onActivate: (CmdTabWindowItem) -> Void
     let onClose: (CmdTabWindowItem) -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    private var effectiveScheme: ColorScheme { themeConfig.preferredColorScheme ?? colorScheme }
-    private var tokens: SideClickTokens {
-        SideClickTokens.resolve(theme: themeConfig, colorScheme: effectiveScheme, contrast: contrast, reduceTransparency: reduceTransparency)
-    }
+    let onMinimize: (CmdTabWindowItem) -> Void
+    let onFullscreen: (CmdTabWindowItem) -> Void
+    let onQuit: (CmdTabWindowItem) -> Void
 
     var body: some View {
-        DockGlassShell(themeConfig: themeConfig, padding: 10) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text(appName)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(tokens.textPrimary)
-                        .lineLimit(1)
-                    Text("\(items.count)")
-                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(tokens.textSecondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(tokens.surfaceControl))
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 4)
-
-                HStack(spacing: 8) {
-                    ForEach(Array(items.prefix(6))) { model in
-                        let item = model.item
-                        VStack(alignment: .leading, spacing: 4) {
-                            ZStack(alignment: .topLeading) {
-                                RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous)
-                                    .fill(tokens.surfaceControl)
-                                if let cg = model.thumbnail, hasScreenRecording {
-                                    Image(decorative: cg, scale: 1.0)
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fill)
-                                        .frame(width: 148, height: 88)
-                                        .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous))
-                                } else if let icon = model.appIcon {
-                                    Image(nsImage: icon)
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(width: 34, height: 34)
-                                        .frame(width: 148, height: 88)
-                                }
-                                if !item.isWindowlessApp {
-                                    Button {
-                                        onClose(item)
-                                    } label: {
-                                        Image(systemName: "xmark")
-                                            .font(.system(size: 7.5, weight: .bold))
-                                            .foregroundStyle(Color.white.opacity(0.95))
-                                            .frame(width: 18, height: 18)
-                                            .background(Circle().fill(Color.black.opacity(0.68)))
-                                            .frame(width: 24, height: 24)
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .padding(4)
-                                    .accessibilityLabel(DockPreviewStrings.text(.ctxCloseWindow))
-                                }
-                            }
-                            .frame(width: 148, height: 88)
-
-                            Text(item.title)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(tokens.textPrimary)
-                                .lineLimit(1)
-                                .frame(width: 148, alignment: .leading)
-                        }
-                        .padding(6)
-                        .background(
-                            RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                                .fill(tokens.surfaceControl.opacity(0.42))
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
-                        .onTapGesture {
-                            onActivate(item)
-                        }
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { onActivate(item) }
-                    }
-                }
-            }
-        }
+        let hoverCfg = DockHoverPreviewConfig(
+            displayMode: .cards,
+            cardSize: .small,
+            showTrafficLights: true
+        )
+        DockWindowPopoverView(
+            appName: appName,
+            appIcon: appIcon,
+            items: items,
+            hoverConfig: hoverCfg,
+            themeConfig: themeConfig,
+            hasScreenRecording: hasScreenRecording,
+            onFocus: onActivate,
+            onClose: onClose,
+            onMinimize: onMinimize,
+            onToggleFullscreen: onFullscreen,
+            onToggleHide: { _ in },
+            onQuit: onQuit,
+            onForceQuit: onQuit,
+            onHoverItem: { _ in },
+            onContextMenuOpenChanged: { _ in }
+        )
         .transaction { $0.disablesAnimations = true }
     }
 }
 
-// MARK: - 2. Dock Icon Hover Window Cards / Compact List View
+// MARK: - 2. Dock Icon Hover Window Cards & Compact List View (DockDoor 1-to-1)
 
 struct DockWindowPopoverView: View {
     let appName: String
@@ -186,15 +339,8 @@ struct DockWindowPopoverView: View {
     let onHoverItem: (CmdTabWindowItem?) -> Void
     let onContextMenuOpenChanged: (Bool) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var hoveredID: String?
-
-    private var effectiveScheme: ColorScheme { themeConfig.preferredColorScheme ?? colorScheme }
-    private var tokens: SideClickTokens {
-        SideClickTokens.resolve(theme: themeConfig, colorScheme: effectiveScheme, contrast: contrast, reduceTransparency: reduceTransparency)
-    }
+    @State private var isHeaderHovered = false
 
     private var resolvedMode: DockPreviewDisplayMode {
         let base = DockPreviewGeometryEngine.resolvedDisplayMode(
@@ -208,44 +354,65 @@ struct DockWindowPopoverView: View {
         return base
     }
 
-    private var cardWidth: CGFloat {
+    private var cardSize: CGSize {
         switch hoverConfig.cardSize {
-        case .small: return 172
-        case .medium: return 212
-        case .large: return 256
+        case .small: return CGSize(width: 240, height: 150)
+        case .medium: return CGSize(width: 300, height: 187.5)
+        case .large: return CGSize(width: 360, height: 225)
         }
     }
 
     var body: some View {
-        DockGlassShell(themeConfig: themeConfig, padding: 10) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 7) {
+        DockGlassShell(themeConfig: themeConfig, cornerRadius: DockDoorRadius.container, padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                // Top App Header Bar (24x24 icon + 14pt medium name; no count badge pill; hover reveals Close/Min All)
+                HStack(spacing: 6) {
                     if let appIcon {
                         Image(nsImage: appIcon)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .frame(width: 18, height: 18)
+                            .frame(width: 24, height: 24)
                     }
                     Text(appName)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(tokens.textPrimary)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                         .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text("\(items.count)")
-                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(tokens.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(tokens.surfaceControl))
+
+                    if isHeaderHovered && items.contains(where: { !$0.item.isWindowlessApp }) {
+                        HStack(spacing: 4) {
+                            Button(DockPreviewStrings.text(.ctxMinimize)) {
+                                for m in items where !m.item.isWindowlessApp { onMinimize(m.item) }
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+
+                            Button(DockPreviewStrings.text(.ctxCloseWindow)) {
+                                for m in items where !m.item.isWindowlessApp { onClose(m.item) }
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.red)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.red.opacity(0.14)))
+                        }
+                        .padding(.leading, 4)
+                    }
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 4)
+                .contentShape(Rectangle())
+                .onHover { isHeaderHovered = $0 }
 
                 if items.isEmpty {
                     Text(DockPreviewStrings.text(.noWindowsForApp))
                         .font(.system(size: 12))
-                        .foregroundStyle(tokens.textSecondary)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 6)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 12)
                 } else if resolvedMode == .compactList {
                     compactList
                 } else {
@@ -256,74 +423,87 @@ struct DockWindowPopoverView: View {
     }
 
     private var windowCardsRow: some View {
-        let previewHeight = (cardWidth - 12) * 0.62
-        return HStack(spacing: 8) {
+        let size = cardSize
+        let cardShape = RoundedRectangle(cornerRadius: DockDoorRadius.card, style: .continuous)
+        let imgShape = RoundedRectangle(cornerRadius: DockDoorRadius.image, style: .continuous)
+
+        return HStack(spacing: 16) {
             ForEach(Array(items.prefix(6))) { model in
                 let item = model.item
                 let isHovered = (hoveredID == item.id)
 
-                VStack(alignment: .leading, spacing: 5) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous)
-                            .fill(tokens.surfaceControl)
+                VStack(alignment: .leading, spacing: 4) {
+                    // Card toolbar ABOVE thumbnail: Traffic Light Pill (leading) + Title Pill (trailing)
+                    HStack(spacing: 6) {
+                        if hoverConfig.showTrafficLights {
+                            DockTrafficLightCluster(
+                                isWindowless: item.isWindowlessApp,
+                                isMinimized: item.isMinimized,
+                                isFullscreen: item.isFullscreen,
+                                onQuit: { onQuit(item) },
+                                onClose: { onClose(item) },
+                                onMinimize: { onMinimize(item) },
+                                onFullscreen: { onToggleFullscreen(item) }
+                            )
+                        }
+                        Spacer(minLength: 8)
+                        DockMaterialPill(horizontalPadding: 8, verticalPadding: 4) {
+                            let pillFont: Font = item.isWindowlessApp
+                                ? .system(size: 12, weight: .regular).italic()
+                                : .system(size: 12, weight: .regular)
+                            Text(item.isWindowlessApp ? DockPreviewStrings.text(.badgeNoWindow) : item.title)
+                                .font(pillFont)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
 
-                        if let cg = model.thumbnail, hasScreenRecording {
+                    // Thumbnail area: uncropped .scaledToFit(), concentric 18.2pt radius, eye.slash for min/hidden
+                    ZStack {
+                        imgShape.fill(Color.primary.opacity(0.05))
+
+                        if let cg = model.thumbnail, hasScreenRecording, !item.isWindowlessApp {
                             Image(decorative: cg, scale: 1.0)
                                 .resizable()
-                                .aspectRatio(contentMode: .fill)
-                                .frame(width: cardWidth - 12, height: previewHeight)
-                                .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.xs, style: .continuous))
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: size.width, maxHeight: size.height)
+                                .clipShape(imgShape)
+                                .opacity((item.isMinimized || item.isHidden) ? 0.65 : 1.0)
                         } else if let icon = model.appIcon {
                             Image(nsImage: icon)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
-                                .frame(width: 40, height: 40)
-                        }
-
-                        if hoverConfig.showTrafficLights && isHovered && !item.isWindowlessApp {
-                            VStack {
-                                HStack {
-                                    trafficLights(for: item)
-                                    Spacer()
-                                }
-                                Spacer()
-                            }
-                            .padding(5)
+                                .padding(24)
+                                .frame(maxWidth: size.width, maxHeight: size.height)
                         }
 
                         if item.isMinimized || item.isHidden {
-                            VStack {
-                                Spacer()
-                                HStack {
-                                    Text(DockPreviewStrings.text(item.isMinimized ? .badgeMinimized : .badgeHidden))
-                                        .font(.system(size: 9.5, weight: .semibold))
-                                        .foregroundStyle(tokens.textPrimary)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(tokens.surfaceCard.opacity(0.95)))
-                                    Spacer()
-                                }
-                            }
-                            .padding(5)
+                            Image(systemName: "eye.slash")
+                                .font(.system(size: 28, weight: .light))
+                                .foregroundStyle(.primary)
+                                .shadow(color: .black.opacity(0.35), radius: 2)
                         }
                     }
-                    .frame(width: cardWidth - 12, height: previewHeight)
-
-                    Text(item.title)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(tokens.textPrimary)
-                        .lineLimit(1)
-                        .frame(width: cardWidth - 12, alignment: .leading)
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(imgShape)
                 }
                 .padding(6)
-                .background(
-                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                        .fill(isHovered ? tokens.accentSoft : tokens.surfaceControl.opacity(0.45))
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
-                        .stroke(isHovered ? tokens.accent : tokens.borderSubtle, lineWidth: isHovered ? 1.5 : 1)
+                .background {
+                    ZStack {
+                        cardShape.fill(.ultraThinMaterial)
+                        if isHovered {
+                            cardShape.fill(Color.accentColor.opacity(0.40))
+                        }
+                    }
                 }
+                .overlay {
+                    cardShape.strokeBorder(
+                        isHovered ? Color.accentColor : Color.primary.opacity(0.10),
+                        lineWidth: isHovered ? 2.5 : 1.75
+                    )
+                }
+                .opacity(isHovered ? 1.0 : 0.78)
                 .overlay {
                     MiddleClickBridge(
                         isEnabled: hoverConfig.middleClickToClose && !item.isWindowlessApp,
@@ -331,255 +511,335 @@ struct DockWindowPopoverView: View {
                         onRightClickState: onContextMenuOpenChanged
                     )
                 }
-                .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous))
+                .contentShape(cardShape)
                 .onHover { inside in
-                    hoveredID = inside ? item.id : (hoveredID == item.id ? nil : hoveredID)
+                    withAnimation(.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.175)) {
+                        hoveredID = inside ? item.id : (hoveredID == item.id ? nil : hoveredID)
+                    }
                     onHoverItem(inside ? item : nil)
                 }
-                .onTapGesture {
-                    onFocus(item)
-                }
+                .onTapGesture { onFocus(item) }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { onFocus(item) }
-                .contextMenu {
-                    contextMenu(for: item)
-                }
+                .contextMenu { contextMenu(for: item) }
             }
         }
     }
 
     private var compactList: some View {
-        VStack(spacing: 3) {
+        let cardShape = RoundedRectangle(cornerRadius: DockDoorRadius.card, style: .continuous)
+        return VStack(spacing: 4) {
             ForEach(Array(items.prefix(12))) { model in
-                let item = model.item
-                let isHovered = (hoveredID == item.id)
+                compactRow(for: model, cardShape: cardShape)
+            }
+        }
+    }
 
-                HStack(spacing: 8) {
-                    if let icon = model.appIcon {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 18, height: 18)
-                    }
-                    Text(item.title)
-                        .font(.system(size: 12, weight: isHovered ? .semibold : .medium))
-                        .foregroundStyle(tokens.textPrimary)
-                        .lineLimit(1)
-                    Spacer(minLength: 10)
-                    if item.isMinimized {
-                        Text(DockPreviewStrings.text(.badgeMinimized))
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(tokens.textSecondary)
-                    }
-                    if isHovered && !item.isWindowlessApp {
-                        Button {
-                            onClose(item)
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundStyle(tokens.textSecondary)
-                                .frame(width: 24, height: 24)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(DockPreviewStrings.text(.ctxCloseWindow))
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .frame(minWidth: 260, maxWidth: 360)
-                .background(
-                    RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
-                        .fill(isHovered ? tokens.accentSoft : Color.clear)
+    private func compactRow(for model: CmdTabOverlayItemModel, cardShape: RoundedRectangle) -> some View {
+        let item = model.item
+        let isHovered = (hoveredID == item.id)
+        let isSpecial = item.isWindowlessApp || item.isMinimized || item.isHidden
+        let subtitle: String = {
+            if item.isWindowlessApp { return DockPreviewStrings.text(.badgeNoWindow) }
+            if item.isMinimized { return DockPreviewStrings.text(.badgeMinimized) }
+            if item.isHidden { return DockPreviewStrings.text(.badgeHidden) }
+            return item.title
+        }()
+        let subtitleFont: Font = isSpecial ? .system(size: 11).italic() : .system(size: 11)
+        let fillStrokeColor: Color = isHovered ? Color.accentColor : Color.primary.opacity(0.10)
+        let strokeWidth: CGFloat = isHovered ? 2.5 : 1.75
+
+        return HStack(spacing: 10) {
+            if let icon = model.appIcon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 32, height: 32)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.appName)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(subtitleFont)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            if hoverConfig.showTrafficLights {
+                DockTrafficLightCluster(
+                    isWindowless: item.isWindowlessApp,
+                    isMinimized: item.isMinimized,
+                    isFullscreen: item.isFullscreen,
+                    onQuit: { onQuit(item) },
+                    onClose: { onClose(item) },
+                    onMinimize: { onMinimize(item) },
+                    onFullscreen: { onToggleFullscreen(item) }
                 )
-                .overlay {
-                    MiddleClickBridge(
-                        isEnabled: hoverConfig.middleClickToClose && !item.isWindowlessApp,
-                        onMiddleClick: { onClose(item) },
-                        onRightClickState: onContextMenuOpenChanged
-                    )
-                }
-                .contentShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous))
-                .onHover { inside in
-                    hoveredID = inside ? item.id : (hoveredID == item.id ? nil : hoveredID)
-                    onHoverItem(inside ? item : nil)
-                }
-                .onTapGesture {
-                    onFocus(item)
-                }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { onFocus(item) }
-                .contextMenu {
-                    contextMenu(for: item)
-                }
             }
         }
-    }
-
-    private func trafficLights(for item: CmdTabWindowItem) -> some View {
-        HStack(spacing: 2) {
-            dotButton(color: Color(red: 1.0, green: 0.37, blue: 0.34), symbol: "xmark", label: DockPreviewStrings.text(.ctxCloseWindow)) {
-                onClose(item)
-            }
-            dotButton(color: Color(red: 1.0, green: 0.74, blue: 0.18), symbol: "minus", label: DockPreviewStrings.text(.ctxMinimize)) {
-                onMinimize(item)
-            }
-            dotButton(color: Color(red: 0.16, green: 0.78, blue: 0.25), symbol: "arrow.up.left.and.arrow.down.right", label: DockPreviewStrings.text(.ctxFullscreen)) {
-                onToggleFullscreen(item)
-            }
-        }
-        .padding(.horizontal, 3)
-        .background(Capsule().fill(Color.black.opacity(0.32)))
-    }
-
-    private func dotButton(color: Color, symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minWidth: 320, maxWidth: 320, minHeight: 48)
+        .background {
             ZStack {
-                Circle().fill(color).frame(width: 14, height: 14)
-                Image(systemName: symbol)
-                    .font(.system(size: 7.5, weight: .bold))
-                    .foregroundStyle(Color.black.opacity(0.80))
+                cardShape.fill(.ultraThinMaterial)
+                if isHovered {
+                    cardShape.fill(Color.accentColor.opacity(0.40))
+                }
             }
-            .frame(width: 24, height: 24)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        .overlay {
+            cardShape.strokeBorder(fillStrokeColor, lineWidth: strokeWidth)
+        }
+        .opacity(isHovered ? 1.0 : 0.78)
+        .overlay {
+            MiddleClickBridge(
+                isEnabled: hoverConfig.middleClickToClose && !item.isWindowlessApp,
+                onMiddleClick: { onClose(item) },
+                onRightClickState: onContextMenuOpenChanged
+            )
+        }
+        .contentShape(cardShape)
+        .onHover { inside in
+            withAnimation(.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.175)) {
+                hoveredID = inside ? item.id : (hoveredID == item.id ? nil : hoveredID)
+            }
+            onHoverItem(inside ? item : nil)
+        }
+        .onTapGesture { onFocus(item) }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onFocus(item) }
+        .contextMenu { contextMenu(for: item) }
     }
 
     @ViewBuilder
     private func contextMenu(for item: CmdTabWindowItem) -> some View {
-        Button(DockPreviewStrings.text(.ctxFocus)) {
-            onContextMenuOpenChanged(false)
-            onFocus(item)
-        }
+        Button(DockPreviewStrings.text(.ctxFocus)) { onContextMenuOpenChanged(false); onFocus(item) }
         if !item.isWindowlessApp {
-            Button(DockPreviewStrings.text(item.isMinimized ? .ctxRestore : .ctxMinimize)) {
-                onContextMenuOpenChanged(false)
-                onMinimize(item)
-            }
-            Button(DockPreviewStrings.text(item.isFullscreen ? .ctxExitFullscreen : .ctxFullscreen)) {
-                onContextMenuOpenChanged(false)
-                onToggleFullscreen(item)
-            }
+            Button(DockPreviewStrings.text(item.isMinimized ? .ctxRestore : .ctxMinimize)) { onContextMenuOpenChanged(false); onMinimize(item) }
+            Button(DockPreviewStrings.text(item.isFullscreen ? .ctxExitFullscreen : .ctxFullscreen)) { onContextMenuOpenChanged(false); onToggleFullscreen(item) }
         }
-        Button(DockPreviewStrings.text(item.isHidden ? .ctxShowApp : .ctxHideApp)) {
-            onContextMenuOpenChanged(false)
-            onToggleHide(item)
-        }
+        Button(DockPreviewStrings.text(item.isHidden ? .ctxShowApp : .ctxHideApp)) { onContextMenuOpenChanged(false); onToggleHide(item) }
         Divider()
         if !item.isWindowlessApp {
-            Button(DockPreviewStrings.text(.ctxCloseWindow)) {
-                onContextMenuOpenChanged(false)
-                onClose(item)
-            }
+            Button(DockPreviewStrings.text(.ctxCloseWindow)) { onContextMenuOpenChanged(false); onClose(item) }
         }
-        Button(DockPreviewStrings.text(.ctxQuitApp)) {
-            onContextMenuOpenChanged(false)
-            onQuit(item)
-        }
+        Button(DockPreviewStrings.text(.ctxQuitApp)) { onContextMenuOpenChanged(false); onQuit(item) }
         if NSEvent.modifierFlags.contains(.option) {
-            Button(DockPreviewStrings.text(.ctxForceQuitApp), role: .destructive) {
-                onContextMenuOpenChanged(false)
-                onForceQuit(item)
-            }
+            Button(DockPreviewStrings.text(.ctxForceQuitApp), role: .destructive) { onContextMenuOpenChanged(false); onForceQuit(item) }
         }
     }
 }
 
-// MARK: - 3. Folder Pop View
+// MARK: - 3. Folder Pop Popover (DockDoor 360pt 1-to-1)
 
 struct DockFolderPopoverView: View {
+    let folderURL: URL
     let folderTitle: String
+    let totalBytes: Int64
+    let canGoBack: Bool
     let items: [DockFolderItem]
-    @Binding var sortBy: DockFolderSortBy
+    let sortBy: DockFolderSortBy
+    let sortAscending: Bool
+    let showHidden: Bool
     let themeConfig: ThemeConfig
+    let onSelectSort: (DockFolderSortBy) -> Void
+    let onToggleDirection: () -> Void
+    let onToggleHidden: () -> Void
+    let onBack: () -> Void
+    let onOpenSubfolder: (URL, String) -> Void
     let onOpen: (URL) -> Void
     let onReveal: (URL) -> Void
     let onCopyPath: (URL) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    private var effectiveScheme: ColorScheme { themeConfig.preferredColorScheme ?? colorScheme }
-    private var tokens: SideClickTokens {
-        SideClickTokens.resolve(theme: themeConfig, colorScheme: effectiveScheme, contrast: contrast, reduceTransparency: reduceTransparency)
-    }
+    @State private var hoveredID: String?
+
+    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .short
+        return f
+    }()
 
     var body: some View {
-        DockGlassShell(themeConfig: themeConfig, padding: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "folder.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(tokens.accentText)
-                    Text(folderTitle)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(tokens.textPrimary)
-                        .lineLimit(1)
-                    Spacer()
+        DockGlassShell(themeConfig: themeConfig, cornerRadius: DockDoorRadius.container, padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                // Header (height 44pt: 38x38 native folder icon + title3 semibold + size summary + Open-in-Finder)
+                HStack(spacing: 12) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: folderURL.path))
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 38, height: 38)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(folderTitle)
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text("Folder – \(ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Button {
+                        onReveal(folderURL)
+                    } label: {
+                        Image(systemName: "arrow.up.forward.square")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 30, height: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(DockPreviewStrings.text(.folderReveal))
+                    .accessibilityLabel(DockPreviewStrings.text(.folderReveal))
                 }
+                .frame(height: 44)
 
-                // Sort pills (overflow-safe across all 8 languages, >= 24pt height)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) {
+                // Sort & Navigation Toolbar Pill Bar (cornerRadius 12, gray@0.12)
+                HStack(spacing: 6) {
+                    if canGoBack {
+                        Button(action: onBack) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 30, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(DockPreviewStrings.text(.cancelButton))
+                    }
+
+                    Menu {
                         ForEach(DockFolderSortBy.allCases) { opt in
-                            let selected = (sortBy == opt)
                             Button {
-                                sortBy = opt
+                                onSelectSort(opt)
                             } label: {
-                                Text(opt.localizedTitle)
-                                    .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
-                                    .foregroundStyle(selected ? tokens.onAccent : tokens.textSecondary)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 8)
-                                    .frame(minHeight: 24)
-                                    .background(Capsule().fill(selected ? tokens.accent : tokens.surfaceControl))
-                                    .contentShape(Capsule())
+                                if opt == sortBy {
+                                    Label(opt.localizedTitle, systemImage: "checkmark")
+                                } else {
+                                    Text(opt.localizedTitle)
+                                }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
-                    }
-                    Picker(DockPreviewStrings.text(.folderSortLabel), selection: $sortBy) {
-                        ForEach(DockFolderSortBy.allCases) { opt in
-                            Text(opt.localizedTitle).tag(opt)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: sortIconName(sortBy))
+                                .font(.caption.weight(.medium))
+                            Text(sortBy.localizedTitle)
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.down")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
                         }
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .padding(.horizontal, 6)
+                        .contentShape(Rectangle())
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                }
+                    .menuStyle(.borderlessButton)
 
+                    Button(action: onToggleDirection) {
+                        Image(systemName: sortAscending ? "arrow.up" : "arrow.down")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 30, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(DockPreviewStrings.text(.folderSortAscendingToggle))
+                    .accessibilityLabel(DockPreviewStrings.text(.folderSortAscendingToggle))
+
+                    Button(action: onToggleHidden) {
+                        Image(systemName: showHidden ? "eye" : "eye.slash")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(showHidden ? Color.accentColor : .primary)
+                            .frame(width: 30, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(DockPreviewStrings.text(.folderShowHiddenToggle))
+                    .accessibilityLabel(DockPreviewStrings.text(.folderShowHiddenToggle))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.gray.opacity(0.12)))
+
+                // Scrollable File List (height 336pt, gray@0.08, r=16, 18pt vertical edge fade)
                 if items.isEmpty {
-                    Text(DockPreviewStrings.text(.folderEmpty))
-                        .font(.system(size: 12))
-                        .foregroundStyle(tokens.textSecondary)
-                        .padding(.vertical, 12)
+                    VStack(spacing: 8) {
+                        Image(systemName: "folder")
+                            .font(.title2)
+                            .foregroundStyle(.secondary)
+                        Text(DockPreviewStrings.text(.folderEmpty))
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                    }
+                    .frame(width: 360, height: 220)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.gray.opacity(0.08)))
                 } else {
-                    ScrollView {
-                        VStack(spacing: 2) {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 6) {
                             ForEach(items) { item in
-                                HStack(spacing: 8) {
+                                let isHovered = (hoveredID == item.id)
+                                let rowShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                let relDate = item.modifiedAt == .distantPast
+                                    ? ""
+                                    : Self.relativeDateFormatter.localizedString(for: item.modifiedAt, relativeTo: Date())
+                                let subtitle = relDate.isEmpty ? item.kind : "\(item.kind) – \(relDate)"
+
+                                HStack(spacing: 10) {
                                     Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
                                         .resizable()
                                         .aspectRatio(contentMode: .fit)
-                                        .frame(width: 18, height: 18)
-                                    Text(item.name)
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(tokens.textPrimary)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 8)
-                                    Text(item.isDirectory ? item.kind : ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
-                                        .font(.system(size: 10.5).monospacedDigit())
-                                        .foregroundStyle(tokens.textSecondary)
+                                        .frame(width: 28, height: 28)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.name)
+                                            .font(.system(size: 13, weight: .medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Text(subtitle)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                    Spacer(minLength: 6)
+                                    if item.isDirectory {
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                    }
                                 }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .background(RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous).fill(tokens.surfaceControl.opacity(0.3)))
-                                .contentShape(Rectangle())
-                                .onTapGesture { onOpen(item.url) }
+                                .padding(.horizontal, 10)
+                                .frame(height: 48)
+                                .background(rowShape.fill(Color.gray.opacity(isHovered ? 0.24 : 0.14)))
+                                .overlay(rowShape.strokeBorder(Color.primary.opacity(isHovered ? 0.14 : 0.08), lineWidth: 1))
+                                .contentShape(rowShape)
+                                .onHover { inside in
+                                    withAnimation(.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.175)) {
+                                        hoveredID = inside ? item.id : (hoveredID == item.id ? nil : hoveredID)
+                                    }
+                                }
+                                .onTapGesture {
+                                    if item.isDirectory {
+                                        onOpenSubfolder(item.url, item.name)
+                                    } else {
+                                        onOpen(item.url)
+                                    }
+                                }
+                                .onDrag {
+                                    NSItemProvider(object: item.url as NSURL)
+                                }
                                 .accessibilityAddTraits(.isButton)
-                                .accessibilityAction { onOpen(item.url) }
+                                .accessibilityAction {
+                                    if item.isDirectory { onOpenSubfolder(item.url, item.name) } else { onOpen(item.url) }
+                                }
                                 .contextMenu {
                                     Button(DockPreviewStrings.text(.folderOpen)) { onOpen(item.url) }
                                     Button(DockPreviewStrings.text(.folderReveal)) { onReveal(item.url) }
@@ -587,18 +847,41 @@ struct DockFolderPopoverView: View {
                                 }
                             }
                         }
+                        .padding(8)
                     }
-                    .frame(width: 300, height: min(CGFloat(max(items.count, 1)) * 30, 260))
+                    .frame(width: 360, height: min(max(120, CGFloat(items.count) * 54 + 16), 336))
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.gray.opacity(0.08)))
+                    .mask {
+                        VStack(spacing: 0) {
+                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                        }
+                    }
                 }
             }
+            .frame(width: 360)
+        }
+    }
+
+    private func sortIconName(_ sort: DockFolderSortBy) -> String {
+        switch sort {
+        case .modified: return "calendar"
+        case .name: return "textformat.abc"
+        case .size: return "scalemass"
+        case .kind: return "doc"
         }
     }
 }
 
-// MARK: - 4. Media Controls & Opt-In Synced Lyrics Drawer View
+// MARK: - 4. Media Controls & Side-by-Side Synced Lyrics (DockDoor 1-to-1)
 
 struct DockMediaPopoverView: View {
+    let appName: String
+    let appIcon: NSImage?
     let track: DockMediaTrackState?
+    let artwork: NSImage?
+    let artworkAverageRGB: (r: Double, g: Double, b: Double)?
     let lyrics: [DockLyricLine]
     let isLoadingLyrics: Bool
     let allowOnlineLyrics: Bool
@@ -606,164 +889,361 @@ struct DockMediaPopoverView: View {
     let onPlayPause: () -> Void
     let onPrevious: () -> Void
     let onNext: () -> Void
+    let onSkipBackward15: () -> Void
+    let onSkipForward15: () -> Void
     let onSeek: (Double) -> Void
     let onRequestLyrics: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var showLyricsDrawer: Bool = false
+    @State private var showLyrics: Bool = false
+    @State private var artworkFlip: Double = 0
 
-    private var effectiveScheme: ColorScheme { themeConfig.preferredColorScheme ?? colorScheme }
-    private var tokens: SideClickTokens {
-        SideClickTokens.resolve(theme: themeConfig, colorScheme: effectiveScheme, contrast: contrast, reduceTransparency: reduceTransparency)
+    private var ambientColor: Color? {
+        guard let rgb = artworkAverageRGB else { return nil }
+        return Color(red: rgb.r, green: rgb.g, blue: rgb.b)
     }
 
     var body: some View {
-        DockGlassShell(themeConfig: themeConfig, padding: 14) {
+        DockGlassShell(
+            themeConfig: themeConfig,
+            cornerRadius: DockDoorRadius.container,
+            padding: 14,
+            ambientColor: ambientColor
+        ) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.sm, style: .continuous)
-                            .fill(tokens.accentSoft)
-                            .frame(width: 44, height: 44)
-                        Image(systemName: "music.note")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(tokens.accentText)
+                // Header
+                HStack(spacing: 6) {
+                    if let appIcon {
+                        Image(nsImage: appIcon)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 24, height: 24)
                     }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(track?.title ?? DockPreviewStrings.text(.mediaNothingPlaying))
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(tokens.textPrimary)
-                            .lineLimit(1)
-                        if let artist = track?.artist, !artist.isEmpty {
-                            Text(artist)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(tokens.textSecondary)
-                                .lineLimit(1)
-                        }
-                    }
-
-                    Spacer(minLength: 6)
-
-                    Button {
-                        let anim = SideClickTokens.Motion.resolve(
-                            showLyricsDrawer ? SideClickTokens.Motion.lyricsDrawerCollapse : SideClickTokens.Motion.lyricsDrawerExpand,
-                            reduceMotion: reduceMotion
-                        )
-                        if let anim {
-                            withAnimation(anim) { showLyricsDrawer.toggle() }
-                        } else {
-                            showLyricsDrawer.toggle()
-                        }
-                        if showLyricsDrawer && allowOnlineLyrics && lyrics.isEmpty {
-                            onRequestLyrics()
-                        }
-                    } label: {
-                        Text(DockPreviewStrings.text(.mediaLyricsButton))
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(showLyricsDrawer ? tokens.onAccent : tokens.textSecondary)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 24)
-                            .background(Capsule().fill(showLyricsDrawer ? tokens.accent : tokens.surfaceControl))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if let track, track.durationSeconds > 1 {
-                    Slider(
-                        value: Binding(
-                            get: { min(max(track.positionSeconds, 0), track.durationSeconds) },
-                            set: { onSeek($0) }
-                        ),
-                        in: 0...track.durationSeconds
-                    )
-                    .tint(tokens.accent)
-                }
-
-                HStack(spacing: 18) {
-                    Spacer()
-                    Button(action: onPrevious) {
-                        Image(systemName: "backward.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(tokens.textPrimary)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(DockPreviewStrings.text(.mediaPrevious))
-
-                    Button(action: onPlayPause) {
-                        Image(systemName: track?.isPlaying == true ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 28))
-                            .foregroundStyle(tokens.accent)
-                            .frame(width: 32, height: 32)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(DockPreviewStrings.text(.mediaPlayPause))
-
-                    Button(action: onNext) {
-                        Image(systemName: "forward.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(tokens.textPrimary)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(DockPreviewStrings.text(.mediaNext))
+                    Text(appName)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                     Spacer()
                 }
 
-                if showLyricsDrawer {
-                    SCHairlineDivider(tokens: tokens)
-                    lyricsSection
+                HStack(alignment: .center, spacing: showLyrics ? 20 : 0) {
+                    if showLyrics {
+                        expandedMediaColumn
+                            .frame(width: 250)
+                        syncedLyricsPane
+                            .frame(width: 180, height: 300)
+                    } else {
+                        compactMediaColumn
+                            .frame(width: 280)
+                    }
                 }
             }
-            .frame(width: 288)
+        }
+        .onChange(of: track?.cacheKey) { _ in
+            guard !reduceMotion else { return }
+            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.30)) {
+                artworkFlip += 360
+            }
         }
     }
 
-    @ViewBuilder
-    private var lyricsSection: some View {
-        if !allowOnlineLyrics {
-            Text(DockPreviewStrings.text(.mediaLyricsOffNote))
-                .font(.system(size: 11))
-                .foregroundStyle(tokens.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if isLoadingLyrics {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(DockPreviewStrings.text(.mediaLyricsLoading))
-                    .font(.system(size: 11))
-                    .foregroundStyle(tokens.textSecondary)
-            }
-        } else if lyrics.isEmpty {
-            Text(DockPreviewStrings.text(.mediaLyricsNotFound))
-                .font(.system(size: 11))
-                .foregroundStyle(tokens.textSecondary)
-        } else {
-            let elapsed = track?.positionSeconds ?? 0
-            let activeIdx = DockPreviewGeometryEngine.activeLineIndex(in: lyrics, at: elapsed)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(lyrics.enumerated()), id: \.element.id) { idx, line in
-                        Text(line.text)
-                            .font(.system(size: idx == activeIdx ? 12 : 11, weight: idx == activeIdx ? .semibold : .regular))
-                            .foregroundStyle(idx == activeIdx ? tokens.textPrimary : tokens.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+    private var compactMediaColumn: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                artworkBox(size: 55, cornerRadius: 6, shadow: false)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track?.title ?? DockPreviewStrings.text(.mediaNothingPlaying))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if let artist = track?.artist, !artist.isEmpty {
+                        Text(artist)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 0)
             }
-            .frame(maxHeight: 120)
+            .frame(height: 55)
+
+            progressBarRow
+            playbackButtonsRow(spacing: 18)
+
+            HStack {
+                Spacer()
+                lyricsToggleButton
+            }
         }
+    }
+
+    private var expandedMediaColumn: some View {
+        VStack(alignment: .center, spacing: 12) {
+            artworkBox(size: 150, cornerRadius: 12, shadow: true)
+            VStack(spacing: 3) {
+                Text(track?.title ?? DockPreviewStrings.text(.mediaNothingPlaying))
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let artist = track?.artist, !artist.isEmpty {
+                    Text(artist)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            progressBarRow
+            playbackButtonsRow(spacing: 12)
+            HStack {
+                Spacer()
+                lyricsToggleButton
+            }
+        }
+    }
+
+    private func artworkBox(size: CGFloat, cornerRadius: CGFloat, shadow: Bool) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(Color.secondary.opacity(0.15))
+            if let artwork {
+                Image(nsImage: artwork)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: size * 0.45, weight: .medium))
+                    .foregroundStyle(Color.secondary.opacity(0.70))
+            }
+        }
+        .frame(width: size, height: size)
+        .shadow(color: shadow ? .black.opacity(0.20) : .clear, radius: 8, y: 4)
+        .rotation3DEffect(.degrees(artworkFlip), axis: (x: 0, y: 1, z: 0))
+    }
+
+    private var progressBarRow: some View {
+        Group {
+            if let track, track.durationSeconds > 1 {
+                TimelineView(.periodic(from: .now, by: track.isPlaying ? 0.5 : 2.0)) { _ in
+                    let pos = min(max(track.positionSeconds, 0), track.durationSeconds)
+                    let rem = max(0, track.durationSeconds - pos)
+                    HStack(spacing: 8) {
+                        Text(Self.formatTime(pos))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        DockMediaProgressBar(
+                            progress: pos / track.durationSeconds,
+                            onSeekRatio: { ratio in
+                                onSeek(ratio * track.durationSeconds)
+                            }
+                        )
+                        Text("-\(Self.formatTime(rem))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private func playbackButtonsRow(spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            Spacer(minLength: 0)
+            MediaGlyphButton(symbol: "backward.fill", size: 14, label: DockPreviewStrings.text(.mediaPrevious), action: onPrevious)
+            MediaGlyphButton(symbol: "gobackward.15", size: 18, label: "-15s", action: onSkipBackward15)
+            MediaGlyphButton(
+                symbol: track?.isPlaying == true ? "pause.fill" : "play.fill",
+                size: 22,
+                label: DockPreviewStrings.text(.mediaPlayPause),
+                action: onPlayPause
+            )
+            MediaGlyphButton(symbol: "goforward.15", size: 18, label: "+15s", action: onSkipForward15)
+            MediaGlyphButton(symbol: "forward.fill", size: 14, label: DockPreviewStrings.text(.mediaNext), action: onNext)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var lyricsToggleButton: some View {
+        Button {
+            let anim = SideClickTokens.Motion.resolve(
+                showLyrics ? SideClickTokens.Motion.lyricsDrawerCollapse : SideClickTokens.Motion.lyricsDrawerExpand,
+                reduceMotion: reduceMotion
+            )
+            if let anim {
+                withAnimation(anim) { showLyrics.toggle() }
+            } else {
+                showLyrics.toggle()
+            }
+            if showLyrics && allowOnlineLyrics && lyrics.isEmpty {
+                onRequestLyrics()
+            }
+        } label: {
+            Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(showLyrics ? Color.accentColor : .secondary)
+                .frame(width: 28, height: 24)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(showLyrics ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.06)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(DockPreviewStrings.text(.mediaLyricsButton))
+    }
+
+    private var syncedLyricsPane: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return ZStack {
+            shape.fill(.ultraThinMaterial.opacity(0.25))
+            if !allowOnlineLyrics {
+                Text(DockPreviewStrings.text(.mediaLyricsOffNote))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(12)
+            } else if isLoadingLyrics {
+                VStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(DockPreviewStrings.text(.mediaLyricsLoading))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else if lyrics.isEmpty {
+                Text(DockPreviewStrings.text(.mediaLyricsNotFound))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(12)
+            } else {
+                let elapsed = track?.positionSeconds ?? 0
+                let activeIdx = DockPreviewGeometryEngine.activeLineIndex(in: lyrics, at: elapsed)
+                let activeID = activeIdx.map { lyrics[$0].id }
+
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 10) {
+                            Spacer().frame(height: 90)
+                            ForEach(Array(lyrics.enumerated()), id: \.element.id) { idx, line in
+                                let isActive = (idx == activeIdx)
+                                Text(line.text)
+                                    .font(.title3.weight(.bold))
+                                    .multilineTextAlignment(.center)
+                                    .foregroundStyle(.primary)
+                                    .opacity(isActive ? 1.0 : 0.40)
+                                    .scaleEffect(isActive && !reduceMotion ? 1.08 : 1.0)
+                                    .padding(.horizontal, isActive ? 10 : 8)
+                                    .id(line.id)
+                            }
+                            Spacer().frame(height: 90)
+                        }
+                    }
+                    .onChange(of: activeID) { target in
+                        guard let target else { return }
+                        if reduceMotion {
+                            proxy.scrollTo(target, anchor: .center)
+                        } else {
+                            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.45)) {
+                                proxy.scrollTo(target, anchor: .center)
+                            }
+                        }
+                    }
+                }
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 45)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 45)
+                    }
+                }
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+    }
+
+    private static func formatTime(_ secs: Double) -> String {
+        let total = max(0, Int(secs.rounded()))
+        return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
 
-// MARK: - 5. Calendar Agenda Popover View
+private struct DockMediaProgressBar: View {
+    let progress: Double
+    let onSeekRatio: (Double) -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(1, geo.size.width)
+            let clamped = min(max(progress, 0), 1)
+            let trackH: CGFloat = isHovered ? 8 : 6
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.secondary.opacity(0.40))
+                    .frame(height: trackH)
+                Capsule()
+                    .fill(Color.primary.opacity(0.82))
+                    .frame(width: w * clamped, height: trackH)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onEnded { value in
+                        onSeekRatio(min(max(value.location.x / w, 0), 1))
+                    }
+            )
+            .onHover { hovering in
+                withAnimation(.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.15)) {
+                    isHovered = hovering
+                }
+            }
+        }
+        .frame(height: 20)
+    }
+}
+
+private struct MediaGlyphButton: View {
+    let symbol: String
+    let size: CGFloat
+    let label: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @State private var isPressed = false
+
+    var body: some View {
+        Image(systemName: symbol)
+            .symbolRenderingMode(.hierarchical)
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(.primary)
+            .frame(width: 28, height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 8.4, style: .continuous)
+                    .fill(isHovered ? Color.primary.opacity(0.08) : .clear)
+                    .padding(-3)
+            )
+            .scaleEffect(isPressed ? 0.88 : 1.0)
+            .opacity(isPressed ? 0.70 : 1.0)
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in isPressed = true }
+                    .onEnded { _ in
+                        isPressed = false
+                        action()
+                    }
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+    }
+}
+
+// MARK: - 5. Calendar Agenda Popover (DockDoor 300pt, 60pt r=16 Cards)
 
 struct DockCalendarPopoverView: View {
     let authStatus: DockCalendarAuthStatus
@@ -772,14 +1252,6 @@ struct DockCalendarPopoverView: View {
     let onRequestAccess: () -> Void
     let onJoinMeeting: (URL) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    private var effectiveScheme: ColorScheme { themeConfig.preferredColorScheme ?? colorScheme }
-    private var tokens: SideClickTokens {
-        SideClickTokens.resolve(theme: themeConfig, colorScheme: effectiveScheme, contrast: contrast, reduceTransparency: reduceTransparency)
-    }
-
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.timeStyle = .short
@@ -787,68 +1259,129 @@ struct DockCalendarPopoverView: View {
         return f
     }()
 
+    private static let dayHeaderFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEEE, MMM d"
+        return f
+    }()
+
     var body: some View {
-        DockGlassShell(themeConfig: themeConfig, padding: 14) {
-            VStack(alignment: .leading, spacing: 8) {
+        DockGlassShell(themeConfig: themeConfig, cornerRadius: DockDoorRadius.container, padding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 6) {
                     Image(systemName: "calendar")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(tokens.accentText)
-                    Text(DockPreviewStrings.text(.calendarSectionTitle))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(tokens.textPrimary)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.red)
+                        .frame(width: 24, height: 24)
+                    Text(Self.dayHeaderFormatter.string(from: Date()))
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
                     Spacer()
                 }
 
                 if authStatus != .authorized {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(spacing: 10) {
+                        Image(systemName: "calendar.badge.exclamationmark")
+                            .font(.largeTitle.weight(.light))
+                            .foregroundStyle(.secondary)
                         Text(authStatus == .denied
                              ? DockPreviewStrings.text(.calendarAuthDenied)
                              : DockPreviewStrings.text(.calendarAuthNeeded))
-                            .font(.system(size: 12))
-                            .foregroundStyle(tokens.textSecondary)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
                         if authStatus == .notDetermined {
                             Button(DockPreviewStrings.text(.calendarGrantButton), action: onRequestAccess)
-                                .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
                         }
                     }
-                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 140)
                 } else if events.isEmpty {
-                    Text(DockPreviewStrings.text(.calendarNoEvents))
-                        .font(.system(size: 12))
-                        .foregroundStyle(tokens.textSecondary)
-                        .padding(.vertical, 8)
+                    VStack(spacing: 8) {
+                        Image(systemName: "calendar.badge.checkmark")
+                            .font(.largeTitle.weight(.light))
+                            .foregroundStyle(.secondary)
+                        Text(DockPreviewStrings.text(.calendarNoEvents))
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 140)
                 } else {
-                    VStack(spacing: 6) {
-                        ForEach(events) { ev in
-                            HStack(alignment: .center, spacing: 8) {
-                                Circle()
-                                    .fill(tokens.accent)
-                                    .frame(width: 7, height: 7)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(ev.title)
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(tokens.textPrimary)
-                                        .lineLimit(1)
-                                    Text(ev.isAllDay
-                                         ? DockPreviewStrings.text(.calendarAllDayBadge)
-                                         : "\(Self.timeFormatter.string(from: ev.startDate)) – \(Self.timeFormatter.string(from: ev.endDate))")
-                                        .font(.system(size: 10.5).monospacedDigit())
-                                        .foregroundStyle(tokens.textSecondary)
-                                }
-                                Spacer(minLength: 6)
-                                if let url = ev.meetingURL {
-                                    Button(DockPreviewStrings.text(.calendarJoinButton)) {
-                                        onJoinMeeting(url)
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 10) {
+                            ForEach(events) { ev in
+                                let rowShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                let barColor = Color(hex: ev.calendarHex) ?? Color.accentColor
+
+                                HStack(alignment: .center, spacing: 10) {
+                                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                        .fill(barColor)
+                                        .frame(width: 3, height: 34)
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(ev.title)
+                                            .font(.system(size: 13, weight: .medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text(ev.isAllDay
+                                             ? DockPreviewStrings.text(.calendarAllDayBadge)
+                                             : "\(Self.timeFormatter.string(from: ev.startDate)) – \(Self.timeFormatter.string(from: ev.endDate))")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        if let loc = ev.location, !loc.isEmpty {
+                                            HStack(spacing: 3) {
+                                                Image(systemName: "location.fill")
+                                                    .font(.system(size: 8.5))
+                                                    .foregroundStyle(.tertiary)
+                                                Text(loc)
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.tertiary)
+                                                    .lineLimit(1)
+                                            }
+                                        }
                                     }
-                                    .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+
+                                    Spacer(minLength: 6)
+
+                                    if let url = ev.meetingURL {
+                                        Button(DockPreviewStrings.text(.calendarJoinButton)) {
+                                            onJoinMeeting(url)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Capsule().fill(Color.accentColor))
+                                    }
                                 }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .frame(minHeight: 60)
+                                .background(rowShape.fill(Color.gray.opacity(0.14)))
+                                .overlay(rowShape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
                             }
                         }
                     }
+                    .frame(maxHeight: 420)
                 }
             }
-            .frame(width: 288)
+            .frame(width: 300)
         }
+    }
+}
+
+private extension Color {
+    init?(hex: String) {
+        let trimmed = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard trimmed.count == 6, let int = UInt64(trimmed, radix: 16) else { return nil }
+        let r = Double((int >> 16) & 0xFF) / 255.0
+        let g = Double((int >> 8) & 0xFF) / 255.0
+        let b = Double(int & 0xFF) / 255.0
+        self.init(red: r, green: g, blue: b)
     }
 }

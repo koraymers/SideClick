@@ -298,7 +298,7 @@ public struct CmdTabControlsConfig: Codable, Equatable, Sendable {
         mouseHoverEnabled: Bool = true,
         scrollWheelEnabled: Bool = true,
         actionKeysEnabled: Bool = true,
-        showSearchHint: Bool = true,
+        showSearchHint: Bool = false,
         cursorFollowFocus: CmdTabCursorFollowFocus = .never,
         middleClickToClose: Bool = true
     ) {
@@ -324,7 +324,7 @@ public struct CmdTabControlsConfig: Codable, Equatable, Sendable {
         self.mouseHoverEnabled = try c.decodeIfPresent(Bool.self, forKey: .mouseHoverEnabled) ?? true
         self.scrollWheelEnabled = try c.decodeIfPresent(Bool.self, forKey: .scrollWheelEnabled) ?? true
         self.actionKeysEnabled = try c.decodeIfPresent(Bool.self, forKey: .actionKeysEnabled) ?? true
-        self.showSearchHint = try c.decodeIfPresent(Bool.self, forKey: .showSearchHint) ?? true
+        self.showSearchHint = try c.decodeIfPresent(Bool.self, forKey: .showSearchHint) ?? false
         self.cursorFollowFocus = try c.decodeIfPresent(CmdTabCursorFollowFocus.self, forKey: .cursorFollowFocus) ?? .never
         self.middleClickToClose = try c.decodeIfPresent(Bool.self, forKey: .middleClickToClose) ?? true
     }
