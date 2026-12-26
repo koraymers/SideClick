@@ -3,8 +3,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
-VERSION="${VERSION:-2.1.2}"
-BUILD_NUMBER="${BUILD_NUMBER:-29}"
+VERSION="${VERSION:-2.2.0}"
+BUILD_NUMBER="${BUILD_NUMBER:-30}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
@@ -37,9 +37,13 @@ cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
 chmod +x "${MACOS_DIR}/${APP_NAME}"
 
 # Info.plist kopyala ve surum bilgilerini guncelle
+if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ ! "${BUILD_NUMBER}" =~ ^[0-9]+$ ]]; then
+    echo "HATA: Gecersiz VERSION (${VERSION}) veya BUILD_NUMBER (${BUILD_NUMBER})" >&2
+    exit 1
+fi
 cp "${ROOT_DIR}/Resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "${CONTENTS_DIR}/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${CONTENTS_DIR}/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString \"${VERSION}\"" "${CONTENTS_DIR}/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion \"${BUILD_NUMBER}\"" "${CONTENTS_DIR}/Info.plist"
 
 # Baslangic sablonlarini paket icine kopyala (Resources/Templates)
 if [[ -d "${ROOT_DIR}/Resources/Templates" ]]; then
@@ -50,6 +54,11 @@ fi
 # Logitech marka logosunu paket icine kopyala
 if [[ -f "${ROOT_DIR}/Resources/logitech-logo.png" ]]; then
     cp "${ROOT_DIR}/Resources/logitech-logo.png" "${RESOURCES_DIR}/logitech-logo.png"
+fi
+
+# AppleScript sozlugunu paket icine kopyala (SideClick.sdef)
+if [[ -f "${ROOT_DIR}/Resources/SideClick.sdef" ]]; then
+    cp "${ROOT_DIR}/Resources/SideClick.sdef" "${RESOURCES_DIR}/SideClick.sdef"
 fi
 
 # SPM kaynak paketlerini kopyala (orn. PermissionFlow_PermissionFlow.bundle)

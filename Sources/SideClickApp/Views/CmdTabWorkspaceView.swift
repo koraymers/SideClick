@@ -1,0 +1,1321 @@
+import AppKit
+import Carbon.HIToolbox
+import SideClickCore
+import SwiftUI
+
+private enum CmdTabSubtab: String, CaseIterable, Identifiable {
+    case shortcuts
+    case appearance
+    case exceptions
+    case permissions
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .shortcuts: return CmdTabStrings.text(.subtabShortcuts)
+        case .appearance: return CmdTabStrings.text(.subtabAppearance)
+        case .exceptions: return CmdTabStrings.text(.subtabExceptions)
+        case .permissions: return CmdTabStrings.text(.subtabPermissions)
+        }
+    }
+}
+
+/// SideClick Studio v2.0 Workspace for clean-room native Cmd+Tab Window Switcher.
+/// Zero `Form {}`, 100% tokenized Light/Dark, 8-language jargon-free copy.
+struct CmdTabWorkspaceView: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject var runtime: CmdTabRuntime
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    @State private var selectedSubtab: CmdTabSubtab = .shortcuts
+    @State private var showResetConfirm: Bool = false
+    @State private var showAppPickerSheet: Bool = false
+    @State private var recordingSlotID: UUID?
+    @State private var keyRecordMonitor: Any?
+
+    private var tokens: SideClickTokens {
+        SideClickTokens.resolve(
+            theme: appState.config.theme,
+            colorScheme: colorScheme,
+            contrast: contrast
+        )
+    }
+
+    private var cCfg: CmdTabConfig { appState.config.cmdTab }
+
+    private var statusPresentation: (title: String, color: Color, textColor: Color) {
+        if !appState.permissionStatus.minimumGranted {
+            return (CmdTabStrings.text(.statusSetupNeeded), tokens.statusWarning, tokens.statusWarningText)
+        }
+        if appState.config.isPaused {
+            return (CmdTabStrings.text(.statusPaused), tokens.textMuted, tokens.textSecondary)
+        }
+        if cCfg.isEnabled {
+            return (CmdTabStrings.text(.statusActive), tokens.statusPositive, tokens.statusPositiveText)
+        }
+        return (CmdTabStrings.text(.statusOff), tokens.textMuted, tokens.textSecondary)
+    }
+
+    private var shouldShowScreenRecBanner: Bool {
+        guard cCfg.isEnabled else { return false }
+        let needsPreviews = (cCfg.appearance.style == .thumbnails) || cCfg.appearance.previewSelectedWindow
+        return needsPreviews && runtime.screenRecordingStatus == .notGranted
+    }
+
+    var body: some View {
+        let status = statusPresentation
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                // Header
+                SCWorkspaceHeader(
+                    title: CmdTabStrings.text(.workspaceTitle),
+                    subtitle: CmdTabStrings.text(.workspaceSubtitle),
+                    tokens: tokens
+                ) {
+                    HStack(spacing: 10) {
+                        Button(CmdTabStrings.text(.testButton)) {
+                            appState.cmdTabRuntime.summonPreview()
+                        }
+                        .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+
+                        if !appState.permissionStatus.minimumGranted {
+                            Button {
+                                SideClickPermissionFlowBridge.shared.requestAccessibility()
+                            } label: {
+                                SCStatusPill(
+                                    title: status.title,
+                                    color: status.color,
+                                    textColor: status.textColor,
+                                    tokens: tokens
+                                )
+                                .frame(minHeight: 24)
+                                .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .help(L10n.text(.mappingsOpenPermissions))
+                            .accessibilityHint(L10n.text(.mappingsOpenPermissions))
+                        } else {
+                            SCStatusPill(
+                                title: status.title,
+                                color: status.color,
+                                textColor: status.textColor,
+                                tokens: tokens
+                            )
+                        }
+
+                        Toggle("", isOn: Binding(
+                            get: { cCfg.isEnabled },
+                            set: { on in appState.updateCmdTabConfig { $0.isEnabled = on } }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .accessibilityLabel(CmdTabStrings.text(.enableToggle))
+                    }
+                }
+
+                // Just-in-Time Screen Recording Banner (only when thumbnails/preview active & not granted)
+                if shouldShowScreenRecBanner {
+                    screenRecordingBanner
+                }
+
+                // Live miniature HUD preview
+                livePreviewCard
+
+                // Subtab Switcher
+                ViewThatFits(in: .horizontal) {
+                    SCSegmentedPillSwitch(
+                        options: CmdTabSubtab.allCases,
+                        selection: $selectedSubtab,
+                        tokens: tokens,
+                        titleProvider: { $0.title }
+                    )
+                    Picker(CmdTabStrings.text(.workspaceTitle), selection: $selectedSubtab) {
+                        ForEach(CmdTabSubtab.allCases) { tab in
+                            Text(tab.title).tag(tab)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                }
+
+                // Subtab Body
+                switch selectedSubtab {
+                case .shortcuts:
+                    shortcutsAndControlsTab
+                case .appearance:
+                    appearanceTab
+                case .exceptions:
+                    exceptionsTab
+                case .permissions:
+                    permissionsTab
+                }
+            }
+            .padding(.horizontal, 36)
+            .padding(.top, 24)
+            .padding(.bottom, 28)
+            .frame(maxWidth: 920)
+            .frame(maxWidth: .infinity)
+        }
+        .onAppear {
+            appState.cmdTabRuntime.refreshPermissions()
+        }
+        .onDisappear {
+            stopShortcutRecording()
+        }
+        .alert(CmdTabStrings.text(.resetConfirmTitle), isPresented: $showResetConfirm) {
+            Button(CmdTabStrings.text(.cancelButton), role: .cancel) {}
+            Button(CmdTabStrings.text(.resetDefaults), role: .destructive) {
+                appState.resetCmdTabToDefaults()
+            }
+        } message: {
+            Text(CmdTabStrings.text(.resetConfirmBody))
+        }
+        .sheet(isPresented: $showAppPickerSheet) {
+            CmdTabAppPickerSheet(
+                existingBundleIDs: Set(cCfg.exceptions.map { $0.bundleIdentifier.lowercased() }),
+                tokens: tokens,
+                onSelect: { bundleID, displayName in
+                    appState.updateCmdTabConfig { cfg in
+                        cfg.exceptions.append(
+                            CmdTabAppException(bundleIdentifier: bundleID, displayName: displayName, hidePolicy: .always)
+                        )
+                    }
+                    showAppPickerSheet = false
+                },
+                onCancel: {
+                    showAppPickerSheet = false
+                }
+            )
+        }
+    }
+
+    // MARK: - Just-in-Time Screen Recording Banner
+
+    private var screenRecordingBanner: some View {
+        SCSectionCard(tokens: tokens, padding: 16) {
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: "rectangle.dashed.badge.record")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(tokens.statusWarningText)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(CmdTabStrings.text(.screenRecBannerTitle))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(tokens.textPrimary)
+                    Text(CmdTabStrings.text(.screenRecBannerBody))
+                        .font(.system(size: 12))
+                        .foregroundStyle(tokens.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 8) {
+                    Button(CmdTabStrings.text(.screenRecSkipButton)) {
+                        appState.updateCmdTabConfig { $0.screenRecordingSkipped = true }
+                    }
+                    .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+
+                    Button(CmdTabStrings.text(.screenRecGrantButton)) {
+                        SideClickPermissionFlowBridge.shared.requestScreenRecording()
+                    }
+                    .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
+                }
+            }
+        }
+    }
+
+    // MARK: - Live Miniature HUD Preview
+
+    private var livePreviewCard: some View {
+        let samples = [
+            CmdTabWindowItem(windowID: 1, ownerPID: 1, bundleIdentifier: "com.apple.Safari", appName: "Safari", title: "SideClick — Releases", spaceNumber: 1),
+            CmdTabWindowItem(windowID: 2, ownerPID: 2, bundleIdentifier: "com.microsoft.VSCode", appName: "VS Code", title: "CmdTabEngine.swift", spaceNumber: 1, isFullscreen: false),
+            CmdTabWindowItem(windowID: 3, ownerPID: 3, bundleIdentifier: "com.apple.finder", appName: "Finder", title: "Applications", spaceNumber: 2, isMinimized: true)
+        ]
+        let models = samples.enumerated().map { _, item in
+            let symbol = item.bundleIdentifier.contains("Safari") ? "safari.fill"
+                : (item.bundleIdentifier.contains("VSCode") ? "chevron.left.forwardslash.chevron.right" : "folder.fill")
+            let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: item.appName)
+            return CmdTabOverlayItemModel(item: item, appIcon: icon, thumbnail: nil)
+        }
+
+        return SCSectionCard(tokens: tokens, padding: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    SCSectionOverline(title: CmdTabStrings.text(.livePreviewTitle), tokens: tokens)
+                    Spacer()
+                    Text(cCfg.appearance.style.localizedTitle)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(tokens.textMuted)
+                }
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: tokens.isDark
+                                    ? [Color(red: 0.14, green: 0.15, blue: 0.24), Color(red: 0.10, green: 0.12, blue: 0.18)]
+                                    : [Color(red: 0.87, green: 0.90, blue: 0.97), Color(red: 0.93, green: 0.91, blue: 0.96)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(minHeight: 168)
+
+                    CmdTabOverlayView(
+                        items: models,
+                        selectedIndex: 1,
+                        isSearching: false,
+                        searchQuery: .constant(""),
+                        appearance: CmdTabAppearanceConfig(
+                            style: cCfg.appearance.style,
+                            size: .small,
+                            theme: cCfg.appearance.theme,
+                            showOnScreen: cCfg.appearance.showOnScreen,
+                            titleDisplay: cCfg.appearance.titleDisplay,
+                            titleTruncation: cCfg.appearance.titleTruncation,
+                            showStatusIcons: cCfg.appearance.showStatusIcons,
+                            showSpaceBadges: cCfg.appearance.showSpaceBadges,
+                            showTrafficLightsOnHover: cCfg.appearance.showTrafficLightsOnHover,
+                            previewSelectedWindow: false,
+                            fadeOutAnimation: false,
+                            windowDisplayDelayMs: 0
+                        ),
+                        controls: cCfg.controls,
+                        themeConfig: appState.config.theme,
+                        hasScreenRecording: false,
+                        onSelectIndex: { _ in },
+                        onActivateIndex: { _ in },
+                        onCloseItem: { _ in },
+                        onMinimizeItem: { _ in },
+                        onToggleFullscreenItem: { _ in },
+                        onToggleHideItem: { _ in },
+                        onQuitItem: { _ in },
+                        onForceQuitItem: { _ in },
+                        onContextMenuOpenChanged: { _ in },
+                        onDismiss: {},
+                        onClearSearch: {}
+                    )
+                    .allowsHitTesting(false)
+                    .scaleEffect(0.84)
+                }
+                .clipped()
+            }
+        }
+    }
+
+    // MARK: - Subtab 1: Shortcuts & Controls
+
+    private var shortcutsAndControlsTab: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            // Native Command+Tab Override
+            // Native Command+Tab 3-way Mode (Off | Enhance | Replace)
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(CmdTabStrings.text(.nativeModeTitle))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(tokens.textPrimary)
+                        Text(CmdTabStrings.text(.nativeModeSubtitle))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(tokens.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    let modeBinding = Binding<CmdTabNativeMode>(
+                        get: { cCfg.nativeMode },
+                        set: { mode in
+                            let safeMode: CmdTabNativeMode = (mode == .replace && !runtime.canOverrideNativeCommandTab) ? .off : mode
+                            appState.updateCmdTabConfig { $0.nativeMode = safeMode }
+                        }
+                    )
+
+                    ViewThatFits(in: .horizontal) {
+                        SCSegmentedPillSwitch(
+                            options: CmdTabNativeMode.allCases,
+                            selection: modeBinding,
+                            tokens: tokens,
+                            titleProvider: { $0.localizedTitle }
+                        )
+                        Picker(CmdTabStrings.text(.nativeModeTitle), selection: modeBinding) {
+                            ForEach(CmdTabNativeMode.allCases) { mode in
+                                Text(mode.localizedTitle).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                    }
+
+                    if cCfg.nativeMode == .enhance {
+                        SCHairlineDivider(tokens: tokens)
+                        SCSettingRow(
+                            title: CmdTabStrings.text(.stripPositionLabel),
+                            subtitle: nil,
+                            tokens: tokens
+                        ) {
+                            let posBinding = Binding<CmdTabStripPosition>(
+                                get: { cCfg.enhancementStripPosition },
+                                set: { pos in appState.updateCmdTabConfig { $0.enhancementStripPosition = pos } }
+                            )
+                            ViewThatFits(in: .horizontal) {
+                                SCSegmentedPillSwitch(
+                                    options: CmdTabStripPosition.allCases,
+                                    selection: posBinding,
+                                    tokens: tokens,
+                                    titleProvider: { $0.localizedTitle }
+                                )
+                                Picker(CmdTabStrings.text(.stripPositionLabel), selection: posBinding) {
+                                    ForEach(CmdTabStripPosition.allCases) { pos in
+                                        Text(pos.localizedTitle).tag(pos)
+                                    }
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.menu)
+                            }
+                        }
+                    }
+
+                    Text(CmdTabStrings.text(.overrideCmdTabSafetyNote))
+                        .font(.system(size: 11))
+                        .foregroundStyle(tokens.textMuted)
+                }
+            }
+
+            // Trigger Shortcuts
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        SCSectionOverline(title: CmdTabStrings.text(.shortcutSlotsTitle), tokens: tokens)
+                        Spacer()
+                        if cCfg.shortcuts.count < CmdTabConfig.maxShortcuts {
+                            Button {
+                                appState.updateCmdTabConfig { cfg in
+                                    cfg.shortcuts.append(
+                                        CmdTabShortcutSlot(
+                                            name: "\(CmdTabStrings.text(.shortcutSlotDefaultName)) \(cfg.shortcuts.count + 1)",
+                                            isEnabled: true,
+                                            trigger: KeyCombo(keyCode: UInt16(kVK_Space), modifiers: [.option, .shift])
+                                        )
+                                    )
+                                }
+                            } label: {
+                                Label(CmdTabStrings.text(.addShortcutButton), systemImage: "plus")
+                            }
+                            .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                        }
+                    }
+
+                    ForEach(Array(cCfg.shortcuts.enumerated()), id: \.element.id) { idx, slot in
+                        if idx > 0 { SCHairlineDivider(tokens: tokens) }
+                        shortcutSlotEditor(slot: slot, canDelete: cCfg.shortcuts.count > 1)
+                    }
+                }
+            }
+
+            // Active Controls & Trackpad
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SCSectionOverline(title: CmdTabStrings.text(.activeControlsTitle), tokens: tokens)
+
+                    toggleRow(CmdTabStrings.text(.arrowKeysToggle), isOn: Binding(get: { cCfg.controls.arrowKeysEnabled }, set: { v in appState.updateCmdTabConfig { $0.controls.arrowKeysEnabled = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.vimKeysToggle), isOn: Binding(get: { cCfg.controls.vimKeysEnabled }, set: { v in appState.updateCmdTabConfig { $0.controls.vimKeysEnabled = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.mouseHoverToggle), isOn: Binding(get: { cCfg.controls.mouseHoverEnabled }, set: { v in appState.updateCmdTabConfig { $0.controls.mouseHoverEnabled = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.middleClickCloseToggle), isOn: Binding(get: { cCfg.controls.middleClickToClose }, set: { v in appState.updateCmdTabConfig { $0.controls.middleClickToClose = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.scrollWheelToggle), isOn: Binding(get: { cCfg.controls.scrollWheelEnabled }, set: { v in appState.updateCmdTabConfig { $0.controls.scrollWheelEnabled = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.actionKeysToggle), isOn: Binding(get: { cCfg.controls.actionKeysEnabled }, set: { v in appState.updateCmdTabConfig { $0.controls.actionKeysEnabled = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.showHintsToggle), isOn: Binding(get: { cCfg.controls.showSearchHint }, set: { v in appState.updateCmdTabConfig { $0.controls.showSearchHint = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: CmdTabStrings.text(.cursorFollowLabel), subtitle: nil, tokens: tokens) {
+                        enumMenu(
+                            options: CmdTabCursorFollowFocus.allCases,
+                            selection: cCfg.controls.cursorFollowFocus,
+                            label: { $0.localizedTitle }
+                        ) { picked in
+                            appState.updateCmdTabConfig { $0.controls.cursorFollowFocus = picked }
+                        }
+                    }
+                }
+            }
+
+            // Trackpad Gesture
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SCSectionOverline(title: CmdTabStrings.text(.trackpadTitle), tokens: tokens)
+                    SCSettingRow(title: CmdTabStrings.text(.trackpadGestureLabel), subtitle: nil, tokens: tokens) {
+                        enumMenu(
+                            options: CmdTabTrackpadGesture.allCases,
+                            selection: cCfg.trackpadGesture,
+                            label: { $0.localizedTitle }
+                        ) { picked in
+                            appState.updateCmdTabConfig { $0.trackpadGesture = picked }
+                        }
+                    }
+                    if cCfg.trackpadGesture != .disabled {
+                        SCHairlineDivider(tokens: tokens)
+                        toggleRow(CmdTabStrings.text(.trackpadHapticsToggle), isOn: Binding(get: { cCfg.trackpadHapticFeedback }, set: { v in appState.updateCmdTabConfig { $0.trackpadHapticFeedback = v } }))
+                    }
+                }
+            }
+        }
+    }
+
+    private func shortcutSlotEditor(slot: CmdTabShortcutSlot, canDelete: Bool) -> some View {
+        let isRecording = (recordingSlotID == slot.id)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Toggle("", isOn: Binding(
+                    get: { slot.isEnabled },
+                    set: { on in mutateSlot(id: slot.id) { $0.isEnabled = on } }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .accessibilityLabel(slot.name)
+
+                Text(slot.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tokens.textPrimary)
+
+                Spacer()
+
+                Button {
+                    if isRecording {
+                        stopShortcutRecording()
+                    } else {
+                        startShortcutRecording(for: slot.id)
+                    }
+                } label: {
+                    Text(isRecording ? CmdTabStrings.text(.recordingShortcutPrompt) : slot.trigger.displayTitle)
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(isRecording ? tokens.onAccent : tokens.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(isRecording ? tokens.accent : tokens.surfaceControl)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(isRecording ? tokens.accent : tokens.borderSubtle, lineWidth: 1)
+                        }
+                }
+                .buttonStyle(.plain)
+
+                if canDelete {
+                    Button {
+                        appState.updateCmdTabConfig { cfg in
+                            cfg.shortcuts.removeAll { $0.id == slot.id }
+                        }
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12))
+                            .foregroundStyle(tokens.textMuted)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(CmdTabStrings.text(.deleteButton))
+                    .accessibilityLabel(CmdTabStrings.text(.deleteButton))
+                }
+            }
+
+            // Compact filter matrix
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                filterRow(CmdTabStrings.text(.releaseBehaviorLabel)) {
+                    enumMenu(options: CmdTabShortcutStyle.allCases, selection: slot.shortcutStyle, label: { $0.localizedTitle }) { val in
+                        mutateSlot(id: slot.id) { $0.shortcutStyle = val }
+                    }
+                }
+                filterRow(CmdTabStrings.text(.appsFilterLabel)) {
+                    enumMenu(options: CmdTabAppsFilter.allCases, selection: slot.appsToShow, label: { $0.localizedTitle }) { val in
+                        mutateSlot(id: slot.id) { $0.appsToShow = val }
+                    }
+                }
+                filterRow(CmdTabStrings.text(.spacesFilterLabel)) {
+                    enumMenu(options: CmdTabSpacesFilter.allCases, selection: slot.spacesToShow, label: { $0.localizedTitle }) { val in
+                        mutateSlot(id: slot.id) { $0.spacesToShow = val }
+                    }
+                }
+                filterRow(CmdTabStrings.text(.screensFilterLabel)) {
+                    enumMenu(options: CmdTabScreensFilter.allCases, selection: slot.screensToShow, label: { $0.localizedTitle }) { val in
+                        mutateSlot(id: slot.id) { $0.screensToShow = val }
+                    }
+                }
+                filterRow(CmdTabStrings.text(.minimizedLabel)) {
+                    enumMenu(options: CmdTabShowHow.allCases, selection: slot.showMinimized, label: { $0.localizedTitle }) { val in
+                        mutateSlot(id: slot.id) { $0.showMinimized = val }
+                    }
+                }
+                filterRow(CmdTabStrings.text(.hiddenLabel)) {
+                    enumMenu(options: CmdTabShowHow.allCases, selection: slot.showHidden, label: { $0.localizedTitle }) { val in
+                        mutateSlot(id: slot.id) { $0.showHidden = val }
+                    }
+                }
+                filterRow(CmdTabStrings.text(.fullscreenLabel)) {
+                    enumMenu(options: CmdTabShowHow.allCases, selection: slot.showFullscreen, label: { $0.localizedTitle }) { val in
+                        mutateSlot(id: slot.id) { $0.showFullscreen = val }
+                    }
+                }
+                filterRow(CmdTabStrings.text(.windowlessLabel)) {
+                    enumMenu(options: CmdTabShowHow.allCases, selection: slot.showWindowlessApps, label: { $0.localizedTitle }) { val in
+                        mutateSlot(id: slot.id) { $0.showWindowlessApps = val }
+                    }
+                }
+                filterRow(CmdTabStrings.text(.groupByAppLabel)) {
+                    enumMenu(options: CmdTabGroupApps.allCases, selection: slot.groupByApp, label: { $0.localizedTitle }) { val in
+                        mutateSlot(id: slot.id) { $0.groupByApp = val }
+                    }
+                }
+                filterRow(CmdTabStrings.text(.windowOrderLabel)) {
+                    enumMenu(options: CmdTabWindowOrder.allCases, selection: slot.windowOrder, label: { $0.localizedTitle }) { val in
+                        mutateSlot(id: slot.id) { $0.windowOrder = val }
+                    }
+                }
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    private func filterRow<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 11.5))
+                .foregroundStyle(tokens.textSecondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            content()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(tokens.surfaceControl.opacity(0.6))
+        )
+    }
+
+    // MARK: - Subtab 2: Appearance
+
+    private var appearanceTab: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 14) {
+                    SCSectionOverline(title: CmdTabStrings.text(.styleLabel), tokens: tokens)
+                    HStack(spacing: 12) {
+                        styleTile(.thumbnails, symbol: "rectangle.grid.2x2", title: CmdTabStrings.text(.styleThumbnails), subtitle: CmdTabStrings.text(.styleThumbnailsSub))
+                        styleTile(.appIcons, symbol: "square.grid.3x2", title: CmdTabStrings.text(.styleAppIcons), subtitle: CmdTabStrings.text(.styleAppIconsSub))
+                        styleTile(.titles, symbol: "list.bullet", title: CmdTabStrings.text(.styleTitles), subtitle: CmdTabStrings.text(.styleTitlesSub))
+                    }
+                }
+            }
+
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SCSettingRow(title: CmdTabStrings.text(.sizeLabel), subtitle: nil, tokens: tokens) {
+                        let sizeBinding = Binding<CmdTabAppearanceSize>(
+                            get: { cCfg.appearance.size },
+                            set: { v in appState.updateCmdTabConfig { $0.appearance.size = v } }
+                        )
+                        ViewThatFits(in: .horizontal) {
+                            SCSegmentedPillSwitch(
+                                options: CmdTabAppearanceSize.allCases,
+                                selection: sizeBinding,
+                                tokens: tokens,
+                                titleProvider: { $0.localizedTitle }
+                            )
+                            Picker(CmdTabStrings.text(.sizeLabel), selection: sizeBinding) {
+                                ForEach(CmdTabAppearanceSize.allCases) { sz in
+                                    Text(sz.localizedTitle).tag(sz)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: CmdTabStrings.text(.themeLabel), subtitle: nil, tokens: tokens) {
+                        let themeBinding = Binding<CmdTabThemeMode>(
+                            get: { cCfg.appearance.theme },
+                            set: { v in appState.updateCmdTabConfig { $0.appearance.theme = v } }
+                        )
+                        ViewThatFits(in: .horizontal) {
+                            SCSegmentedPillSwitch(
+                                options: CmdTabThemeMode.allCases,
+                                selection: themeBinding,
+                                tokens: tokens,
+                                titleProvider: { $0.localizedTitle }
+                            )
+                            Picker(CmdTabStrings.text(.themeLabel), selection: themeBinding) {
+                                ForEach(CmdTabThemeMode.allCases) { mode in
+                                    Text(mode.localizedTitle).tag(mode)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: CmdTabStrings.text(.showOnScreenLabel), subtitle: nil, tokens: tokens) {
+                        enumMenu(options: CmdTabShowOnScreen.allCases, selection: cCfg.appearance.showOnScreen, label: { $0.localizedTitle }) { val in
+                            appState.updateCmdTabConfig { $0.appearance.showOnScreen = val }
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: CmdTabStrings.text(.titleDisplayLabel), subtitle: nil, tokens: tokens) {
+                        enumMenu(options: CmdTabTitleDisplay.allCases, selection: cCfg.appearance.titleDisplay, label: { $0.localizedTitle }) { val in
+                            appState.updateCmdTabConfig { $0.appearance.titleDisplay = val }
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(title: CmdTabStrings.text(.titleTruncationLabel), subtitle: nil, tokens: tokens) {
+                        enumMenu(options: CmdTabTitleTruncation.allCases, selection: cCfg.appearance.titleTruncation, label: { $0.localizedTitle }) { val in
+                            appState.updateCmdTabConfig { $0.appearance.titleTruncation = val }
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCThinSliderRow(
+                        title: CmdTabStrings.text(.displayDelayLabel),
+                        valueText: "\(cCfg.appearance.windowDisplayDelayMs) ms",
+                        value: Binding(
+                            get: { Double(cCfg.appearance.windowDisplayDelayMs) },
+                            set: { v in appState.updateCmdTabConfig { $0.appearance.windowDisplayDelayMs = Int(v.rounded()) } }
+                        ),
+                        range: Double(CmdTabConfig.minDisplayDelayMs)...Double(CmdTabConfig.maxDisplayDelayMs),
+                        step: 10,
+                        tokens: tokens
+                    )
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.autoCompactToggle), isOn: Binding(
+                        get: { cCfg.appearance.autoCompactThreshold != nil },
+                        set: { on in
+                            appState.updateCmdTabConfig {
+                                $0.appearance.autoCompactThreshold = on ? 6 : nil
+                            }
+                        }
+                    ))
+                    if let threshold = cCfg.appearance.autoCompactThreshold {
+                        SCThinSliderRow(
+                            title: CmdTabStrings.text(.autoCompactThresholdLabel),
+                            valueText: "\(threshold)",
+                            value: Binding(
+                                get: { Double(threshold) },
+                                set: { v in appState.updateCmdTabConfig { $0.appearance.autoCompactThreshold = Int(v.rounded()) } }
+                            ),
+                            range: Double(CmdTabAppearanceConfig.minAutoCompactThreshold)...Double(CmdTabAppearanceConfig.maxAutoCompactThreshold),
+                            step: 1,
+                            tokens: tokens
+                        )
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.statusIconsToggle), isOn: Binding(get: { cCfg.appearance.showStatusIcons }, set: { v in appState.updateCmdTabConfig { $0.appearance.showStatusIcons = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.spaceBadgesToggle), isOn: Binding(get: { cCfg.appearance.showSpaceBadges }, set: { v in appState.updateCmdTabConfig { $0.appearance.showSpaceBadges = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.trafficLightsToggle), isOn: Binding(get: { cCfg.appearance.showTrafficLightsOnHover }, set: { v in appState.updateCmdTabConfig { $0.appearance.showTrafficLightsOnHover = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.previewSelectedToggle), isOn: Binding(get: { cCfg.appearance.previewSelectedWindow }, set: { v in appState.updateCmdTabConfig { $0.appearance.previewSelectedWindow = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.fadeOutToggle), isOn: Binding(get: { cCfg.appearance.fadeOutAnimation }, set: { v in appState.updateCmdTabConfig { $0.appearance.fadeOutAnimation = v } }))
+                }
+            }
+        }
+    }
+
+    private func styleTile(_ style: CmdTabAppearanceStyle, symbol: String, title: String, subtitle: String) -> some View {
+        let isSelected = (cCfg.appearance.style == style)
+        return Button {
+            appState.updateCmdTabConfig { $0.appearance.style = style }
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(isSelected ? tokens.accentText : tokens.textSecondary)
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(tokens.textPrimary)
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(tokens.textMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected ? tokens.accentSoft : tokens.surfaceControl)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(isSelected ? tokens.accent : tokens.borderSubtle, lineWidth: isSelected ? 2 : 1)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Subtab 3: Exceptions
+
+    private var exceptionsTab: some View {
+        SCSectionCard(tokens: tokens, padding: 20) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        SCSectionOverline(title: CmdTabStrings.text(.exceptionsTitle), tokens: tokens)
+                        Text(CmdTabStrings.text(.exceptionsSubtitle))
+                            .font(.system(size: 12))
+                            .foregroundStyle(tokens.textMuted)
+                    }
+                    Spacer()
+                    Button {
+                        showAppPickerSheet = true
+                    } label: {
+                        Label(CmdTabStrings.text(.pickAppButton), systemImage: "plus")
+                    }
+                    .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                }
+
+                if cCfg.exceptions.isEmpty {
+                    Text(CmdTabStrings.text(.exceptionsEmpty))
+                        .font(.system(size: 12))
+                        .foregroundStyle(tokens.textMuted)
+                        .padding(.vertical, 10)
+                } else {
+                    ForEach(Array(cCfg.exceptions.enumerated()), id: \.element.id) { idx, ex in
+                        if idx > 0 { SCHairlineDivider(tokens: tokens) }
+                        HStack(spacing: 12) {
+                            SCAppIconBadge(
+                                displayName: ex.displayName,
+                                bundleIdentifier: ex.bundleIdentifier,
+                                filePath: nil,
+                                size: 24
+                            )
+                            Text(ex.displayName)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(tokens.textPrimary)
+                                .lineLimit(1)
+                            Spacer()
+                            enumMenu(options: CmdTabHidePolicy.allCases, selection: ex.hidePolicy, label: { $0.localizedTitle }) { val in
+                                mutateException(id: ex.id) { $0.hidePolicy = val }
+                            }
+                            enumMenu(options: CmdTabIgnorePolicy.allCases, selection: ex.ignoreShortcutPolicy, label: { $0.localizedTitle }) { val in
+                                mutateException(id: ex.id) { $0.ignoreShortcutPolicy = val }
+                            }
+                            Button {
+                                appState.updateCmdTabConfig { cfg in
+                                    cfg.exceptions.removeAll { $0.id == ex.id }
+                                }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(tokens.textMuted)
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(CmdTabStrings.text(.deleteButton)) \(ex.displayName)")
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Subtab 4: Permissions & Status
+
+    private var permissionsTab: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SCSectionOverline(title: CmdTabStrings.text(.permissionsCardTitle), tokens: tokens)
+
+                    SCSettingRow(
+                        title: CmdTabStrings.text(.permAccessibilityTitle),
+                        subtitle: CmdTabStrings.text(.permAccessibilityDesc),
+                        tokens: tokens
+                    ) {
+                        if appState.permissionStatus.minimumGranted {
+                            SCStatusPill(
+                                title: CmdTabStrings.text(.permGranted),
+                                color: tokens.statusPositive,
+                                textColor: tokens.statusPositiveText,
+                                tokens: tokens
+                            )
+                        } else {
+                            Button {
+                                SideClickPermissionFlowBridge.shared.requestAccessibility()
+                            } label: {
+                                SCStatusPill(
+                                    title: CmdTabStrings.text(.permNeeded),
+                                    color: tokens.statusWarning,
+                                    textColor: tokens.statusWarningText,
+                                    tokens: tokens
+                                )
+                                .frame(minHeight: 24)
+                                .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint(L10n.text(.mappingsOpenPermissions))
+                        }
+                    }
+
+                    SCHairlineDivider(tokens: tokens)
+
+                    SCSettingRow(
+                        title: CmdTabStrings.text(.permScreenRecTitle),
+                        subtitle: CmdTabStrings.text(.permScreenRecDesc),
+                        tokens: tokens
+                    ) {
+                        switch runtime.screenRecordingStatus {
+                        case .granted:
+                            SCStatusPill(
+                                title: CmdTabStrings.text(.permGranted),
+                                color: tokens.statusPositive,
+                                textColor: tokens.statusPositiveText,
+                                tokens: tokens
+                            )
+                        case .skipped:
+                            Button(CmdTabStrings.text(.screenRecReenableButton)) {
+                                appState.updateCmdTabConfig { $0.screenRecordingSkipped = false }
+                                SideClickPermissionFlowBridge.shared.requestScreenRecording()
+                            }
+                            .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                        case .notGranted:
+                            Button(CmdTabStrings.text(.screenRecGrantButton)) {
+                                SideClickPermissionFlowBridge.shared.requestScreenRecording()
+                            }
+                            .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
+                        }
+                    }
+                }
+            }
+
+            SCSectionCard(tokens: tokens, padding: 20) {
+                VStack(alignment: .leading, spacing: 10) {
+                    SCSectionOverline(title: CmdTabStrings.text(.bridgeCardTitle), tokens: tokens)
+                    Text(runtime.bridgeAvailable ? CmdTabStrings.text(.bridgeSpacesReady) : CmdTabStrings.text(.bridgeSpacesFallback))
+                        .font(.system(size: 12))
+                        .foregroundStyle(tokens.textSecondary)
+                    Text(CmdTabStrings.text(.bridgeNativeCmdTabNote))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(tokens.textMuted)
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button(CmdTabStrings.text(.resetDefaults)) {
+                    showResetConfirm = true
+                }
+                .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        SCSettingRow(title: title, subtitle: nil, tokens: tokens) {
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .accessibilityLabel(title)
+        }
+    }
+
+    private func enumMenu<T: Hashable>(
+        options: [T],
+        selection: T,
+        label: @escaping (T) -> String,
+        onSelect: @escaping (T) -> Void
+    ) -> some View {
+        Menu {
+            ForEach(options, id: \.self) { opt in
+                Button {
+                    onSelect(opt)
+                } label: {
+                    if opt == selection {
+                        Label(label(opt), systemImage: "checkmark")
+                    } else {
+                        Text(label(opt))
+                    }
+                }
+            }
+        } label: {
+            SCInlineDropdownLabel(value: label(selection), tokens: tokens)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+
+    private func mutateSlot(id: UUID, _ mutate: (inout CmdTabShortcutSlot) -> Void) {
+        appState.updateCmdTabConfig { cfg in
+            if let idx = cfg.shortcuts.firstIndex(where: { $0.id == id }) {
+                mutate(&cfg.shortcuts[idx])
+            }
+        }
+    }
+
+    private func mutateException(id: UUID, _ mutate: (inout CmdTabAppException) -> Void) {
+        appState.updateCmdTabConfig { cfg in
+            if let idx = cfg.exceptions.firstIndex(where: { $0.id == id }) {
+                mutate(&cfg.exceptions[idx])
+            }
+        }
+    }
+
+    private func startShortcutRecording(for slotID: UUID) {
+        stopShortcutRecording()
+        recordingSlotID = slotID
+        keyRecordMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
+            let code = UInt16(event.keyCode)
+            if code == UInt16(kVK_Escape) {
+                stopShortcutRecording()
+                return nil
+            }
+            guard !KeyCodeLookup.isModifierKeyCode(code) else { return nil }
+            let mods = ModifierFlags(nsEventFlags: event.modifierFlags).intersection(.allSupported)
+            let combo = KeyCombo(keyCode: code, modifiers: mods)
+            guard GlobalHotkeyManager.isValidGlobalHotkey(combo) else {
+                NSSound.beep()
+                return nil
+            }
+            mutateSlot(id: slotID) { $0.trigger = combo }
+            stopShortcutRecording()
+            return nil
+        }
+    }
+
+    private func stopShortcutRecording() {
+        if let keyRecordMonitor {
+            NSEvent.removeMonitor(keyRecordMonitor)
+            self.keyRecordMonitor = nil
+        }
+        recordingSlotID = nil
+    }
+}
+
+// MARK: - Installed App Picker Sheet (reusing InstalledApplicationScanner)
+
+private struct CmdTabAppPickerSheet: View {
+    let existingBundleIDs: Set<String>
+    let tokens: SideClickTokens
+    let onSelect: (_ bundleID: String, _ displayName: String) -> Void
+    let onCancel: () -> Void
+
+    @State private var query: String = ""
+    @State private var apps: [DiscoveredAppInfo] = []
+    @State private var isLoading: Bool = true
+
+    private var filteredRunning: [DiscoveredAppInfo] {
+        filter(apps.filter(\.isRunning))
+    }
+
+    private var filteredInstalled: [DiscoveredAppInfo] {
+        filter(apps.filter { !$0.isRunning })
+    }
+
+    private func filter(_ list: [DiscoveredAppInfo]) -> [DiscoveredAppInfo] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return list }
+        return list.filter { $0.appName.localizedStandardContains(q) || $0.bundleIdentifier.localizedStandardContains(q) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(CmdTabStrings.text(.pickAppButton))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tokens.textPrimary)
+                Spacer()
+                Button(CmdTabStrings.text(.cancelButton), action: onCancel)
+                    .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+            }
+
+            TextField(CmdTabStrings.text(.searchPlaceholder), text: $query)
+                .textFieldStyle(.roundedBorder)
+
+            if isLoading {
+                ProgressView()
+                    .frame(maxWidth: .infinity, minHeight: 160)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        if !filteredRunning.isEmpty {
+                            SCSectionOverline(title: CmdTabStrings.text(.runningAppsHeader), tokens: tokens)
+                                .padding(.top, 4)
+                            ForEach(filteredRunning) { entry in
+                                appRow(entry)
+                            }
+                        }
+                        if !filteredInstalled.isEmpty {
+                            SCSectionOverline(title: CmdTabStrings.text(.installedAppsHeader), tokens: tokens)
+                                .padding(.top, 10)
+                            ForEach(filteredInstalled) { entry in
+                                appRow(entry)
+                            }
+                        }
+                        Text(CmdTabStrings.text(.customFolderNote))
+                            .font(.system(size: 11))
+                            .foregroundStyle(tokens.textMuted)
+                            .padding(.top, 10)
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 420, height: 460)
+        .background(tokens.surfaceCanvas)
+        .task {
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            let running = NSWorkspace.shared.runningApplications
+                .filter { $0.activationPolicy == .regular && $0.processIdentifier != ownPID }
+                .compactMap { app -> FrontmostAppInfo? in
+                    guard let bid = app.bundleIdentifier else { return nil }
+                    return FrontmostAppInfo(
+                        bundleIdentifier: bid,
+                        appName: app.localizedName ?? bid,
+                        bundlePath: app.bundleURL?.path
+                    )
+                }
+            let loaded = await Task.detached(priority: .userInitiated) {
+                let installed = InstalledApplicationScanner.scanInstalledApplications()
+                return InstalledApplicationScanner.merge(running: running, installed: installed)
+            }.value
+            apps = loaded
+            isLoading = false
+        }
+    }
+
+    private func appRow(_ entry: DiscoveredAppInfo) -> some View {
+        let alreadyAdded = existingBundleIDs.contains(entry.bundleIdentifier.lowercased())
+        return Button {
+            guard !alreadyAdded else { return }
+            onSelect(entry.bundleIdentifier, entry.appName)
+        } label: {
+            HStack(spacing: 10) {
+                SCAppIconBadge(
+                    displayName: entry.appName,
+                    bundleIdentifier: entry.bundleIdentifier,
+                    filePath: entry.bundlePath,
+                    size: 22
+                )
+                Text(entry.appName)
+                    .font(.system(size: 13))
+                    .foregroundStyle(alreadyAdded ? tokens.textMuted : tokens.textPrimary)
+                    .lineLimit(1)
+                Spacer()
+                if alreadyAdded {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(tokens.accentText)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 7).fill(tokens.surfaceControl.opacity(0.45)))
+        }
+        .buttonStyle(.plain)
+        .disabled(alreadyAdded)
+    }
+}
+
+// MARK: - Localized Enum Titles
+
+extension CmdTabAppearanceStyle {
+    var localizedTitle: String {
+        switch self {
+        case .thumbnails: return CmdTabStrings.text(.styleThumbnails)
+        case .appIcons: return CmdTabStrings.text(.styleAppIcons)
+        case .titles: return CmdTabStrings.text(.styleTitles)
+        }
+    }
+}
+
+extension CmdTabAppearanceSize {
+    var localizedTitle: String {
+        switch self {
+        case .auto: return CmdTabStrings.text(.sizeAuto)
+        case .small: return CmdTabStrings.text(.sizeSmall)
+        case .medium: return CmdTabStrings.text(.sizeMedium)
+        case .large: return CmdTabStrings.text(.sizeLarge)
+        }
+    }
+}
+
+extension CmdTabThemeMode {
+    var localizedTitle: String {
+        switch self {
+        case .system: return CmdTabStrings.text(.themeSystem)
+        case .light: return CmdTabStrings.text(.themeLight)
+        case .dark: return CmdTabStrings.text(.themeDark)
+        }
+    }
+}
+
+extension CmdTabShowOnScreen {
+    var localizedTitle: String {
+        switch self {
+        case .active: return CmdTabStrings.text(.screenActive)
+        case .mouse: return CmdTabStrings.text(.screenMouse)
+        case .main: return CmdTabStrings.text(.screenMain)
+        }
+    }
+}
+
+extension CmdTabTitleDisplay {
+    var localizedTitle: String {
+        switch self {
+        case .windowTitle: return CmdTabStrings.text(.titleWindow)
+        case .appName: return CmdTabStrings.text(.titleApp)
+        case .appAndWindowTitle: return CmdTabStrings.text(.titleBoth)
+        }
+    }
+}
+
+extension CmdTabTitleTruncation {
+    var localizedTitle: String {
+        switch self {
+        case .end: return CmdTabStrings.text(.truncateEnd)
+        case .middle: return CmdTabStrings.text(.truncateMiddle)
+        case .start: return CmdTabStrings.text(.truncateStart)
+        }
+    }
+}
+
+extension CmdTabShortcutStyle {
+    var localizedTitle: String {
+        switch self {
+        case .focusOnRelease: return CmdTabStrings.text(.releaseFocus)
+        case .doNothingOnRelease: return CmdTabStrings.text(.releaseStayOpen)
+        case .searchOnRelease: return CmdTabStrings.text(.releaseSearch)
+        }
+    }
+}
+
+extension CmdTabAppsFilter {
+    var localizedTitle: String {
+        switch self {
+        case .all: return CmdTabStrings.text(.appsAll)
+        case .active: return CmdTabStrings.text(.appsActive)
+        case .nonActive: return CmdTabStrings.text(.appsNonActive)
+        }
+    }
+}
+
+extension CmdTabSpacesFilter {
+    var localizedTitle: String {
+        switch self {
+        case .all: return CmdTabStrings.text(.spacesAll)
+        case .active: return CmdTabStrings.text(.spacesActive)
+        }
+    }
+}
+
+extension CmdTabScreensFilter {
+    var localizedTitle: String {
+        switch self {
+        case .all: return CmdTabStrings.text(.screensAll)
+        case .active: return CmdTabStrings.text(.screensActive)
+        }
+    }
+}
+
+extension CmdTabShowHow {
+    var localizedTitle: String {
+        switch self {
+        case .show: return CmdTabStrings.text(.showHowShow)
+        case .showAtEnd: return CmdTabStrings.text(.showHowEnd)
+        case .hide: return CmdTabStrings.text(.showHowHide)
+        }
+    }
+}
+
+extension CmdTabGroupApps {
+    var localizedTitle: String {
+        switch self {
+        case .allWindows: return CmdTabStrings.text(.groupAllWindows)
+        case .onePerApp: return CmdTabStrings.text(.groupOnePerApp)
+        }
+    }
+}
+
+extension CmdTabWindowOrder {
+    var localizedTitle: String {
+        switch self {
+        case .recentlyFocused: return CmdTabStrings.text(.orderRecent)
+        case .alphabetical: return CmdTabStrings.text(.orderAlphabetical)
+        case .creation: return CmdTabStrings.text(.orderCreation)
+        case .space: return CmdTabStrings.text(.orderSpace)
+        }
+    }
+}
+
+extension CmdTabCursorFollowFocus {
+    var localizedTitle: String {
+        switch self {
+        case .never: return CmdTabStrings.text(.cursorFollowNever)
+        case .differentScreen: return CmdTabStrings.text(.cursorFollowDifferentScreen)
+        case .always: return CmdTabStrings.text(.cursorFollowAlways)
+        }
+    }
+}
+
+extension CmdTabTrackpadGesture {
+    var localizedTitle: String {
+        switch self {
+        case .disabled: return CmdTabStrings.text(.trackpadDisabled)
+        case .threeFingerHorizontal: return CmdTabStrings.text(.trackpadThreeFinger)
+        case .fourFingerHorizontal: return CmdTabStrings.text(.trackpadFourFinger)
+        }
+    }
+}
+
+extension CmdTabHidePolicy {
+    var localizedTitle: String {
+        switch self {
+        case .never: return CmdTabStrings.text(.hideNever)
+        case .always: return CmdTabStrings.text(.hideAlways)
+        case .whenNoOpenWindow: return CmdTabStrings.text(.hideWhenNoWindow)
+        }
+    }
+}
+
+extension CmdTabIgnorePolicy {
+    var localizedTitle: String {
+        switch self {
+        case .never: return CmdTabStrings.text(.ignoreNever)
+        case .always: return CmdTabStrings.text(.ignoreAlways)
+        case .whenFullscreen: return CmdTabStrings.text(.ignoreWhenFullscreen)
+        }
+    }
+}
+
+extension CmdTabNativeMode {
+    var localizedTitle: String {
+        switch self {
+        case .off: return CmdTabStrings.text(.nativeModeOff)
+        case .enhance: return CmdTabStrings.text(.nativeModeEnhance)
+        case .replace: return CmdTabStrings.text(.nativeModeReplace)
+        }
+    }
+}
+
+extension CmdTabStripPosition {
+    var localizedTitle: String {
+        switch self {
+        case .auto: return CmdTabStrings.text(.stripAuto)
+        case .above: return CmdTabStrings.text(.stripAbove)
+        case .below: return CmdTabStrings.text(.stripBelow)
+        }
+    }
+}

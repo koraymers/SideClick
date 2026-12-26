@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="SideClick Terminology">
+    <suite name="SideClick Suite" code="SCLK" description="Control SideClick window previews and switching locally.">
+        <command name="show previews" code="SCLKshwp" description="Show Dock window previews for an app or display a sample preview.">
+            <cocoa class="SideClickShowPreviewsCommand"/>
+            <direct-parameter type="text" optional="yes" description="Optional application name."/>
+            <result type="boolean" description="True when automation is enabled and the command ran."/>
+        </command>
+
+        <command name="hide previews" code="SCLKhidp" description="Hide any visible Dock preview popover.">
+            <cocoa class="SideClickHidePreviewsCommand"/>
+            <result type="boolean" description="True when automation is enabled and the command ran."/>
+        </command>
+
+        <command name="open switcher" code="SCLKopsw" description="Open SideClick's Cmd+Tab window switcher.">
+            <cocoa class="SideClickOpenSwitcherCommand"/>
+            <result type="boolean" description="True when automation is enabled and the command ran."/>
+        </command>
+
+        <command name="focus window" code="SCLKfocw" description="Focus the first open window matching a title or app name.">
+            <cocoa class="SideClickFocusWindowCommand"/>
+            <direct-parameter type="text" description="Window title or application name substring."/>
+            <result type="boolean" description="True if a matching window was focused."/>
+        </command>
+
+        <command name="minimize window" code="SCLKminw" description="Minimize the first open window matching a title or app name.">
+            <cocoa class="SideClickMinimizeWindowCommand"/>
+            <direct-parameter type="text" description="Window title or application name substring."/>
+            <result type="boolean" description="True if a matching window was minimized."/>
+        </command>
+
+        <command name="close window" code="SCLKclsw" description="Close the first open window matching a title or app name.">
+            <cocoa class="SideClickCloseWindowCommand"/>
+            <direct-parameter type="text" description="Window title or application name substring."/>
+            <result type="boolean" description="True if a matching window was closed."/>
+        </command>
+    </suite>
+</dictionary>

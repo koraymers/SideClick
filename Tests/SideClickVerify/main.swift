@@ -394,8 +394,8 @@ do {
     check(grouped.count == SystemAction.allCases.count && Set(grouped).count == SystemAction.allCases.count, "All SystemActions uniquely categorized")
     check(SystemAction.allCases.allSatisfy { !$0.title.isEmpty && !$0.category.isEmpty && !$0.sfSymbolName.isEmpty }, "All SystemActions have valid title/category/SF Symbol")
 
-    let expectedInternal: Set<SystemAction> = [.toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openTextBar, .openTextBarSearch]
-    check(Set(SystemAction.allCases.filter(\.isInternalSideClickAction)) == expectedInternal, "Exactly 6 internal SideClick control actions flagged")
+    let expectedInternal: Set<SystemAction> = [.toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch]
+    check(Set(SystemAction.allCases.filter(\.isInternalSideClickAction)) == expectedInternal, "Exactly 7 internal SideClick control actions flagged")
 
     var allPresetsValid = true
     for preset in MappingPreset.allCases {
@@ -2285,7 +2285,7 @@ do {
     }
     let tbImported = try ConfigStore(fileURL: tbStoreURL).importConfig(from: tbEncoded)
     check(
-        AppConfig.currentSchemaVersion == 14 &&
+        AppConfig.currentSchemaVersion >= 14 &&
         AppConfig().textBar.isEnabled == false &&
         AppConfig().textBar.allowOnlineActions == false &&
         tbImported.textBar.isEnabled == false &&
@@ -2424,6 +2424,247 @@ do {
         },
         "TextBarCatalog & TextTranslationService: 36 actions/5 groups/7 categories localized in 8 languages + 3-engine URL/parser & noDeviceConnected verified"
     )
+
+    print("\n[Cmd+Tab Window Switcher]")
+    var ctCfg = AppConfig()
+    ctCfg.cmdTab.isEnabled = true
+    ctCfg.cmdTab.overrideNativeCommandTab = true
+    ctCfg.cmdTab.appearance.windowDisplayDelayMs = 999
+    ctCfg.cmdTab.exceptions = [
+        CmdTabAppException(bundleIdentifier: "com.example.App", displayName: "App", hidePolicy: .always),
+        CmdTabAppException(bundleIdentifier: "COM.EXAMPLE.APP", displayName: "Dup", hidePolicy: .never)
+    ]
+    let ctEncoded = try JSONEncoder().encode(ctCfg)
+    let ctDecoded = try JSONDecoder().decode(AppConfig.self, from: ctEncoded)
+    var ctLegacyJSON = (try JSONSerialization.jsonObject(with: ctEncoded) as? [String: Any]) ?? [:]
+    ctLegacyJSON.removeValue(forKey: "cmdTab")
+    ctLegacyJSON["schemaVersion"] = 14
+    let ctLegacy = try JSONDecoder().decode(AppConfig.self, from: JSONSerialization.data(withJSONObject: ctLegacyJSON))
+    let ctStore = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-cmdtab-verify.json"))
+    let ctImported = try ctStore.importConfig(from: ctEncoded)
+    let ctBackupData = try SideClickBackupCodec.exportBackup(from: ctCfg, scope: .fullBackup, appVersion: "2.2.0")
+    let ctBackupPreview = try SideClickBackupCodec.inspectImport(from: ctBackupData)
+    let ctBackupApplied = try SideClickBackupCodec.applyImport(ctBackupPreview, onto: AppConfig(), userConfirmedDangerousActions: true)
+    check(
+        AppConfig.currentSchemaVersion >= 15 &&
+        AppConfig().cmdTab.isEnabled == false &&
+        AppConfig().cmdTab.overrideNativeCommandTab == false &&
+        ctDecoded.cmdTab.appearance.windowDisplayDelayMs == CmdTabConfig.maxDisplayDelayMs &&
+        ctDecoded.cmdTab.exceptions.count == 1 &&
+        ctLegacy.cmdTab.isEnabled == false &&
+        ctImported.cmdTab.isEnabled == false &&
+        ctImported.cmdTab.overrideNativeCommandTab == false &&
+        ctBackupApplied.cmdTab.isEnabled == false &&
+        ctBackupApplied.cmdTab.overrideNativeCommandTab == false,
+        "CmdTabConfig: schema v15 defaults OFF, sanitizes/dedups, migrates v14 JSON, and imports reset consent"
+    )
+
+    let ctWindows: [CmdTabWindowItem] = [
+        CmdTabWindowItem(windowID: 1, ownerPID: 10, bundleIdentifier: "com.apple.Safari", appName: "Safari", title: "Release Notes", spaceNumber: 1, spaceID: 100, screenID: 1, lastFocusedRank: 0, creationOrder: 1),
+        CmdTabWindowItem(windowID: 2, ownerPID: 10, bundleIdentifier: "com.apple.Safari", appName: "Safari", title: "İstanbul Rehberi", spaceNumber: 2, spaceID: 200, screenID: 2, lastFocusedRank: 2, creationOrder: 2),
+        CmdTabWindowItem(windowID: 3, ownerPID: 20, bundleIdentifier: "com.apple.finder", appName: "Finder", title: "Downloads", spaceNumber: 1, spaceID: 100, screenID: 1, isMinimized: true, lastFocusedRank: 1, creationOrder: 3),
+        CmdTabWindowItem(windowID: 4, ownerPID: 30, bundleIdentifier: "com.apple.Notes", appName: "Notes", title: "Notes", isWindowlessApp: true, lastFocusedRank: 3, creationOrder: 4),
+        CmdTabWindowItem(windowID: 5, ownerPID: 40, bundleIdentifier: "com.secret.Hidden", appName: "HiddenApp", title: "Secret", spaceNumber: 1, spaceID: 100, screenID: 1, lastFocusedRank: 4, creationOrder: 5)
+    ]
+    let ctExceptions = [
+        CmdTabAppException(bundleIdentifier: "com.secret.Hidden", displayName: "HiddenApp", hidePolicy: .always, ignoreShortcutPolicy: .always),
+        CmdTabAppException(bundleIdentifier: "com.game.FS", displayName: "FSGame", hidePolicy: .never, ignoreShortcutPolicy: .whenFullscreen)
+    ]
+    var ctSlot = CmdTabConfig.defaultShortcuts[0]
+    let ctAll = CmdTabWindowFilterEngine.filterAndSort(windows: ctWindows, slot: ctSlot, activeBundleID: "com.apple.Safari", activeSpaceID: 100, activeScreenID: 1, exceptions: ctExceptions)
+    ctSlot.groupByApp = .onePerApp
+    let ctGrouped = CmdTabWindowFilterEngine.filterAndSort(windows: ctWindows, slot: ctSlot, activeBundleID: "com.apple.Safari", activeSpaceID: 100, activeScreenID: 1, exceptions: ctExceptions)
+    ctSlot.groupByApp = .allWindows
+    ctSlot.showWindowlessApps = .hide
+    let ctSearch = CmdTabWindowFilterEngine.filterAndSort(windows: ctWindows, slot: ctSlot, activeBundleID: "com.apple.Safari", activeSpaceID: 100, activeScreenID: 1, exceptions: ctExceptions, searchQuery: "istanbul")
+    check(
+        CmdTabConfig.nativeCommandTabSlotID != CmdTabConfig.defaultAllWindowsSlotID &&
+        CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.secret.Hidden", isFrontmostFullscreen: false, exceptions: ctExceptions) &&
+        !CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.apple.Safari", isFrontmostFullscreen: false, exceptions: ctExceptions) &&
+        CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.game.FS", isFrontmostFullscreen: true, exceptions: ctExceptions) &&
+        !CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.game.FS", isFrontmostFullscreen: false, exceptions: ctExceptions) &&
+        ctAll.map(\.windowID) == [1, 3, 2, 4] &&
+        ctGrouped.count == 3 &&
+        ctSearch.map(\.windowID) == [2],
+        "CmdTabWindowFilterEngine: exceptions, fullscreen policy, showAtEnd, onePerApp grouping, and Turkish-safe search verified"
+    )
+
+    var ctSM = CmdTabSessionStateMachine()
+    let ctSMItems = (0..<5).map { idx in
+        CmdTabWindowItem(windowID: CGWindowID(idx + 1), ownerPID: pid_t(idx + 10), bundleIdentifier: "com.app.\(idx)", appName: "App\(idx)", title: "Win\(idx)")
+    }
+    ctSM.begin(slot: CmdTabConfig.defaultShortcuts[0], items: ctSMItems, initialReverse: false)
+    let ctInitIdx = ctSM.selectedIndex
+    ctSM.cycle(delta: -2)
+    let ctWrapIdx = ctSM.selectedIndex
+    ctSM.setSearching(true)
+    ctSM.updateSearch("Win3")
+    let ctSearchCount = ctSM.filteredItems.count
+    let ctPicked = ctSM.confirmSelection()
+    check(
+        ctInitIdx == 1 &&
+        ctWrapIdx == 4 &&
+        ctSearchCount == 1 &&
+        ctPicked?.windowID == 4 &&
+        !ctSM.isActive,
+        "CmdTabSessionStateMachine: initial index, wrap cycling, live search, and confirm verified"
+    )
+
+    let ctForbidden = ["SkyLight", "dlopen", "dlsym", "CGEvent", "AXUIElement", "bundle ID", "PID", "TCC", "NSPanel"]
+    let ctLocOK = AppLanguage.allCases.allSatisfy { lang in
+        CmdTabStrings.text(.workspaceTitle, language: lang) == "Cmd+Tab" &&
+        !SystemAction.openCmdTab.localizedTitle(language: lang).isEmpty &&
+        CmdTabStringKey.allCases.allSatisfy { key in
+            let txt = CmdTabStrings.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines)
+            return !txt.isEmpty && ctForbidden.allSatisfy { banned in
+                if banned == "PID" {
+                    return txt.range(of: #"\bPID\b"#, options: .regularExpression) == nil
+                }
+                return !txt.localizedCaseInsensitiveContains(banned)
+            }
+        }
+    }
+    check(ctLocOK, "CmdTabStrings: all 8 languages use title 'Cmd+Tab', non-empty, and zero technical jargon")
+
+    // Dock Preview Suite & Cmd+Tab 3-way Enhancements Verification
+    var dpDirty = AppConfig()
+    dpDirty.cmdTab.nativeMode = .replace
+    dpDirty.cmdTab.appearance.autoCompactThreshold = 99
+    dpDirty.dockPreview.isEnabled = true
+    dpDirty.dockPreview.mediaWidget.allowOnlineLyrics = true
+    dpDirty.dockPreview.calendarWidget.isEnabled = true
+    dpDirty.dockPreview.dockGestures.quickQuitEnabled = true
+    dpDirty.dockPreview.windowSnap.isEnabled = true
+    dpDirty.dockPreview.automationEnabled = true
+    dpDirty.dockPreview.hover.autoCompactThreshold = 99
+    dpDirty.dockPreview.hover.hoverDelayMs = -10
+    dpDirty.dockPreview.hover.dismissDelayMs = 2000
+    dpDirty.dockPreview.folderPop.maxItems = 500
+    dpDirty.dockPreview.calendarWidget.maxEvents = 0
+    dpDirty.dockPreview.activeIndicator.thicknessPt = 100
+    dpDirty.dockPreview.activeIndicator.lengthPt = 2
+    dpDirty.dockPreview.windowSnap.windowGapPt = -5
+    dpDirty.dockPreview.filters.excludedBundleIds = ["com.example.App", "COM.EXAMPLE.APP", "   "]
+    dpDirty.dockPreview.filters.excludedTitleSubstrings = ["Private", "private"]
+
+    let dpData = try JSONEncoder().encode(dpDirty)
+    let dpDecoded = try JSONDecoder().decode(AppConfig.self, from: dpData)
+    var dpV15Obj = try JSONSerialization.jsonObject(with: dpData) as! [String: Any]
+    dpV15Obj.removeValue(forKey: "dockPreview")
+    dpV15Obj["schemaVersion"] = 15
+    if var ct = dpV15Obj["cmdTab"] as? [String: Any] {
+        ct.removeValue(forKey: "nativeMode")
+        ct["overrideNativeCommandTab"] = true
+        dpV15Obj["cmdTab"] = ct
+    }
+    let dpV15Data = try JSONSerialization.data(withJSONObject: dpV15Obj)
+    let dpMigrated = try JSONDecoder().decode(AppConfig.self, from: dpV15Data)
+
+    let dpStore = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-dp-verify.json"))
+    let dpImported = try dpStore.importConfig(from: dpData)
+    let dpBackup = try SideClickBackupCodec.exportBackup(from: dpDirty, scope: .fullBackup, appVersion: "2.2.0")
+    let dpInspect = try SideClickBackupCodec.inspectImport(from: dpBackup)
+    let dpRestored = try SideClickBackupCodec.applyImport(dpInspect, onto: AppConfig(), userConfirmedDangerousActions: true)
+
+    check(
+        AppConfig.currentSchemaVersion >= 16 &&
+        AppConfig().dockPreview.isEnabled == false &&
+        AppConfig().dockPreview.mediaWidget.allowOnlineLyrics == false &&
+        AppConfig().dockPreview.calendarWidget.isEnabled == false &&
+        AppConfig().dockPreview.automationEnabled == false &&
+        dpDecoded.cmdTab.appearance.autoCompactThreshold == 12 &&
+        dpDecoded.dockPreview.hover.autoCompactThreshold == DockHoverPreviewConfig.maxCompactThreshold &&
+        dpDecoded.dockPreview.hover.hoverDelayMs == DockHoverPreviewConfig.minHoverDelayMs &&
+        dpDecoded.dockPreview.hover.dismissDelayMs == DockHoverPreviewConfig.maxDismissDelayMs &&
+        dpDecoded.dockPreview.folderPop.maxItems == DockFolderPopConfig.maxItemsAllowed &&
+        dpDecoded.dockPreview.calendarWidget.maxEvents == DockCalendarWidgetConfig.minEvents &&
+        dpDecoded.dockPreview.activeIndicator.thicknessPt == DockActiveIndicatorConfig.maxThicknessPt &&
+        dpDecoded.dockPreview.activeIndicator.lengthPt == DockActiveIndicatorConfig.minLengthPt &&
+        dpDecoded.dockPreview.windowSnap.windowGapPt == WindowSnapConfig.minGapPt &&
+        dpDecoded.dockPreview.filters.excludedBundleIds.count == 1 &&
+        dpDecoded.dockPreview.filters.excludedTitleSubstrings.count == 1 &&
+        dpMigrated.dockPreview.isEnabled == false &&
+        dpMigrated.cmdTab.nativeMode == .replace &&
+        dpImported.cmdTab.nativeMode == .off &&
+        dpImported.dockPreview.isEnabled == false &&
+        dpImported.dockPreview.mediaWidget.allowOnlineLyrics == false &&
+        dpImported.dockPreview.calendarWidget.isEnabled == false &&
+        dpImported.dockPreview.automationEnabled == false &&
+        dpImported.dockPreview.dockGestures.scrollAction == .disabled &&
+        dpImported.dockPreview.screenRecordingSkipped == false &&
+        dpImported.cmdTab.screenRecordingSkipped == false &&
+        dpRestored.dockPreview.isEnabled == false &&
+        dpRestored.dockPreview.windowSnap.isEnabled == false &&
+        dpRestored.dockPreview.dockGestures.quickQuitEnabled == false,
+        "DockPreviewConfig: schema v16 defaults OFF, sanitizes, migrates v15, and resets consent on import/backup"
+    )
+
+    let dpScreen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let dpBottom = DockPreviewGeometryEngine.popoverFrame(
+        anchorRect: CGRect(x: 2, y: 0, width: 60, height: 60),
+        popoverSize: CGSize(width: 400, height: 180),
+        dockEdge: .bottom,
+        visibleScreenFrame: dpScreen
+    )
+    let dpLeft = DockPreviewGeometryEngine.popoverFrame(
+        anchorRect: CGRect(x: 0, y: 400, width: 60, height: 60),
+        popoverSize: CGSize(width: 300, height: 160),
+        dockEdge: .left,
+        visibleScreenFrame: dpScreen
+    )
+    let dpRight = DockPreviewGeometryEngine.popoverFrame(
+        anchorRect: CGRect(x: 1380, y: 400, width: 60, height: 60),
+        popoverSize: CGSize(width: 300, height: 160),
+        dockEdge: .right,
+        visibleScreenFrame: dpScreen
+    )
+    let dpLowSW = CGRect(x: 420, y: 200, width: 600, height: 120)
+    let dpAbove = DockPreviewGeometryEngine.enhancementStripFrame(switcherFrame: dpLowSW, stripSize: CGSize(width: 500, height: 120), position: .auto, visibleScreenFrame: dpScreen)
+    let dpBelow = DockPreviewGeometryEngine.enhancementStripFrame(switcherFrame: dpLowSW, stripSize: CGSize(width: 500, height: 120), position: .below, visibleScreenFrame: dpScreen)
+    let dpPop = CGRect(x: 500, y: 120, width: 400, height: 160)
+    let dpOrigin = CGPoint(x: 700, y: 40)
+    let dpLRC = DockPreviewGeometryEngine.parseLRC("[00:05.50]First line\n[00:10.00][00:20.250]Chorus\n")
+    let dpSnapL = DockPreviewGeometryEngine.snapRect(for: .leftHalf, in: dpScreen, gap: 8)
+    let dpSnapR = DockPreviewGeometryEngine.snapRect(for: .rightHalf, in: dpScreen, gap: 8)
+
+    check(
+        dpBottom.minX >= 12 && dpBottom.minY == 70 &&
+        dpLeft.minX == 70 &&
+        dpRight.maxX <= 1370 &&
+        dpAbove.minY > dpLowSW.maxY &&
+        dpBelow.maxY < dpLowSW.minY &&
+        DockPreviewGeometryEngine.isPointInSafeCorridor(point: CGPoint(x: 700, y: 80), cursorOrigin: dpOrigin, popoverFrame: dpPop, dockEdge: .bottom) &&
+        !DockPreviewGeometryEngine.isPointInSafeCorridor(point: CGPoint(x: 100, y: 80), cursorOrigin: dpOrigin, popoverFrame: dpPop, dockEdge: .bottom) &&
+        DockPreviewGeometryEngine.shouldUseCompactCmdTab(style: .thumbnails, windowCount: 6, autoCompactThreshold: 6) &&
+        !DockPreviewGeometryEngine.shouldUseCompactCmdTab(style: .thumbnails, windowCount: 5, autoCompactThreshold: 6) &&
+        DockPreviewGeometryEngine.snapZone(forCursor: CGPoint(x: 4, y: 450), in: dpScreen, preset: .halvesAndQuarters) == .leftHalf &&
+        DockPreviewGeometryEngine.snapZone(forCursor: CGPoint(x: 1436, y: 890), in: dpScreen, preset: .halvesAndQuarters) == .topRightQuarter &&
+        dpSnapL.minX == 8 && (dpSnapR.minX - dpSnapL.maxX) == 8 &&
+        dpLRC.count == 3 && DockPreviewGeometryEngine.activeLineIndex(in: dpLRC, at: 12.0) == 1 &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["https://meet.google.com/abc-defg-hij"]) != nil &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["http://meet.google.com/abc-defg-hij"]) == nil &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["https://evil.example.com/zoom.us"]) == nil &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["https://evil.com@zoom.us/j/123"]) == nil &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["https://zoom.us:9999/j/123"]) == nil &&
+        DockPreviewGeometryEngine.extractAllowedMeetingURL(from: ["file:///etc/passwd"]) == nil,
+        "DockPreviewGeometryEngine: anchoring, safe corridor, compact threshold, snap rects, LRC parser & HTTPS meeting allowlist verified"
+    )
+
+    let dpForbidden = ["axuielement", "cgwindowid", "skylight", "eventkit", "nsapplescript", "dockdoor", "disbar", "alttab"]
+    let dpLocOK = AppLanguage.allCases.allSatisfy { lang in
+        DockPreviewStringKey.allCases.allSatisfy { key in
+            let txt = DockPreviewStrings.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !txt.isEmpty else { return false }
+            let lower = txt.lowercased()
+            guard dpForbidden.allSatisfy({ !lower.contains($0) }) else { return false }
+            return txt.range(of: #"\bPID\b"#, options: .regularExpression) == nil
+        }
+    } &&
+    DockPreviewStrings.text(.workspaceTitle, language: .turkish) == "Önizleme" &&
+    DockPreviewStrings.text(.workspaceTitle, language: .english) == "Preview" &&
+    DockPreviewStrings.text(.workspaceTitle, language: .german) == "Vorschau" &&
+    DockPreviewStrings.text(.workspaceTitle, language: .russian) == "Предпросмотр"
+    check(dpLocOK, "DockPreviewStrings: all 8 languages complete, localized titles exact, and zero forbidden jargon")
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

@@ -118,7 +118,7 @@ struct MainSettingsView: View {
                     .lineLimit(1)
                 Text(SideClickTokens.formattedAppVersion)
                     .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(tokens.textMuted)
+                    .foregroundStyle(tokens.textSecondary)
                     .lineLimit(1)
             }
 
@@ -325,7 +325,7 @@ struct MainSettingsView: View {
 
             Text(StudioV2Strings.text(.localOnlyBadge))
                 .font(.system(size: 11))
-                .foregroundStyle(tokens.textMuted)
+                .foregroundStyle(tokens.textSecondary)
                 .lineLimit(1)
 
             Spacer(minLength: 0)
@@ -356,6 +356,10 @@ struct MainSettingsView: View {
             PointAndScrollWorkspaceView()
         case .appWheel:
             RadialLauncherSettingsView()
+        case .cmdTab:
+            CmdTabWorkspaceView(runtime: appState.cmdTabRuntime)
+        case .dockPreview:
+            DockPreviewWorkspaceView(runtime: appState.dockPreviewRuntime)
         case .automations:
             AutomationsWorkspaceView()
         case .focusAndShield:
