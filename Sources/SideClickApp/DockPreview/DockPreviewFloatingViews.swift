@@ -1256,38 +1256,45 @@ struct DockMediaPopoverView: View {
     var body: some View {
         DockGlassShell(
             themeConfig: themeConfig,
-            cornerRadius: DockDoorRadius.container,
-            padding: 14,
-            ambientColor: ambientColor
+            cornerRadius: 22,
+            padding: 9,
+            ambientColor: ambientColor,
+            backgroundStyle: .liquidGlass,
+            backgroundOpacity: 1.0,
+            refractionEnabled: true,
+            showShadow: true,
+            hideBackground: false
         ) {
-            VStack(alignment: .leading, spacing: 10) {
-                // Header
-                HStack(spacing: 6) {
-                    if let appIcon {
-                        Image(nsImage: appIcon)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 24, height: 24)
+            VStack(alignment: .leading, spacing: 6) {
+                // Top compact row: Artwork + Title/Artist + Lyrics icon pinned top-right
+                HStack(alignment: .top, spacing: 8) {
+                    artworkBox(size: 42, cornerRadius: 8, shadow: false)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(track?.title ?? DockPreviewStrings.text(.mediaNothingPlaying))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text((track?.artist.isEmpty == false ? track?.artist : appName) ?? appName)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    Text(appName)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-                    Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 2)
+
+                    lyricsToggleButton
                 }
 
-                HStack(alignment: .center, spacing: showLyrics ? 20 : 0) {
-                    if showLyrics {
-                        expandedMediaColumn
-                            .frame(width: 250)
-                        syncedLyricsPane
-                            .frame(width: 180, height: 300)
-                    } else {
-                        compactMediaColumn
-                            .frame(width: 280)
-                    }
+                progressBarRow
+                playbackButtonsRow(spacing: 6)
+
+                if showLyrics {
+                    syncedLyricsPane
+                        .frame(width: 228, height: 116)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
+            .frame(width: 228)
         }
         .onChange(of: track?.cacheKey) { _ in
             guard !reduceMotion else { return }
@@ -1297,74 +1304,37 @@ struct DockMediaPopoverView: View {
         }
     }
 
-    private var compactMediaColumn: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                artworkBox(size: 55, cornerRadius: 6, shadow: false)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track?.title ?? DockPreviewStrings.text(.mediaNothingPlaying))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if let artist = track?.artist, !artist.isEmpty {
-                        Text(artist)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .frame(height: 55)
-
-            progressBarRow
-            playbackButtonsRow(spacing: 18)
-
-            HStack {
-                Spacer()
-                lyricsToggleButton
-            }
-        }
-    }
-
-    private var expandedMediaColumn: some View {
-        VStack(alignment: .center, spacing: 12) {
-            artworkBox(size: 150, cornerRadius: 12, shadow: true)
-            VStack(spacing: 3) {
-                Text(track?.title ?? DockPreviewStrings.text(.mediaNothingPlaying))
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                if let artist = track?.artist, !artist.isEmpty {
-                    Text(artist)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            progressBarRow
-            playbackButtonsRow(spacing: 12)
-            HStack {
-                Spacer()
-                lyricsToggleButton
-            }
-        }
-    }
-
     private func artworkBox(size: CGFloat, cornerRadius: CGFloat, shadow: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Color.secondary.opacity(0.15))
-            if let artwork {
-                Image(nsImage: artwork)
+        ZStack(alignment: .bottomTrailing) {
+            ZStack {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color.secondary.opacity(0.16))
+                if let artwork {
+                    Image(nsImage: artwork)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: size, height: size)
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                } else if let appIcon {
+                    Image(nsImage: appIcon)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: size * 0.72, height: size * 0.72)
+                } else {
+                    Image(systemName: "music.note")
+                        .font(.system(size: size * 0.44, weight: .medium))
+                        .foregroundStyle(Color.secondary.opacity(0.75))
+                }
+            }
+            .frame(width: size, height: size)
+            if artwork != nil, let appIcon {
+                Image(nsImage: appIcon)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            } else {
-                Image(systemName: "music.note")
-                    .font(.system(size: size * 0.45, weight: .medium))
-                    .foregroundStyle(Color.secondary.opacity(0.70))
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 14, height: 14)
+                    .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+                    .shadow(color: .black.opacity(0.30), radius: 1.5, y: 0.5)
+                    .offset(x: 2, y: 2)
             }
         }
         .frame(width: size, height: size)
@@ -1378,9 +1348,9 @@ struct DockMediaPopoverView: View {
                 TimelineView(.periodic(from: .now, by: track.isPlaying ? 0.5 : 2.0)) { _ in
                     let pos = min(max(track.positionSeconds, 0), track.durationSeconds)
                     let rem = max(0, track.durationSeconds - pos)
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         Text(Self.formatTime(pos))
-                            .font(.caption.monospacedDigit())
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
                             .foregroundStyle(.secondary)
                         DockMediaProgressBar(
                             progress: pos / track.durationSeconds,
@@ -1389,7 +1359,7 @@ struct DockMediaPopoverView: View {
                             }
                         )
                         Text("-\(Self.formatTime(rem))")
-                            .font(.caption.monospacedDigit())
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -1400,16 +1370,17 @@ struct DockMediaPopoverView: View {
     private func playbackButtonsRow(spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
             Spacer(minLength: 0)
-            MediaGlyphButton(symbol: "backward.fill", size: 14, label: DockPreviewStrings.text(.mediaPrevious), action: onPrevious)
-            MediaGlyphButton(symbol: "gobackward.15", size: 18, label: "-15s", action: onSkipBackward15)
+            MediaGlyphButton(symbol: "backward.fill", size: 12, label: DockPreviewStrings.text(.mediaPrevious), action: onPrevious)
+            MediaGlyphButton(symbol: "gobackward.15", size: 14, label: "-15s", action: onSkipBackward15)
             MediaGlyphButton(
                 symbol: track?.isPlaying == true ? "pause.fill" : "play.fill",
-                size: 22,
+                size: 16,
                 label: DockPreviewStrings.text(.mediaPlayPause),
+                isPrimary: true,
                 action: onPlayPause
             )
-            MediaGlyphButton(symbol: "goforward.15", size: 18, label: "+15s", action: onSkipForward15)
-            MediaGlyphButton(symbol: "forward.fill", size: 14, label: DockPreviewStrings.text(.mediaNext), action: onNext)
+            MediaGlyphButton(symbol: "goforward.15", size: 14, label: "+15s", action: onSkipForward15)
+            MediaGlyphButton(symbol: "forward.fill", size: 12, label: DockPreviewStrings.text(.mediaNext), action: onNext)
             Spacer(minLength: 0)
         }
     }
@@ -1430,39 +1401,47 @@ struct DockMediaPopoverView: View {
             }
         } label: {
             Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(showLyrics ? Color.accentColor : .secondary)
-                .frame(width: 28, height: 24)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(showLyrics ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.06)))
+                .frame(width: 24, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(showLyrics ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.07))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(Color.white.opacity(showLyrics ? 0.25 : 0.14), lineWidth: 0.75)
+                )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(DockPreviewStrings.text(.mediaLyricsButton))
         .accessibilityLabel(DockPreviewStrings.text(.mediaLyricsButton))
     }
 
     private var syncedLyricsPane: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return ZStack {
-            shape.fill(.ultraThinMaterial.opacity(0.25))
+            shape.fill(.ultraThinMaterial.opacity(0.32))
             if !allowOnlineLyrics {
                 Text(DockPreviewStrings.text(.mediaLyricsOffNote))
-                    .font(.caption)
+                    .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .padding(12)
+                    .padding(8)
             } else if isLoadingLyrics {
-                VStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
                     Text(DockPreviewStrings.text(.mediaLyricsLoading))
-                        .font(.caption)
+                        .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                 }
             } else if lyrics.isEmpty {
                 Text(DockPreviewStrings.text(.mediaLyricsNotFound))
-                    .font(.caption)
+                    .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .padding(12)
+                    .padding(8)
             } else {
                 let elapsed = track?.positionSeconds ?? 0
                 let activeIdx = DockPreviewGeometryEngine.activeLineIndex(in: lyrics, at: elapsed)
@@ -1470,20 +1449,19 @@ struct DockMediaPopoverView: View {
 
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(spacing: 10) {
-                            Spacer().frame(height: 90)
+                        LazyVStack(spacing: 5) {
+                            Spacer().frame(height: 36)
                             ForEach(Array(lyrics.enumerated()), id: \.element.id) { idx, line in
                                 let isActive = (idx == activeIdx)
                                 Text(line.text)
-                                    .font(.title3.weight(.bold))
+                                    .font(.system(size: isActive ? 12 : 10.5, weight: isActive ? .semibold : .regular))
                                     .multilineTextAlignment(.center)
                                     .foregroundStyle(.primary)
-                                    .opacity(isActive ? 1.0 : 0.40)
-                                    .scaleEffect(isActive && !reduceMotion ? 1.08 : 1.0)
-                                    .padding(.horizontal, isActive ? 10 : 8)
+                                    .opacity(isActive ? 1.0 : 0.42)
+                                    .padding(.horizontal, 8)
                                     .id(line.id)
                             }
-                            Spacer().frame(height: 90)
+                            Spacer().frame(height: 36)
                         }
                     }
                     .onChange(of: activeID) { target in
@@ -1491,7 +1469,7 @@ struct DockMediaPopoverView: View {
                         if reduceMotion {
                             proxy.scrollTo(target, anchor: .center)
                         } else {
-                            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.45)) {
+                            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.40)) {
                                 proxy.scrollTo(target, anchor: .center)
                             }
                         }
@@ -1499,15 +1477,15 @@ struct DockMediaPopoverView: View {
                 }
                 .mask {
                     VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 45)
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 22)
                         Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 45)
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22)
                     }
                 }
             }
         }
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75))
     }
 
     private static func formatTime(_ secs: Double) -> String {
@@ -1526,14 +1504,14 @@ private struct DockMediaProgressBar: View {
         GeometryReader { geo in
             let w = max(1, geo.size.width)
             let clamped = min(max(progress, 0), 1)
-            let trackH: CGFloat = isHovered ? 8 : 6
+            let trackH: CGFloat = isHovered ? 6 : 4
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.secondary.opacity(0.40))
+                    .fill(Color.secondary.opacity(0.38))
                     .frame(height: trackH)
                 Capsule()
-                    .fill(Color.primary.opacity(0.82))
+                    .fill(Color.primary.opacity(0.84))
                     .frame(width: w * clamped, height: trackH)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1550,7 +1528,7 @@ private struct DockMediaProgressBar: View {
                 }
             }
         }
-        .frame(height: 20)
+        .frame(height: 14)
     }
 }
 
@@ -1558,21 +1536,29 @@ private struct MediaGlyphButton: View {
     let symbol: String
     let size: CGFloat
     let label: String
+    var isPrimary: Bool = false
     let action: () -> Void
 
     @State private var isHovered = false
     @State private var isPressed = false
 
     var body: some View {
+        let side: CGFloat = isPrimary ? 28 : 24
         Image(systemName: symbol)
             .symbolRenderingMode(.hierarchical)
             .font(.system(size: size, weight: .semibold))
             .foregroundStyle(.primary)
-            .frame(width: 28, height: 28)
+            .frame(width: side, height: side)
             .background(
-                RoundedRectangle(cornerRadius: 8.4, style: .continuous)
-                    .fill(isHovered ? Color.primary.opacity(0.08) : .clear)
-                    .padding(-3)
+                Group {
+                    if isPrimary {
+                        Circle()
+                            .fill(Color.primary.opacity(isHovered ? 0.18 : 0.11))
+                    } else {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(isHovered ? Color.primary.opacity(0.10) : .clear)
+                    }
+                }
             )
             .scaleEffect(isPressed ? 0.88 : 1.0)
             .opacity(isPressed ? 0.70 : 1.0)

@@ -156,13 +156,16 @@ public final class DockPreviewRuntime: ObservableObject {
     public func summonDemoPreview(edge: DockEdge = .bottom) {
         guard let config = configProvider?() else { return }
         let samples = [
-            CmdTabWindowItem(windowID: 101, ownerPID: 1, bundleIdentifier: "com.apple.Safari", appName: "Safari", title: "SideClick Documentation"),
-            CmdTabWindowItem(windowID: 102, ownerPID: 1, bundleIdentifier: "com.apple.Safari", appName: "Safari", title: "GitHub — SideClick")
-        ].map { item in
+            CmdTabWindowItem(windowID: 101, ownerPID: 1, bundleIdentifier: "com.apple.Safari", appName: "Safari", title: "SideClick Documentation", bounds: CGRect(x: 0, y: 0, width: 1440, height: 900)),
+            CmdTabWindowItem(windowID: 102, ownerPID: 1, bundleIdentifier: "com.apple.Safari", appName: "Safari", title: "GitHub — SideClick", bounds: CGRect(x: 0, y: 0, width: 720, height: 1080))
+        ]
+        let landscapeThumb = Self.makeDemoThumb(landscape: true)
+        let portraitThumb = Self.makeDemoThumb(landscape: false)
+        let models = samples.enumerated().map { idx, item in
             CmdTabOverlayItemModel(
                 item: item,
                 appIcon: NSImage(systemSymbolName: "safari.fill", accessibilityDescription: item.appName),
-                thumbnail: nil
+                thumbnail: idx == 0 ? landscapeThumb : portraitThumb
             )
         }
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
@@ -172,20 +175,31 @@ public final class DockPreviewRuntime: ObservableObject {
         case .left: anchor = CGRect(x: screen.visibleFrame.minX + 4, y: screen.visibleFrame.midY - 28, width: 56, height: 56)
         case .right: anchor = CGRect(x: screen.visibleFrame.maxX - 60, y: screen.visibleFrame.midY - 28, width: 56, height: 56)
         }
+        var demoHover = config.dockPreview.hover
+        demoHover.displayMode = .cards
+        demoHover.backgroundStyle = .liquidGlass
+        demoHover.backgroundOpacity = 1.0
+        demoHover.refractionEnabled = true
+        demoHover.hideHoverContainerBackground = false
+        demoHover.hidePreviewCardBackground = false
+        demoHover.showShadowBeneathPreviews = true
+
         let view = DockWindowPopoverView(
             appName: "Safari",
             appIcon: NSImage(systemSymbolName: "safari.fill", accessibilityDescription: "Safari"),
-            items: samples,
-            hoverConfig: config.dockPreview.hover,
+            items: models,
+            hoverConfig: demoHover,
             themeConfig: config.theme,
-            hasScreenRecording: false,
-            onFocus: { _ in },
+            hasScreenRecording: true,
+            onFocus: { [weak self] _ in self?.panelController.dismiss(animated: true) },
             onClose: { _ in },
             onMinimize: { _ in },
             onToggleFullscreen: { _ in },
             onToggleHide: { _ in },
             onQuit: { _ in },
             onForceQuit: { _ in },
+            initialHoveredID: samples.first?.id,
+            dockEdge: edge,
             onHoverItem: { _ in },
             onContextMenuOpenChanged: { [weak self] open in self?.panelController.setContextMenuOpen(open) }
         )
@@ -195,10 +209,52 @@ public final class DockPreviewRuntime: ObservableObject {
             anchorRect: anchor,
             dockEdge: edge,
             dismissDelayMs: 2500,
-            windowBufferPx: config.dockPreview.hover.windowBufferPx,
-            fadeOutDurationMs: config.dockPreview.hover.fadeOutDurationMs,
-            preventReappearDuringFadeOut: config.dockPreview.hover.preventReappearDuringFadeOut
+            windowBufferPx: demoHover.windowBufferPx,
+            fadeOutDurationMs: max(220, demoHover.fadeOutDurationMs),
+            preventReappearDuringFadeOut: false,
+            dismissOnAnyClick: true
         )
+    }
+
+    private static func makeDemoThumb(landscape: Bool) -> CGImage? {
+        let w = landscape ? 480 : 240
+        let h = landscape ? 300 : 360
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                  data: nil,
+                  width: w,
+                  height: h,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: cs,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        let fw = CGFloat(w), fh = CGFloat(h)
+        let sky = [
+            CGColor(red: 0.14, green: 0.42, blue: 0.88, alpha: 1.0),
+            CGColor(red: 0.56, green: 0.78, blue: 0.99, alpha: 1.0)
+        ] as CFArray
+        if let g = CGGradient(colorsSpace: cs, colors: sky, locations: [0.0, 1.0]) {
+            ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: fh), end: CGPoint(x: 0, y: fh * 0.35), options: [])
+        }
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.82))
+        ctx.fillEllipse(in: CGRect(x: fw * 0.48, y: fh * 0.62, width: fw * 0.30, height: fh * 0.15))
+        let hill = CGMutablePath()
+        hill.move(to: CGPoint(x: 0, y: 0))
+        hill.addLine(to: CGPoint(x: 0, y: fh * 0.44))
+        hill.addQuadCurve(to: CGPoint(x: fw, y: fh * 0.34), control: CGPoint(x: fw * 0.42, y: fh * 0.62))
+        hill.addLine(to: CGPoint(x: fw, y: 0))
+        hill.closeSubpath()
+        ctx.addPath(hill)
+        ctx.clip()
+        let meadow = [
+            CGColor(red: 0.45, green: 0.76, blue: 0.14, alpha: 1.0),
+            CGColor(red: 0.19, green: 0.45, blue: 0.08, alpha: 1.0)
+        ] as CFArray
+        if let g = CGGradient(colorsSpace: cs, colors: meadow, locations: [0.0, 1.0]) {
+            ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: fh * 0.56), end: CGPoint(x: 0, y: 0), options: [])
+        }
+        return ctx.makeImage()
     }
 
     public func hidePreviews() {
@@ -298,7 +354,10 @@ public final class DockPreviewRuntime: ObservableObject {
                 content: AnyView(mediaView),
                 anchorRect: iconFrame,
                 dockEdge: dockEdge,
-                dismissDelayMs: dCfg.hover.dismissDelayMs
+                dismissDelayMs: dCfg.hover.dismissDelayMs,
+                windowBufferPx: dCfg.hover.windowBufferPx,
+                fadeOutDurationMs: max(220, dCfg.hover.fadeOutDurationMs),
+                preventReappearDuringFadeOut: dCfg.hover.preventReappearDuringFadeOut
             )
             return
         }

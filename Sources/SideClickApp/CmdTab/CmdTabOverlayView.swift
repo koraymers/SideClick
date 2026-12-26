@@ -30,6 +30,7 @@ struct CmdTabOverlayView: View {
     let controls: CmdTabControlsConfig
     let themeConfig: ThemeConfig
     let hasScreenRecording: Bool
+    var useLiquidGlass: Bool = false
     let onSelectIndex: (Int) -> Void
     let onActivateIndex: (Int) -> Void
     let onCloseItem: (CmdTabWindowItem) -> Void
@@ -139,6 +140,25 @@ struct CmdTabOverlayView: View {
         .background {
             if reduceTransparency {
                 shape.fill(isDark ? Color(white: 0.14) : Color(white: 0.96))
+            } else if useLiquidGlass {
+                shape.fill(.ultraThinMaterial)
+                    .clipShape(shape)
+                    .overlay {
+                        shape.strokeBorder(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color.white.opacity(0.35), location: 0.00),
+                                    .init(color: Color.white.opacity(0.12), location: 0.25),
+                                    .init(color: Color.white.opacity(0.05), location: 0.50),
+                                    .init(color: Color.white.opacity(0.12), location: 0.75),
+                                    .init(color: Color.white.opacity(0.28), location: 1.00)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.0
+                        )
+                    }
             } else {
                 AltTabFrostedBackdrop(isDark: isDark, cornerRadius: outerCornerRadius)
                     .clipShape(shape)

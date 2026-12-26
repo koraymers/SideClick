@@ -80,7 +80,8 @@ public final class CmdTabOverlayPanelController {
         onScreen mode: CmdTabShowOnScreen,
         anchorWindowBounds: CGRect? = nil,
         isDarkAppearance: Bool = true,
-        isSearching: Bool = false
+        isSearching: Bool = false,
+        animated: Bool = false
     ) {
         hudTransitionGeneration &+= 1
         if !isSearching {
@@ -96,11 +97,21 @@ public final class CmdTabOverlayPanelController {
 
         let frame = computeHUDFrame(for: hosting, on: targetScreen, isSearching: isSearching)
         panel.setFrame(frame, display: true)
-        panel.alphaValue = 1.0
         if isSearching {
             NSApp.activate(ignoringOtherApps: true)
         }
-        panel.makeKeyAndOrderFront(nil)
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            panel.alphaValue = 0.0
+            panel.makeKeyAndOrderFront(nil)
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1.0, 0.32, 1.0)
+                panel.animator().alphaValue = 1.0
+            }
+        } else {
+            panel.alphaValue = 1.0
+            panel.makeKeyAndOrderFront(nil)
+        }
     }
 
     public func updateContent(

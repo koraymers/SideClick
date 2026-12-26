@@ -22,10 +22,13 @@ public final class DockPreviewPanelController {
     private var activeFadeOutDurationMs: Int = 400
     private var activePreventReappearDuringFadeOut: Bool = false
     private(set) var isFadingOut: Bool = false
+    private var dismissOnAnyClickActive: Bool = false
 
     private var corridorTimer: Timer?
     private var pendingDismissTask: Task<Void, Never>?
     private var isContextMenuOpen: Bool = false
+    private var globalClickDismissMonitor: Any?
+    private var localClickDismissMonitor: Any?
     nonisolated(unsafe) private var menuBeginObserver: NSObjectProtocol?
     nonisolated(unsafe) private var menuEndObserver: NSObjectProtocol?
 
@@ -67,6 +70,7 @@ public final class DockPreviewPanelController {
         MainActor.assumeIsolated {
             corridorTimer?.invalidate()
             corridorTimer = nil
+            removeClickDismissMonitors()
         }
     }
 
@@ -86,15 +90,19 @@ public final class DockPreviewPanelController {
         windowBufferPx: Int = -10,
         fadeOutDurationMs: Int = 400,
         preventReappearDuringFadeOut: Bool = false,
+        dismissOnAnyClick: Bool = false,
         cursorOrigin: CGPoint? = nil
     ) {
         if preventReappearDuringFadeOut && isFadingOut {
             return
         }
         transitionGeneration &+= 1
+        let gen = transitionGeneration
         pendingDismissTask?.cancel()
         pendingDismissTask = nil
+        removeClickDismissMonitors()
         isFadingOut = false
+        dismissOnAnyClickActive = dismissOnAnyClick
 
         activeAnchorRect = anchorRect
         activeDockEdge = dockEdge
@@ -157,16 +165,25 @@ public final class DockPreviewPanelController {
                 startFrame = finalFrame.offsetBy(dx: 7, dy: 0)
             }
             targetPanel.setFrame(startFrame, display: true)
-            targetPanel.alphaValue = 1.0
+            targetPanel.alphaValue = 0.0
             targetPanel.orderFrontRegardless()
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.175
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 targetPanel.animator().setFrame(finalFrame, display: true)
+                targetPanel.animator().alphaValue = 1.0
             }
         }
 
-        startCorridorTimerIfNeeded()
+        if dismissOnAnyClick {
+            stopCorridorTimer()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.transitionGeneration == gen, self.isVisible else { return }
+                self.installClickDismissMonitors()
+            }
+        } else {
+            startCorridorTimerIfNeeded()
+        }
     }
 
     public func updateContentOnly(_ content: AnyView) {
@@ -227,6 +244,8 @@ public final class DockPreviewPanelController {
 
     public func dismiss(animated: Bool) {
         stopCorridorTimer()
+        removeClickDismissMonitors()
+        dismissOnAnyClickActive = false
         pendingDismissTask?.cancel()
         pendingDismissTask = nil
         isContextMenuOpen = false
@@ -279,6 +298,41 @@ public final class DockPreviewPanelController {
     private func stopCorridorTimer() {
         corridorTimer?.invalidate()
         corridorTimer = nil
+    }
+
+    private func installClickDismissMonitors() {
+        removeClickDismissMonitors()
+        globalClickDismissMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isVisible, !self.isContextMenuOpen else { return }
+                self.dismiss(animated: true)
+            }
+        }
+        localClickDismissMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+            guard let self, self.isVisible else { return event }
+            if event.type == .keyDown {
+                if event.keyCode == 53 { // Escape
+                    self.dismiss(animated: true)
+                    return nil
+                }
+                return event
+            }
+            if !self.isContextMenuOpen {
+                self.dismiss(animated: true)
+            }
+            return event
+        }
+    }
+
+    private func removeClickDismissMonitors() {
+        if let globalClickDismissMonitor {
+            NSEvent.removeMonitor(globalClickDismissMonitor)
+            self.globalClickDismissMonitor = nil
+        }
+        if let localClickDismissMonitor {
+            NSEvent.removeMonitor(localClickDismissMonitor)
+            self.localClickDismissMonitor = nil
+        }
     }
 
     private func evaluateCursorCorridor() {

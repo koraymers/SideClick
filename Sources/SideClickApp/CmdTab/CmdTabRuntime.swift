@@ -35,6 +35,8 @@ public final class CmdTabRuntime: ObservableObject {
     private var activeFlagsLocalMonitor: Any?
     private var activeScrollMonitor: Any?
     private var activeOutsideClickMonitor: Any?
+    private var activeLocalClickMonitor: Any?
+    private var isPreviewDemoSession: Bool = false
     private var activeHoldModifiers: ModifierFlags = []
     private var isContextMenuOpen: Bool = false
     private var menuBeginObserver: NSObjectProtocol?
@@ -209,7 +211,7 @@ public final class CmdTabRuntime: ObservableObject {
         let slot = config.cmdTab.shortcuts.first ?? CmdTabConfig.defaultShortcuts[0]
         var previewSlot = slot
         previewSlot.shortcutStyle = .doNothingOnRelease
-        beginSession(slot: previewSlot, initialReverse: false, holdModifiers: [], forceImmediate: true, includeOwnWindow: true)
+        beginSession(slot: previewSlot, initialReverse: false, holdModifiers: [], forceImmediate: true, includeOwnWindow: true, isPreviewDemo: true)
     }
 
     private func summonFromTrackpad(isReverse: Bool) {
@@ -223,11 +225,13 @@ public final class CmdTabRuntime: ObservableObject {
         initialReverse: Bool,
         holdModifiers: ModifierFlags,
         forceImmediate: Bool,
-        includeOwnWindow: Bool = false
+        includeOwnWindow: Bool = false,
+        isPreviewDemo: Bool = false
     ) {
         guard configProvider?() != nil else { return }
         previousFrontmostApp = NSWorkspace.shared.frontmostApplication
         activeHoldModifiers = holdModifiers
+        isPreviewDemoSession = isPreviewDemo
 
         let activeBundle = previousFrontmostApp?.bundleIdentifier
         let mruCopy = mruBundleOrder
@@ -296,7 +300,8 @@ public final class CmdTabRuntime: ObservableObject {
             onScreen: config.cmdTab.appearance.showOnScreen,
             anchorWindowBounds: session.selectedItem?.bounds,
             isDarkAppearance: resolvedIsDark(for: config),
-            isSearching: session.isSearching
+            isSearching: session.isSearching,
+            animated: isPreviewDemoSession
         )
         loadThumbnailsIfAllowed(config: config)
         updateFocusedPreviewIfAllowed(config: config)
@@ -333,6 +338,7 @@ public final class CmdTabRuntime: ObservableObject {
             controls: config.cmdTab.controls,
             themeConfig: config.theme,
             hasScreenRecording: screenRecordingStatus == .granted,
+            useLiquidGlass: isPreviewDemoSession,
             onSelectIndex: { [weak self] idx in
                 guard let self else { return }
                 self.session.select(index: idx)
@@ -399,7 +405,7 @@ public final class CmdTabRuntime: ObservableObject {
     }
 
     public func cancelActiveSession(restorePreviousApp: Bool) {
-        let shouldFade = (configProvider?().cmdTab.appearance.fadeOutAnimation ?? false) && isOverlayVisible
+        let shouldFade = isPreviewDemoSession || ((configProvider?().cmdTab.appearance.fadeOutAnimation ?? false) && isOverlayVisible)
         let prev = previousFrontmostApp
         session.cancel()
         teardownSessionUIAndMonitors(animated: shouldFade)
@@ -627,6 +633,7 @@ public final class CmdTabRuntime: ObservableObject {
         isSessionActive = false
         isOverlayVisible = false
         isContextMenuOpen = false
+        isPreviewDemoSession = false
         activeHoldModifiers = []
         previousFrontmostApp = nil
         overlayController.dismiss(animated: animated)
@@ -739,13 +746,32 @@ public final class CmdTabRuntime: ObservableObject {
             return event
         }
 
-        activeOutsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.isOverlayVisible, !self.isContextMenuOpen else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.session.isActive else { return }
+            self.activeOutsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isOverlayVisible, !self.isContextMenuOpen else { return }
+                    if self.isPreviewDemoSession {
+                        self.cancelActiveSession(restorePreviousApp: false)
+                        return
+                    }
+                    let clickLocation = NSEvent.mouseLocation
+                    if let frame = self.overlayController.panelFrame, !frame.contains(clickLocation) {
+                        self.cancelActiveSession(restorePreviousApp: false)
+                    }
+                }
+            }
+            self.activeLocalClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self, self.isOverlayVisible, !self.isContextMenuOpen else { return event }
+                if self.isPreviewDemoSession {
+                    self.cancelActiveSession(restorePreviousApp: false)
+                    return event
+                }
                 let clickLocation = NSEvent.mouseLocation
                 if let frame = self.overlayController.panelFrame, !frame.contains(clickLocation) {
                     self.cancelActiveSession(restorePreviousApp: false)
                 }
+                return event
             }
         }
     }
@@ -770,6 +796,10 @@ public final class CmdTabRuntime: ObservableObject {
         if let activeOutsideClickMonitor {
             NSEvent.removeMonitor(activeOutsideClickMonitor)
             self.activeOutsideClickMonitor = nil
+        }
+        if let activeLocalClickMonitor {
+            NSEvent.removeMonitor(activeLocalClickMonitor)
+            self.activeLocalClickMonitor = nil
         }
     }
 
