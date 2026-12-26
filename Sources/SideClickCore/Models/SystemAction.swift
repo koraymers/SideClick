@@ -69,6 +69,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
 
     // SideClick Kontrol
     case openAppWheel
+    case openCmdTab
     case openTextBar
     case openTextBarSearch
     case toggleSmoothScroll
@@ -79,7 +80,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
 
     public var isInternalSideClickAction: Bool {
         switch self {
-        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openTextBar, .openTextBarSearch:
+        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch:
             return true
         default:
             return false
@@ -156,6 +157,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleReverseScroll: return "Ters Kaydırmayı Aç / Kapat"
             case .openMonitor: return "Fare Testini Aç"
             case .openAppWheel: return "Uygulama Tekerleğini Aç"
+            case .openCmdTab: return "Cmd+Tab Değiştiriciyi Aç"
             case .openTextBar: return "Metin Çubuğunu Aç"
             case .openTextBarSearch: return "Metin Çubuğunda Ara"
             }
@@ -224,6 +226,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleReverseScroll: return "Toggle Reverse Scrolling"
             case .openMonitor: return "Open Mouse Test"
             case .openAppWheel: return "Open App Wheel"
+            case .openCmdTab: return "Open Cmd+Tab Switcher"
             case .openTextBar: return "Open Text Bar"
             case .openTextBarSearch: return "Search Text Bar Actions"
             }
@@ -292,6 +295,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleReverseScroll: return "Activar / Desactivar desplazamiento invertido"
             case .openMonitor: return "Abrir prueba de ratón"
             case .openAppWheel: return "Abrir rueda de apps"
+            case .openCmdTab: return "Abrir selector Cmd+Tab"
             case .openTextBar: return "Abrir barra de texto"
             case .openTextBarSearch: return "Buscar en barra de texto"
             }
@@ -360,6 +364,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleReverseScroll: return "开启 / 关闭反向滚动"
             case .openMonitor: return "打开鼠标测试"
             case .openAppWheel: return "打开应用转盘"
+            case .openCmdTab: return "打开 Cmd+Tab 切换器"
             case .openTextBar: return "打开文本栏"
             case .openTextBarSearch: return "搜索文本栏操作"
             }
@@ -428,6 +433,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleReverseScroll: return "Umgekehrtes Scrollen ein / aus"
             case .openMonitor: return "Maustest öffnen"
             case .openAppWheel: return "App-Rad öffnen"
+            case .openCmdTab: return "Cmd+Tab-Umschalter öffnen"
             case .openTextBar: return "Textleiste öffnen"
             case .openTextBarSearch: return "Textleiste durchsuchen"
             }
@@ -496,6 +502,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleReverseScroll: return "Activer / Désactiver l'inversion"
             case .openMonitor: return "Ouvrir le test souris"
             case .openAppWheel: return "Ouvrir la roue d'apps"
+            case .openCmdTab: return "Ouvrir le sélecteur Cmd+Tab"
             case .openTextBar: return "Ouvrir la barre de texte"
             case .openTextBarSearch: return "Rechercher dans la barre de texte"
             }
@@ -564,6 +571,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleReverseScroll: return "Attiva / Disattiva scorrimento inverso"
             case .openMonitor: return "Apri test mouse"
             case .openAppWheel: return "Apri Ruota App"
+            case .openCmdTab: return "Apri selettore Cmd+Tab"
             case .openTextBar: return "Apri Barra Testo"
             case .openTextBarSearch: return "Cerca nella Barra Testo"
             }
@@ -632,6 +640,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .toggleReverseScroll: return "Вкл. / Выкл. обратную прокрутку"
             case .openMonitor: return "Открыть тест мыши"
             case .openAppWheel: return "Открыть колесо приложений"
+            case .openCmdTab: return "Открыть переключатель Cmd+Tab"
             case .openTextBar: return "Открыть панель текста"
             case .openTextBarSearch: return "Поиск по панели текста"
             }
@@ -661,7 +670,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             return L10n.text(.catSystemTools, language: language)
         case .doubleClick, .middleClick:
             return L10n.text(.catMouseMacros, language: language)
-        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openTextBar, .openTextBarSearch:
+        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch:
             return L10n.text(.catSideClickControl, language: language)
         }
     }
@@ -730,6 +739,7 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
         case .toggleReverseScroll: return "arrow.up.arrow.down"
         case .openMonitor: return "waveform.path.ecg"
         case .openAppWheel: return "dial.medium.fill"
+        case .openCmdTab: return "rectangle.stack"
         case .openTextBar: return "character.cursor.ibeam"
         case .openTextBarSearch: return "magnifyingglass"
         }

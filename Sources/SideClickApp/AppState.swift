@@ -12,6 +12,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
     case buttons
     case pointAndScroll
     case appWheel
+    case cmdTab
     case automations
     case focusAndShield
     case textBar
@@ -26,6 +27,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .buttons: return StudioV2Strings.text(.wsButtons)
         case .pointAndScroll: return StudioV2Strings.text(.wsPointAndScroll)
         case .appWheel: return StudioV2Strings.text(.wsAppWheel)
+        case .cmdTab: return CmdTabStrings.text(.workspaceTitle)
         case .automations: return StudioV2Strings.text(.wsAutomations)
         case .focusAndShield: return StudioV2Strings.text(.wsFocusAndShield)
         case .macConsole: return MacConsoleStrings.text(.workspaceTitle)
@@ -39,6 +41,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .buttons: return StudioV2Strings.text(.wsButtonsSubtitle)
         case .pointAndScroll: return StudioV2Strings.text(.wsPointAndScrollSubtitle)
         case .appWheel: return StudioV2Strings.text(.wsAppWheelSubtitle)
+        case .cmdTab: return CmdTabStrings.text(.workspaceSubtitle)
         case .automations: return StudioV2Strings.text(.wsAutomationsSubtitle)
         case .focusAndShield: return StudioV2Strings.text(.wsFocusAndShieldSubtitle)
         case .macConsole: return MacConsoleStrings.text(.workspaceSubtitle)
@@ -52,6 +55,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .buttons: return "computermouse"
         case .pointAndScroll: return "cursorarrow.motionlines"
         case .appWheel: return "dial.medium.fill"
+        case .cmdTab: return "rectangle.stack"
         case .automations: return "hand.draw"
         case .focusAndShield: return "macwindow.on.rectangle"
         case .macConsole: return "macbook"
@@ -214,6 +218,7 @@ public final class AppState: ObservableObject {
             case .buttons: selectedTab = .mappings
             case .pointAndScroll: selectedTab = (pointAndScrollSubtab == .scrolling ? .scroll : .pointer)
             case .appWheel: selectedTab = .appWheel
+            case .cmdTab: break
             case .automations: selectedTab = (automationsSubtab == .gestures ? .gestures : .macros)
             case .focusAndShield:
                 switch focusAndShieldSubtab {
@@ -304,6 +309,7 @@ public final class AppState: ObservableObject {
     public let mirrorCameraController: MirrorCameraController
     public let flashlightController: FlashlightOverlayController
     public let textBarRuntime: TextBarRuntime
+    public let cmdTabRuntime: CmdTabRuntime
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -357,6 +363,7 @@ public final class AppState: ObservableObject {
         self.mirrorCameraController = MirrorCameraController()
         self.flashlightController = FlashlightOverlayController()
         self.textBarRuntime = TextBarRuntime()
+        self.cmdTabRuntime = CmdTabRuntime()
 
         configureCallbacks()
         self.mouseHardwareDetector.startMonitoring()
@@ -381,9 +388,11 @@ public final class AppState: ObservableObject {
             isPausedProvider: { [weak self] in self?.config.isPaused ?? false },
             clipboardHistoryProvider: { [weak self] in self?.clipboardEntries ?? [] }
         )
+        self.cmdTabRuntime.attach(configProvider: { [weak self] in self?.config ?? AppConfig() })
         _ = globalHotkeyManager.register(loaded.pauseHotkey)
         syncAppWheelHotkey()
         syncTextBarHotkeys()
+        syncCmdTabHotkeys()
         syncDynamicWheelWatchers()
         startEngineIfPermitted()
         startPermissionPolling()
@@ -468,6 +477,7 @@ public final class AppState: ObservableObject {
         flashlightController.turnOff()
         macConsoleRuntime.shutdown()
         textBarRuntime.shutdown()
+        cmdTabRuntime.shutdown()
         hudController.dismiss(animated: false)
         eventTapManager.stop()
 
@@ -596,6 +606,12 @@ public final class AppState: ObservableObject {
                     self.textBarRuntime.activeContext = ctx
                 }
                 self.textBarRuntime.runAction(id: actionID)
+            }
+        }
+
+        globalHotkeyManager.onCmdTabSlotTriggered = { [weak self] slotID, isReverse in
+            Task { @MainActor in
+                self?.cmdTabRuntime.summonFromSlot(id: slotID, isReverse: isReverse)
             }
         }
 
@@ -745,6 +761,8 @@ public final class AppState: ObservableObject {
             openMonitorWindow()
         case .openAppWheel:
             toggleAppWheel()
+        case .openCmdTab:
+            cmdTabRuntime.summonFromMouseOrAction()
         case .openTextBar:
             textBarRuntime.triggerFromHotkeyOrMouse()
         case .openTextBarSearch:
@@ -1710,6 +1728,30 @@ public final class AppState: ObservableObject {
         protectionIndicatorRuntime.sync(config: config.protectionIndicator, isPaused: config.isPaused)
         syncTextBarHotkeys()
         textBarRuntime.syncConfiguration()
+        syncCmdTabHotkeys()
+        cmdTabRuntime.syncConfiguration()
+    }
+
+    public func updateCmdTabConfig(_ mutate: (inout CmdTabConfig) -> Void) {
+        mutate(&config.cmdTab)
+        config.cmdTab = CmdTabConfigSanitizer.sanitize(config.cmdTab)
+        persistAndSync()
+    }
+
+    public func resetCmdTabToDefaults() {
+        config.cmdTab = CmdTabConfig()
+        persistAndSync()
+    }
+
+    private func syncCmdTabHotkeys() {
+        guard config.cmdTab.isEnabled && !config.isPaused else {
+            globalHotkeyManager.registerCmdTabHotkeys([])
+            return
+        }
+        let slots = config.cmdTab.shortcuts
+            .filter(\.isEnabled)
+            .map { (id: $0.id, combo: $0.trigger) }
+        globalHotkeyManager.registerCmdTabHotkeys(slots)
     }
 
     public func updateTextBarConfig(_ mutate: (inout TextBarConfig) -> Void) {

@@ -1,0 +1,162 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import os
+import ScreenCaptureKit
+import SideClickCore
+
+/// Ephemeral, bounded LRU thumbnail capture service for Cmd+Tab.
+/// Strictly gated on live Screen Recording grant and wiped on screen sleep/lock.
+public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
+    public static let shared = CmdTabThumbnailCaptureService()
+
+    private let maxEntries = 48
+    private struct CacheState {
+        var images: [CGWindowID: CGImage] = [:]
+        var order: [CGWindowID] = []
+    }
+    private let cache = OSAllocatedUnfairLock<CacheState>(initialState: CacheState())
+    private var sleepObserver: NSObjectProtocol?
+    private var lockObserver: NSObjectProtocol?
+
+    private init() {
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.clearCache()
+        }
+        lockObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.screenIsLocked"),
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.clearCache()
+        }
+    }
+
+    deinit {
+        if let sleepObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+        }
+        if let lockObserver {
+            DistributedNotificationCenter.default().removeObserver(lockObserver)
+        }
+    }
+
+    public func cachedThumbnail(for windowID: CGWindowID) -> CGImage? {
+        cache.withLock { state in
+            guard let img = state.images[windowID] else { return nil }
+            if let idx = state.order.firstIndex(of: windowID) {
+                state.order.remove(at: idx)
+                state.order.append(windowID)
+            }
+            return img
+        }
+    }
+
+    public func clearCache() {
+        cache.withLock { state in
+            state.images.removeAll()
+            state.order.removeAll()
+        }
+    }
+
+    public func captureThumbnail(
+        windowID: CGWindowID,
+        maxDimension: Int = 420
+    ) async -> CGImage? {
+        guard windowID != 0, CmdTabScreenRecordingPermission.hasLiveGrant() else {
+            return nil
+        }
+
+        // Prefer ScreenCaptureKit on macOS 14+ (zero deprecated CGWindowListCreateImage dependency)
+        if #available(macOS 14.0, *) {
+            if let scImage = await captureWithScreenCaptureKit(windowID: windowID, maxDimension: maxDimension) {
+                store(scImage, for: windowID)
+                return scImage
+            }
+        }
+
+        // Fallback via dynamic SkyLight bridge for minimized / inactive-Space / macOS 13 windows
+        let fallback = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            guard let raw = CmdTabSkyLightBridge.shared.captureWindowThumbnailCGImage(windowID: windowID) else {
+                return nil
+            }
+            return Self.downscale(raw, maxDimension: maxDimension)
+        }.value
+
+        if let fallback {
+            store(fallback, for: windowID)
+        }
+        return fallback
+    }
+
+    @available(macOS 14.0, *)
+    private func captureWithScreenCaptureKit(windowID: CGWindowID, maxDimension: Int) async -> CGImage? {
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+            guard let target = content.windows.first(where: { $0.windowID == windowID }) else {
+                return nil
+            }
+            let frame = target.frame
+            guard frame.width >= 20, frame.height >= 20 else { return nil }
+
+            let scale = min(1.0, CGFloat(maxDimension) / max(frame.width, frame.height))
+            let width = max(1, Int((frame.width * scale).rounded()))
+            let height = max(1, Int((frame.height * scale).rounded()))
+
+            let filter = SCContentFilter(desktopIndependentWindow: target)
+            let config = SCStreamConfiguration()
+            config.width = width
+            config.height = height
+            config.showsCursor = false
+            config.ignoreShadowsDisplay = true
+            config.ignoreShadowsSingleWindow = true
+
+            return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        } catch {
+            return nil
+        }
+    }
+
+    private func store(_ image: CGImage, for windowID: CGWindowID) {
+        cache.withLock { state in
+            state.images[windowID] = image
+            if let idx = state.order.firstIndex(of: windowID) {
+                state.order.remove(at: idx)
+            }
+            state.order.append(windowID)
+            while state.order.count > maxEntries {
+                let oldest = state.order.removeFirst()
+                state.images.removeValue(forKey: oldest)
+            }
+        }
+    }
+
+    private static func downscale(_ source: CGImage, maxDimension: Int) -> CGImage {
+        let w = source.width
+        let h = source.height
+        let longest = max(w, h)
+        guard longest > maxDimension, longest > 0 else { return source }
+        let ratio = CGFloat(maxDimension) / CGFloat(longest)
+        let targetW = max(1, Int((CGFloat(w) * ratio).rounded()))
+        let targetH = max(1, Int((CGFloat(h) * ratio).rounded()))
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                  data: nil,
+                  width: targetW,
+                  height: targetH,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: colorSpace,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+              ) else {
+            return source
+        }
+        ctx.interpolationQuality = .medium
+        ctx.draw(source, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+        return ctx.makeImage() ?? source
+    }
+}

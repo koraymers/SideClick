@@ -2,6 +2,15 @@
 
 All notable changes to **SideClick** are documented in this file.
 
+## [2.2.0] - 2026-12-26
+
+### Added
+- **Cmd+Tab Window Switcher (Clean-Room Native, MIT, Zero Telemetry):**
+  - New **Cmd+Tab** workspace directly below **App Wheel** in the left Studio v2.0 sidebar (strictly **Off by default**; zero third-party libraries and zero paywalls).
+  - **Hybrid macOS Engine:** Uses public `NSWorkspace`, `AXUIElement`, `CGWindowListCopyWindowInfo`, and Carbon `RegisterEventHotKey` APIs plus a safe dynamic runtime bridge for multi-Space window discovery, desktop (`S1`, `S2`) badges, cross-Space focusing, and **opt-in** native `⌘Tab` replacement (automatically restored on pause, disable, quit, and app termination).
+  - **Just-in-Time Screen Recording:** Works immediately with Accessibility + app icons; **Screen Recording** is requested only when live thumbnails or behind-HUD previews are enabled (with a **Continue Without Previews** skip option and zero `NSScreenCaptureUsageDescription` plist key).
+  - **Full Feature Set:** 3 layouts (**Thumbnails**, **App Icons**, **Titles**), live HUD preview card, up to 5 customizable trigger slots (default `⌥Tab` and `⌥\`` with automatic `⇧` reverse cycling), per-slot filters (Apps, Spaces, Screens, Minimized, Hidden, Fullscreen, Windowless, Grouping, Ordering), live Turkish-safe fuzzy search (`S` / `/`), active-session keyboard controls (`Tab`, Arrows, optional Vim `H/J/K/L`, `W` close, `M` minimize, `H` hide, `F` fullscreen, `Q` quit, 2-stage `⎋`), mouse hover/click/scroll cycling, optional 3-/4-finger trackpad swipe with haptics, cursor-follow-focus, per-app exceptions (`InstalledApplicationScanner`), `SystemAction.openCmdTab` for mouse buttons, schema **v15** config with consent-resetting imports, and full **8-language** jargon-free localization.
+
 ## [2.1.2] - 2026-12-25
 
 ### Fixed

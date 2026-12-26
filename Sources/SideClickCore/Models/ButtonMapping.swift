@@ -218,7 +218,7 @@ public enum MappingPreset: String, CaseIterable, Identifiable, Sendable {
 
 /// SideClick uygulamasının kalıcı JSON konfigürasyon kökü.
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 14
+    public static let currentSchemaVersion = 15
     /// Varsayılan global duraklatma kısayolu: ⌃⌥⌘P
     public static let defaultPauseHotkey = KeyCombo(
         keyCode: UInt16(kVK_ANSI_P),
@@ -254,6 +254,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var protectionIndicator: ProtectionIndicatorConfig
     public var menuBarShowItemsOnHover: Bool
     public var textBar: TextBarConfig
+    public var cmdTab: CmdTabConfig
 
     public init(
         schemaVersion: Int = AppConfig.currentSchemaVersion,
@@ -284,7 +285,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         logitechOptional: LogitechOptionalConfig = LogitechOptionalConfig(),
         protectionIndicator: ProtectionIndicatorConfig = ProtectionIndicatorConfig(),
         menuBarShowItemsOnHover: Bool = false,
-        textBar: TextBarConfig = TextBarConfig()
+        textBar: TextBarConfig = TextBarConfig(),
+        cmdTab: CmdTabConfig = CmdTabConfig()
     ) {
         self.schemaVersion = schemaVersion
         self.isPaused = isPaused
@@ -315,6 +317,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.protectionIndicator = protectionIndicator
         self.menuBarShowItemsOnHover = menuBarShowItemsOnHover
         self.textBar = textBar
+        self.cmdTab = cmdTab
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -347,6 +350,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case protectionIndicator
         case menuBarShowItemsOnHover
         case textBar
+        case cmdTab
     }
 
     public init(from decoder: Decoder) throws {
@@ -394,6 +398,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.protectionIndicator = (try container.decodeIfPresent(ProtectionIndicatorConfig.self, forKey: .protectionIndicator) ?? ProtectionIndicatorConfig()).sanitized()
         self.menuBarShowItemsOnHover = try container.decodeIfPresent(Bool.self, forKey: .menuBarShowItemsOnHover) ?? false
         self.textBar = TextBarSanitizer.sanitize(try container.decodeIfPresent(TextBarConfig.self, forKey: .textBar) ?? TextBarConfig())
+        self.cmdTab = CmdTabConfigSanitizer.sanitize(try container.decodeIfPresent(CmdTabConfig.self, forKey: .cmdTab) ?? CmdTabConfig())
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -429,6 +434,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         try container.encode(protectionIndicator, forKey: .protectionIndicator)
         try container.encode(menuBarShowItemsOnHover, forKey: .menuBarShowItemsOnHover)
         try container.encode(textBar, forKey: .textBar)
+        try container.encode(cmdTab, forKey: .cmdTab)
     }
 
     public static var defaultMappings: [ButtonMapping] {

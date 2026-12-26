@@ -103,6 +103,27 @@ public final class SideClickPermissionFlowBridge {
         SystemSettings.open(.privacy(anchor: .privacyAutomation))
     }
 
+    /// Triggers the macOS Screen Recording prompt (Just-in-Time for Cmd+Tab previews) and opens the floating guide.
+    public func requestScreenRecording(
+        localeIdentifier: String? = AppLanguage.current.rawValue,
+        sourceFrame: CGRect? = nil
+    ) {
+        CGRequestScreenCaptureAccess()
+        openScreenRecordingSettings(localeIdentifier: localeIdentifier, sourceFrame: sourceFrame)
+    }
+
+    /// Opens Privacy & Security > Screen Recording with `PermissionFlow`'s floating guide.
+    public func openScreenRecordingSettings(
+        localeIdentifier: String? = AppLanguage.current.rawValue,
+        sourceFrame: CGRect? = nil
+    ) {
+        activeController(localeIdentifier: localeIdentifier).authorize(
+            pane: .screenRecording,
+            suggestedAppURLs: [Bundle.main.bundleURL],
+            sourceFrameInScreen: sourceFrame ?? Self.cursorSourceFrame()
+        )
+    }
+
     private static func cursorSourceFrame() -> CGRect {
         let mouse = NSEvent.mouseLocation
         return CGRect(x: mouse.x - 16, y: mouse.y - 16, width: 32, height: 32)

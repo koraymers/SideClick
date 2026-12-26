@@ -321,6 +321,8 @@ public enum SideClickBackupCodec: Sendable {
             imported.menuBarShowItemsOnHover = false
             imported.textBar.isEnabled = false
             imported.textBar.allowOnlineActions = false
+            imported.cmdTab.isEnabled = false
+            imported.cmdTab.overrideNativeCommandTab = false
             return sanitizeFullConfig(imported)
 
         case .appProfilesOnly:

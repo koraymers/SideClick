@@ -356,6 +356,8 @@ struct MainSettingsView: View {
             PointAndScrollWorkspaceView()
         case .appWheel:
             RadialLauncherSettingsView()
+        case .cmdTab:
+            CmdTabWorkspaceView()
         case .automations:
             AutomationsWorkspaceView()
         case .focusAndShield:

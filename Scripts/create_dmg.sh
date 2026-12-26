@@ -12,8 +12,8 @@ if [[ -f "${PLIST_PATH}" ]]; then
     PLIST_VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${PLIST_PATH}" 2>/dev/null || true)"
     PLIST_BUILD="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${PLIST_PATH}" 2>/dev/null || true)"
 fi
-VERSION="${VERSION:-${PLIST_VERSION:-2.1.2}}"
-BUILD_NUMBER="${BUILD_NUMBER:-${PLIST_BUILD:-29}}"
+VERSION="${VERSION:-${PLIST_VERSION:-2.2.0}}"
+BUILD_NUMBER="${BUILD_NUMBER:-${PLIST_BUILD:-30}}"
 DMG_NAME="${APP_NAME}-${VERSION}.dmg"
 DMG_PATH="${DIST_DIR}/${DMG_NAME}"
 SHA_PATH="${DMG_PATH}.sha256"

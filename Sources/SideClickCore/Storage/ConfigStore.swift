@@ -188,6 +188,8 @@ public final class ConfigStore: @unchecked Sendable {
         decoded.menuBarShowItemsOnHover = false
         decoded.textBar.isEnabled = false
         decoded.textBar.allowOnlineActions = false
+        decoded.cmdTab.isEnabled = false
+        decoded.cmdTab.overrideNativeCommandTab = false
         return Self.sanitize(decoded)
     }
 
@@ -356,6 +358,7 @@ public final class ConfigStore: @unchecked Sendable {
         }
 
         result.textBar = TextBarSanitizer.sanitize(result.textBar)
+        result.cmdTab = CmdTabConfigSanitizer.sanitize(result.cmdTab)
 
         return result
     }

@@ -394,8 +394,8 @@ do {
     check(grouped.count == SystemAction.allCases.count && Set(grouped).count == SystemAction.allCases.count, "All SystemActions uniquely categorized")
     check(SystemAction.allCases.allSatisfy { !$0.title.isEmpty && !$0.category.isEmpty && !$0.sfSymbolName.isEmpty }, "All SystemActions have valid title/category/SF Symbol")
 
-    let expectedInternal: Set<SystemAction> = [.toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openTextBar, .openTextBarSearch]
-    check(Set(SystemAction.allCases.filter(\.isInternalSideClickAction)) == expectedInternal, "Exactly 6 internal SideClick control actions flagged")
+    let expectedInternal: Set<SystemAction> = [.toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch]
+    check(Set(SystemAction.allCases.filter(\.isInternalSideClickAction)) == expectedInternal, "Exactly 7 internal SideClick control actions flagged")
 
     var allPresetsValid = true
     for preset in MappingPreset.allCases {
@@ -2285,7 +2285,7 @@ do {
     }
     let tbImported = try ConfigStore(fileURL: tbStoreURL).importConfig(from: tbEncoded)
     check(
-        AppConfig.currentSchemaVersion == 14 &&
+        AppConfig.currentSchemaVersion >= 14 &&
         AppConfig().textBar.isEnabled == false &&
         AppConfig().textBar.allowOnlineActions == false &&
         tbImported.textBar.isEnabled == false &&
@@ -2424,6 +2424,103 @@ do {
         },
         "TextBarCatalog & TextTranslationService: 36 actions/5 groups/7 categories localized in 8 languages + 3-engine URL/parser & noDeviceConnected verified"
     )
+
+    print("\n[Cmd+Tab Window Switcher]")
+    var ctCfg = AppConfig()
+    ctCfg.cmdTab.isEnabled = true
+    ctCfg.cmdTab.overrideNativeCommandTab = true
+    ctCfg.cmdTab.appearance.windowDisplayDelayMs = 999
+    ctCfg.cmdTab.exceptions = [
+        CmdTabAppException(bundleIdentifier: "com.example.App", displayName: "App", hidePolicy: .always),
+        CmdTabAppException(bundleIdentifier: "COM.EXAMPLE.APP", displayName: "Dup", hidePolicy: .never)
+    ]
+    let ctEncoded = try JSONEncoder().encode(ctCfg)
+    let ctDecoded = try JSONDecoder().decode(AppConfig.self, from: ctEncoded)
+    var ctLegacyJSON = (try JSONSerialization.jsonObject(with: ctEncoded) as? [String: Any]) ?? [:]
+    ctLegacyJSON.removeValue(forKey: "cmdTab")
+    ctLegacyJSON["schemaVersion"] = 14
+    let ctLegacy = try JSONDecoder().decode(AppConfig.self, from: JSONSerialization.data(withJSONObject: ctLegacyJSON))
+    let ctStore = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-cmdtab-verify.json"))
+    let ctImported = try ctStore.importConfig(from: ctEncoded)
+    let ctBackupData = try SideClickBackupCodec.exportBackup(from: ctCfg, scope: .fullBackup, appVersion: "2.2.0")
+    let ctBackupPreview = try SideClickBackupCodec.inspectImport(from: ctBackupData)
+    let ctBackupApplied = try SideClickBackupCodec.applyImport(ctBackupPreview, onto: AppConfig(), userConfirmedDangerousActions: true)
+    check(
+        AppConfig.currentSchemaVersion >= 15 &&
+        AppConfig().cmdTab.isEnabled == false &&
+        AppConfig().cmdTab.overrideNativeCommandTab == false &&
+        ctDecoded.cmdTab.appearance.windowDisplayDelayMs == CmdTabConfig.maxDisplayDelayMs &&
+        ctDecoded.cmdTab.exceptions.count == 1 &&
+        ctLegacy.cmdTab.isEnabled == false &&
+        ctImported.cmdTab.isEnabled == false &&
+        ctImported.cmdTab.overrideNativeCommandTab == false &&
+        ctBackupApplied.cmdTab.isEnabled == false &&
+        ctBackupApplied.cmdTab.overrideNativeCommandTab == false,
+        "CmdTabConfig: schema v15 defaults OFF, sanitizes/dedups, migrates v14 JSON, and imports reset consent"
+    )
+
+    let ctWindows: [CmdTabWindowItem] = [
+        CmdTabWindowItem(windowID: 1, ownerPID: 10, bundleIdentifier: "com.apple.Safari", appName: "Safari", title: "Release Notes", spaceNumber: 1, spaceID: 100, screenID: 1, lastFocusedRank: 0, creationOrder: 1),
+        CmdTabWindowItem(windowID: 2, ownerPID: 10, bundleIdentifier: "com.apple.Safari", appName: "Safari", title: "İstanbul Rehberi", spaceNumber: 2, spaceID: 200, screenID: 2, lastFocusedRank: 2, creationOrder: 2),
+        CmdTabWindowItem(windowID: 3, ownerPID: 20, bundleIdentifier: "com.apple.finder", appName: "Finder", title: "Downloads", spaceNumber: 1, spaceID: 100, screenID: 1, isMinimized: true, lastFocusedRank: 1, creationOrder: 3),
+        CmdTabWindowItem(windowID: 4, ownerPID: 30, bundleIdentifier: "com.apple.Notes", appName: "Notes", title: "Notes", isWindowlessApp: true, lastFocusedRank: 3, creationOrder: 4),
+        CmdTabWindowItem(windowID: 5, ownerPID: 40, bundleIdentifier: "com.secret.Hidden", appName: "HiddenApp", title: "Secret", spaceNumber: 1, spaceID: 100, screenID: 1, lastFocusedRank: 4, creationOrder: 5)
+    ]
+    let ctExceptions = [
+        CmdTabAppException(bundleIdentifier: "com.secret.Hidden", displayName: "HiddenApp", hidePolicy: .always, ignoreShortcutPolicy: .always)
+    ]
+    var ctSlot = CmdTabConfig.defaultShortcuts[0]
+    let ctAll = CmdTabWindowFilterEngine.filterAndSort(windows: ctWindows, slot: ctSlot, activeBundleID: "com.apple.Safari", activeSpaceID: 100, activeScreenID: 1, exceptions: ctExceptions)
+    ctSlot.groupByApp = .onePerApp
+    let ctGrouped = CmdTabWindowFilterEngine.filterAndSort(windows: ctWindows, slot: ctSlot, activeBundleID: "com.apple.Safari", activeSpaceID: 100, activeScreenID: 1, exceptions: ctExceptions)
+    ctSlot.groupByApp = .allWindows
+    ctSlot.showWindowlessApps = .hide
+    let ctSearch = CmdTabWindowFilterEngine.filterAndSort(windows: ctWindows, slot: ctSlot, activeBundleID: "com.apple.Safari", activeSpaceID: 100, activeScreenID: 1, exceptions: ctExceptions, searchQuery: "istanbul")
+    check(
+        CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.secret.Hidden", isFrontmostFullscreen: false, exceptions: ctExceptions) &&
+        !CmdTabWindowFilterEngine.shouldIgnoreTrigger(frontmostBundleID: "com.apple.Safari", isFrontmostFullscreen: false, exceptions: ctExceptions) &&
+        ctAll.map(\.windowID) == [1, 3, 2, 4] &&
+        ctGrouped.count == 3 &&
+        ctSearch.map(\.windowID) == [2],
+        "CmdTabWindowFilterEngine: exceptions, showAtEnd, onePerApp grouping, and Turkish-safe search verified"
+    )
+
+    var ctSM = CmdTabSessionStateMachine()
+    let ctSMItems = (0..<5).map { idx in
+        CmdTabWindowItem(windowID: CGWindowID(idx + 1), ownerPID: pid_t(idx + 10), bundleIdentifier: "com.app.\(idx)", appName: "App\(idx)", title: "Win\(idx)")
+    }
+    ctSM.begin(slot: CmdTabConfig.defaultShortcuts[0], items: ctSMItems, initialReverse: false)
+    let ctInitIdx = ctSM.selectedIndex
+    ctSM.cycle(delta: -2)
+    let ctWrapIdx = ctSM.selectedIndex
+    ctSM.setSearching(true)
+    ctSM.updateSearch("Win3")
+    let ctSearchCount = ctSM.filteredItems.count
+    let ctPicked = ctSM.confirmSelection()
+    check(
+        ctInitIdx == 1 &&
+        ctWrapIdx == 4 &&
+        ctSearchCount == 1 &&
+        ctPicked?.windowID == 4 &&
+        !ctSM.isActive,
+        "CmdTabSessionStateMachine: initial index, wrap cycling, live search, and confirm verified"
+    )
+
+    let ctForbidden = ["SkyLight", "dlopen", "dlsym", "CGEvent", "AXUIElement", "bundle ID", "PID", "TCC", "NSPanel"]
+    let ctLocOK = AppLanguage.allCases.allSatisfy { lang in
+        CmdTabStrings.text(.workspaceTitle, language: lang) == "Cmd+Tab" &&
+        !SystemAction.openCmdTab.localizedTitle(language: lang).isEmpty &&
+        CmdTabStringKey.allCases.allSatisfy { key in
+            let txt = CmdTabStrings.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines)
+            return !txt.isEmpty && ctForbidden.allSatisfy { banned in
+                if banned == "PID" {
+                    return txt.range(of: #"\bPID\b"#, options: .regularExpression) == nil
+                }
+                return !txt.localizedCaseInsensitiveContains(banned)
+            }
+        }
+    }
+    check(ctLocOK, "CmdTabStrings: all 8 languages use title 'Cmd+Tab', non-empty, and zero technical jargon")
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

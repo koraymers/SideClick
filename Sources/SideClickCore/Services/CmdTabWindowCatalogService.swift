@@ -1,0 +1,443 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+
+/// Thread-safe window enumerator combining public `NSWorkspace` / `CGWindowListCopyWindowInfo` / AX
+/// with optional SkyLight Space enrichment for inactive Spaces and Space badges.
+public final class CmdTabWindowCatalogService: Sendable {
+    public init() {}
+
+    public func fetchSnapshot(
+        mruBundleOrder: [String],
+        activeBundleID: String?,
+        includeOwnWindow: Bool = false
+    ) -> (items: [CmdTabWindowItem], activeSpaceID: UInt64?, activeScreenID: CGDirectDisplayID?) {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let bridge = CmdTabSkyLightBridge.shared
+        let topology = bridge.fetchSpaceTopology()
+
+        let activeScreenID: CGDirectDisplayID? = NSScreen.main?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+        let activeSpaceID: UInt64? = topology.allActiveSpaceIDs.first
+
+        // Rank lookup for MRU ordering
+        var mruRank: [String: Int] = [:]
+        for (idx, bundle) in mruBundleOrder.enumerated() {
+            let key = bundle.lowercased()
+            if mruRank[key] == nil {
+                mruRank[key] = idx
+            }
+        }
+
+        let runningApps = NSWorkspace.shared.runningApplications.filter { app in
+            guard app.activationPolicy == .regular else { return false }
+            if app.processIdentifier == ownPID && !includeOwnWindow { return false }
+            if app.bundleIdentifier == "com.apple.dock" || app.bundleIdentifier == "com.apple.finder" {
+                return app.bundleIdentifier == "com.apple.finder"
+            }
+            return true
+        }
+
+        var appsByPID: [pid_t: NSRunningApplication] = [:]
+        appsByPID.reserveCapacity(runningApps.count)
+        for app in runningApps {
+            appsByPID[app.processIdentifier] = app
+        }
+
+        // Gather CG window records (layer 0, reasonable size)
+        var cgRecordsByPID: [pid_t: [(id: CGWindowID, title: String, bounds: CGRect, order: Int)]] = [:]
+        var allCGWindowIDs: [CGWindowID] = []
+        let cgList = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        for (order, entry) in cgList.enumerated() {
+            guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
+                  appsByPID[pid] != nil else { continue }
+            guard let layer = entry[kCGWindowLayer as String] as? Int, layer == 0 else { continue }
+            guard let wid = entry[kCGWindowNumber as String] as? CGWindowID, wid != 0 else { continue }
+            let boundsDict = entry[kCGWindowBounds as String] as? [String: Any]
+            let bounds = boundsDict.flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) } ?? .zero
+            guard bounds.width >= 50 && bounds.height >= 50 else { continue }
+            let title = (entry[kCGWindowName as String] as? String) ?? ""
+            cgRecordsByPID[pid, default: []].append((wid, title, bounds, order))
+            allCGWindowIDs.append(wid)
+        }
+
+        let spacesByWindowID = bridge.spacesForWindows(allCGWindowIDs)
+        let screenFrames: [(CGDirectDisplayID, CGRect)] = NSScreen.screens.compactMap { screen in
+            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else {
+                return nil
+            }
+            return (id, screen.frame)
+        }
+
+        func screenIDForBounds(_ bounds: CGRect) -> CGDirectDisplayID? {
+            guard !screenFrames.isEmpty else { return activeScreenID }
+            let center = CGPoint(x: bounds.midX, y: bounds.midY)
+            for (id, frame) in screenFrames where frame.contains(center) {
+                return id
+            }
+            return activeScreenID
+        }
+
+        let axTrusted = AXIsProcessTrusted()
+        var items: [CmdTabWindowItem] = []
+        var appsWithWindows = Set<pid_t>()
+
+        for app in runningApps {
+            let pid = app.processIdentifier
+            let bundle = app.bundleIdentifier ?? "pid.\(pid)"
+            let appName = app.localizedName ?? bundle
+            let baseRank = mruRank[bundle.lowercased()] ?? (bundle.caseInsensitiveCompare(activeBundleID ?? "") == .orderedSame ? 0 : 500)
+            let records = cgRecordsByPID[pid] ?? []
+
+            if axTrusted {
+                let axWindows = fetchAXWindows(pid: pid, fallbackRecords: records)
+                if !axWindows.isEmpty {
+                    appsWithWindows.insert(pid)
+                    for (localIdx, win) in axWindows.enumerated() {
+                        let spaceIDs = spacesByWindowID[win.windowID] ?? []
+                        let spaceID = spaceIDs.first
+                        let spaceNumber = spaceID.flatMap { topology.spaceNumberByID[$0] }
+                        items.append(
+                            CmdTabWindowItem(
+                                windowID: win.windowID,
+                                ownerPID: pid,
+                                bundleIdentifier: bundle,
+                                appName: appName,
+                                title: win.title.isEmpty ? appName : win.title,
+                                bounds: win.bounds,
+                                spaceNumber: spaceNumber,
+                                spaceID: spaceID,
+                                screenID: screenIDForBounds(win.bounds),
+                                isMinimized: win.isMinimized,
+                                isHidden: app.isHidden,
+                                isFullscreen: win.isFullscreen,
+                                isWindowlessApp: false,
+                                lastFocusedRank: baseRank * 100 + localIdx,
+                                creationOrder: win.order
+                            )
+                        )
+                    }
+                    continue
+                }
+            }
+
+            // Fallback when AX is unavailable or app returned zero AX windows: use CGWindowList
+            if !records.isEmpty {
+                appsWithWindows.insert(pid)
+                for (localIdx, rec) in records.prefix(12).enumerated() {
+                    let spaceIDs = spacesByWindowID[rec.id] ?? []
+                    let spaceID = spaceIDs.first
+                    let spaceNumber = spaceID.flatMap { topology.spaceNumberByID[$0] }
+                    items.append(
+                        CmdTabWindowItem(
+                            windowID: rec.id,
+                            ownerPID: pid,
+                            bundleIdentifier: bundle,
+                            appName: appName,
+                            title: rec.title.isEmpty ? appName : rec.title,
+                            bounds: rec.bounds,
+                            spaceNumber: spaceNumber,
+                            spaceID: spaceID,
+                            screenID: screenIDForBounds(rec.bounds),
+                            isMinimized: false,
+                            isHidden: app.isHidden,
+                            isFullscreen: false,
+                            isWindowlessApp: false,
+                            lastFocusedRank: baseRank * 100 + localIdx,
+                            creationOrder: rec.order
+                        )
+                    )
+                }
+            }
+        }
+
+        // Add windowless running apps
+        for (idx, app) in runningApps.enumerated() where !appsWithWindows.contains(app.processIdentifier) {
+            let bundle = app.bundleIdentifier ?? "pid.\(app.processIdentifier)"
+            let appName = app.localizedName ?? bundle
+            let baseRank = mruRank[bundle.lowercased()] ?? 500
+            items.append(
+                CmdTabWindowItem(
+                    windowID: 0,
+                    ownerPID: app.processIdentifier,
+                    bundleIdentifier: bundle,
+                    appName: appName,
+                    title: appName,
+                    bounds: .zero,
+                    spaceNumber: nil,
+                    spaceID: nil,
+                    screenID: nil,
+                    isMinimized: false,
+                    isHidden: app.isHidden,
+                    isFullscreen: false,
+                    isWindowlessApp: true,
+                    lastFocusedRank: baseRank * 100 + 99,
+                    creationOrder: 10_000 + idx
+                )
+            )
+        }
+
+        return (items, activeSpaceID, activeScreenID)
+    }
+
+    private struct AXWindowSnapshot {
+        let windowID: CGWindowID
+        let title: String
+        let bounds: CGRect
+        let isMinimized: Bool
+        let isFullscreen: Bool
+        let order: Int
+    }
+
+    private func fetchAXWindows(
+        pid: pid_t,
+        fallbackRecords: [(id: CGWindowID, title: String, bounds: CGRect, order: Int)]
+    ) -> [AXWindowSnapshot] {
+        let appElement = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElement, 0.20)
+
+        var rawWindows: CFTypeRef?
+        let err = AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &rawWindows)
+        guard err == .success, let axElements = rawWindows as? [AXUIElement], !axElements.isEmpty else {
+            return []
+        }
+
+        var usedCGIDs = Set<CGWindowID>()
+        var results: [AXWindowSnapshot] = []
+        results.reserveCapacity(axElements.count)
+
+        for (idx, element) in axElements.enumerated() {
+            AXUIElementSetMessagingTimeout(element, 0.15)
+            let role = copyStringAttr(element, kAXRoleAttribute as CFString)
+            if let role, role != (kAXWindowRole as String) { continue }
+            let subrole = copyStringAttr(element, kAXSubroleAttribute as CFString)
+            if let subrole, subrole != (kAXStandardWindowSubrole as String), subrole != (kAXDialogSubrole as String) {
+                continue
+            }
+
+            let title = copyStringAttr(element, kAXTitleAttribute as CFString) ?? ""
+            let isMinimized = copyBoolAttr(element, kAXMinimizedAttribute as CFString) ?? false
+            let isFullscreen = copyBoolAttr(element, "AXFullScreen" as CFString) ?? false
+            let pos = copyPointAttr(element, kAXPositionAttribute as CFString) ?? .zero
+            let size = copySizeAttr(element, kAXSizeAttribute as CFString) ?? .zero
+            let bounds = CGRect(origin: pos, size: size)
+            guard isMinimized || (bounds.width >= 50 && bounds.height >= 50) || !title.isEmpty else {
+                continue
+            }
+
+            // Match AX window to CGWindowID using dynamic _AXUIElementGetWindow or geometry/title fallback
+            var matchedID: CGWindowID = 0
+            var matchedOrder = idx
+            if let cgMatch = matchCGWindowID(
+                axElement: element,
+                title: title,
+                bounds: bounds,
+                records: fallbackRecords,
+                used: usedCGIDs
+            ) {
+                matchedID = cgMatch.id
+                matchedOrder = cgMatch.order
+                usedCGIDs.insert(cgMatch.id)
+            }
+
+            results.append(
+                AXWindowSnapshot(
+                    windowID: matchedID,
+                    title: title,
+                    bounds: bounds,
+                    isMinimized: isMinimized,
+                    isFullscreen: isFullscreen,
+                    order: matchedOrder
+                )
+            )
+        }
+        return results
+    }
+
+    private func matchCGWindowID(
+        axElement: AXUIElement,
+        title: String,
+        bounds: CGRect,
+        records: [(id: CGWindowID, title: String, bounds: CGRect, order: Int)],
+        used: Set<CGWindowID>
+    ) -> (id: CGWindowID, order: Int)? {
+        if let exact = Self.windowIDFromAXElement(axElement), exact != 0 {
+            if let rec = records.first(where: { $0.id == exact }) {
+                return (rec.id, rec.order)
+            }
+            return (exact, 0)
+        }
+        // Fallback: match by geometry proximity + title
+        var best: (id: CGWindowID, order: Int, score: CGFloat)?
+        for rec in records where !used.contains(rec.id) {
+            let dx = abs(rec.bounds.origin.x - bounds.origin.x)
+            let dy = abs(rec.bounds.origin.y - bounds.origin.y)
+            let dw = abs(rec.bounds.width - bounds.width)
+            let dh = abs(rec.bounds.height - bounds.height)
+            var score = dx + dy + dw + dh
+            if !title.isEmpty && !rec.title.isEmpty && rec.title == title {
+                score -= 500
+            }
+            if best == nil || score < best!.score {
+                best = (rec.id, rec.order, score)
+            }
+        }
+        guard let best else { return nil }
+        return (best.id, best.order)
+    }
+
+    private static let axGetWindowFn: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError)? = {
+        guard let handle = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY),
+              let sym = dlsym(handle, "_AXUIElementGetWindow") else { return nil }
+        return unsafeBitCast(sym, to: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError).self)
+    }()
+
+    fileprivate static func windowIDFromAXElement(_ element: AXUIElement) -> CGWindowID? {
+        guard let fn = axGetWindowFn else { return nil }
+        var wid: CGWindowID = 0
+        return fn(element, &wid) == .success && wid != 0 ? wid : nil
+    }
+
+    fileprivate func copyStringAttr(_ element: AXUIElement, _ attr: CFString) -> String? {
+        var val: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attr, &val) == .success else { return nil }
+        return val as? String
+    }
+
+    fileprivate func copyBoolAttr(_ element: AXUIElement, _ attr: CFString) -> Bool? {
+        var val: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attr, &val) == .success else { return nil }
+        return (val as? NSNumber)?.boolValue
+    }
+
+    fileprivate func copyPointAttr(_ element: AXUIElement, _ attr: CFString) -> CGPoint? {
+        var val: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attr, &val) == .success,
+              let axVal = val,
+              CFGetTypeID(axVal) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero
+        return AXValueGetValue(axVal as! AXValue, .cgPoint, &point) ? point : nil
+    }
+
+    fileprivate func copySizeAttr(_ element: AXUIElement, _ attr: CFString) -> CGSize? {
+        var val: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attr, &val) == .success,
+              let axVal = val,
+              CFGetTypeID(axVal) == AXValueGetTypeID() else { return nil }
+        var size = CGSize.zero
+        return AXValueGetValue(axVal as! AXValue, .cgSize, &size) ? size : nil
+    }
+}
+
+/// Executes focus, close, minimize, fullscreen, hide, and quit actions on Cmd+Tab items.
+public enum CmdTabWindowActionExecutor: Sendable {
+    public static func focus(
+        item: CmdTabWindowItem,
+        cursorFollowFocus: CmdTabCursorFollowFocus
+    ) {
+        guard let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return }
+        if app.isHidden {
+            app.unhide()
+        }
+
+        if !item.isWindowlessApp, let element = findAXWindowElement(for: item) {
+            if item.isMinimized {
+                AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            }
+            _ = AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+            AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
+        }
+
+        let usedSkyLight = CmdTabSkyLightBridge.shared.focusWindow(
+            pid: item.ownerPID,
+            windowID: item.windowID,
+            spaceID: item.spaceID
+        )
+        if !usedSkyLight || item.isWindowlessApp {
+            app.activate(options: [.activateIgnoringOtherApps])
+        } else {
+            // Ensure app becomes frontmost even on single-Space setups
+            app.activate(options: [])
+        }
+
+        maybeWarpCursor(to: item, policy: cursorFollowFocus)
+    }
+
+    @discardableResult
+    public static func close(item: CmdTabWindowItem) -> Bool {
+        guard !item.isWindowlessApp, let element = findAXWindowElement(for: item) else { return false }
+        var closeBtn: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXCloseButtonAttribute as CFString, &closeBtn) == .success,
+              let closeBtn else { return false }
+        return AXUIElementPerformAction(closeBtn as! AXUIElement, kAXPressAction as CFString) == .success
+    }
+
+    @discardableResult
+    public static func toggleMinimize(item: CmdTabWindowItem) -> Bool {
+        guard !item.isWindowlessApp, let element = findAXWindowElement(for: item) else { return false }
+        let target: CFBoolean = item.isMinimized ? kCFBooleanFalse : kCFBooleanTrue
+        return AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, target) == .success
+    }
+
+    @discardableResult
+    public static func toggleFullscreen(item: CmdTabWindowItem) -> Bool {
+        guard !item.isWindowlessApp, let element = findAXWindowElement(for: item) else { return false }
+        let target: CFBoolean = item.isFullscreen ? kCFBooleanFalse : kCFBooleanTrue
+        return AXUIElementSetAttributeValue(element, "AXFullScreen" as CFString, target) == .success
+    }
+
+    @discardableResult
+    public static func toggleHideApp(item: CmdTabWindowItem) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
+        return item.isHidden ? app.unhide() : app.hide()
+    }
+
+    @discardableResult
+    public static func quitApp(item: CmdTabWindowItem) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
+        return app.terminate()
+    }
+
+    private static func findAXWindowElement(for item: CmdTabWindowItem) -> AXUIElement? {
+        let appElement = AXUIElementCreateApplication(item.ownerPID)
+        AXUIElementSetMessagingTimeout(appElement, 0.25)
+        var rawWindows: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &rawWindows) == .success,
+              let windows = rawWindows as? [AXUIElement] else {
+            return nil
+        }
+
+        if item.windowID != 0 {
+            for element in windows {
+                if CmdTabWindowCatalogService.windowIDFromAXElement(element) == item.windowID {
+                    return element
+                }
+            }
+        }
+        // Fallback by title match
+        if !item.title.isEmpty {
+            for element in windows {
+                var val: CFTypeRef?
+                if AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &val) == .success,
+                   let title = val as? String,
+                   title == item.title {
+                    return element
+                }
+            }
+        }
+        return windows.first
+    }
+
+    private static func maybeWarpCursor(to item: CmdTabWindowItem, policy: CmdTabCursorFollowFocus) {
+        guard policy != .never, item.bounds.width > 10, item.bounds.height > 10 else { return }
+        let center = CGPoint(x: item.bounds.midX, y: item.bounds.midY)
+        if policy == .differentScreen {
+            let currentMouse = NSEvent.mouseLocation
+            let mouseScreen = NSScreen.screens.first { $0.frame.contains(currentMouse) }?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+            if let mouseScreen, let targetScreen = item.screenID, mouseScreen == targetScreen {
+                return
+            }
+        }
+        CGWarpMouseCursorPosition(center)
+    }
+}
