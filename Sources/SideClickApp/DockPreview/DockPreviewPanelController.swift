@@ -391,6 +391,7 @@ public final class DockPreviewPanelController {
         created.hasShadow = false
         created.hidesOnDeactivate = false
         created.isFloatingPanel = true
+        created.becomesKeyOnlyIfNeeded = true
         created.level = .statusBar
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         created.isMovableByWindowBackground = false

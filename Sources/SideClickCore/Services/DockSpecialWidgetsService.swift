@@ -137,6 +137,7 @@ public struct DockMediaTrackState: Equatable, Sendable {
     public let durationSeconds: Double
     public let positionSeconds: Double
     public let isPlaying: Bool
+    public let capturedAt: Date
 
     public init(
         player: DockMediaPlayerApp,
@@ -145,7 +146,8 @@ public struct DockMediaTrackState: Equatable, Sendable {
         album: String,
         durationSeconds: Double,
         positionSeconds: Double,
-        isPlaying: Bool
+        isPlaying: Bool,
+        capturedAt: Date = Date()
     ) {
         self.player = player
         self.title = title
@@ -154,6 +156,17 @@ public struct DockMediaTrackState: Equatable, Sendable {
         self.durationSeconds = durationSeconds
         self.positionSeconds = positionSeconds
         self.isPlaying = isPlaying
+        self.capturedAt = capturedAt
+    }
+
+    public static func == (lhs: DockMediaTrackState, rhs: DockMediaTrackState) -> Bool {
+        lhs.player == rhs.player &&
+            lhs.title == rhs.title &&
+            lhs.artist == rhs.artist &&
+            lhs.album == rhs.album &&
+            lhs.durationSeconds == rhs.durationSeconds &&
+            lhs.positionSeconds == rhs.positionSeconds &&
+            lhs.isPlaying == rhs.isPlaying
     }
 
     public var cacheKey: String {
@@ -200,8 +213,11 @@ public final class DockMediaService: ObservableObject {
 
     private var musicObserver: NSObjectProtocol?
     private var spotifyObserver: NSObjectProtocol?
+    private var livePollTimer: Timer?
+    private var pollingPlayer: DockMediaPlayerApp?
     nonisolated(unsafe) private var sleepObserver: NSObjectProtocol?
     nonisolated(unsafe) private var lockObserver: NSObjectProtocol?
+    private static let scriptDelimiter = "〈♫SC♫〉"
     private var isMonitoring: Bool = false
     private var allowMusic: Bool = true
     private var allowSpotify: Bool = true
@@ -239,9 +255,14 @@ public final class DockMediaService: ObservableObject {
     deinit {
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
         if let lockObserver { DistributedNotificationCenter.default().removeObserver(lockObserver) }
+        MainActor.assumeIsolated {
+            livePollTimer?.invalidate()
+            livePollTimer = nil
+        }
     }
 
     private func wipeRAMState() {
+        stopLivePolling()
         lyrics = []
         lyricsCache.removeAll()
         lyricsCacheOrder.removeAll()
@@ -271,6 +292,7 @@ public final class DockMediaService: ObservableObject {
     }
 
     public func stopMonitoring() {
+        stopLivePolling()
         guard isMonitoring else { return }
         if let musicObserver {
             DistributedNotificationCenter.default().removeObserver(musicObserver)
@@ -283,24 +305,174 @@ public final class DockMediaService: ObservableObject {
         isMonitoring = false
     }
 
+    /// Polls the currently hovered player once per second ONLY while the media popover is visible.
+    public func startLivePolling(player: DockMediaPlayerApp) {
+        if pollingPlayer == player, livePollTimer != nil {
+            refreshTrackState(player: player)
+            return
+        }
+        stopLivePolling()
+        pollingPlayer = player
+        refreshTrackState(player: player)
+        livePollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let active = self.pollingPlayer else { return }
+                self.refreshTrackState(player: active)
+            }
+        }
+    }
+
+    public func stopLivePolling() {
+        livePollTimer?.invalidate()
+        livePollTimer = nil
+        pollingPlayer = nil
+    }
+
+    private func isPlayerRunning(_ player: DockMediaPlayerApp) -> Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: player.rawValue).isEmpty
+    }
+
     public func playPause(player: DockMediaPlayerApp) {
-        runStaticScript("tell application \"\(player.scriptAppName)\" to if running then playpause")
-        refreshPosition(player: player)
+        guard isPlayerRunning(player) else { return }
+        if let t = currentTrack, t.player == player {
+            currentTrack = DockMediaTrackState(
+                player: t.player,
+                title: t.title,
+                artist: t.artist,
+                album: t.album,
+                durationSeconds: t.durationSeconds,
+                positionSeconds: t.positionSeconds,
+                isPlaying: !t.isPlaying
+            )
+        }
+        runStaticScript("tell application \"\(player.scriptAppName)\" to playpause", thenRefresh: player)
     }
 
     public func nextTrack(player: DockMediaPlayerApp) {
-        runStaticScript("tell application \"\(player.scriptAppName)\" to if running then next track")
+        guard isPlayerRunning(player) else { return }
+        if let t = currentTrack, t.player == player {
+            currentTrack = DockMediaTrackState(
+                player: t.player,
+                title: t.title,
+                artist: t.artist,
+                album: t.album,
+                durationSeconds: t.durationSeconds,
+                positionSeconds: 0,
+                isPlaying: t.isPlaying
+            )
+        }
+        runStaticScript("tell application \"\(player.scriptAppName)\" to next track", thenRefresh: player)
     }
 
     public func previousTrack(player: DockMediaPlayerApp) {
-        runStaticScript("tell application \"\(player.scriptAppName)\" to if running then previous track")
+        guard isPlayerRunning(player) else { return }
+        if let t = currentTrack, t.player == player {
+            currentTrack = DockMediaTrackState(
+                player: t.player,
+                title: t.title,
+                artist: t.artist,
+                album: t.album,
+                durationSeconds: t.durationSeconds,
+                positionSeconds: 0,
+                isPlaying: t.isPlaying
+            )
+        }
+        runStaticScript("tell application \"\(player.scriptAppName)\" to previous track", thenRefresh: player)
+    }
+
+    /// Reads live track state directly via `/usr/bin/osascript` (zero shell) with locale-safe number parsing.
+    public func refreshTrackState(player: DockMediaPlayerApp) {
+        guard isPlayerRunning(player) else {
+            if currentTrack?.player == player {
+                applyParsedTrackState(nil)
+            }
+            return
+        }
+        let delim = Self.scriptDelimiter
+        let source: String
+        if player == .spotify {
+            source = """
+            tell application "Spotify"
+                if it is running then
+                    try
+                        set trackName to name of current track
+                        set artistName to artist of current track
+                        set albumName to album of current track
+                        set playerState to player state as string
+                        set currentPos to player position
+                        set trackDuration to duration of current track
+                        return trackName & "\(delim)" & artistName & "\(delim)" & albumName & "\(delim)" & playerState & "\(delim)" & currentPos & "\(delim)" & trackDuration
+                    on error
+                        return "error"
+                    end try
+                else
+                    return "not_running"
+                end if
+            end tell
+            """
+        } else {
+            source = """
+            tell application "Music"
+                if it is running then
+                    try
+                        set trackName to name of current track
+                        set artistName to artist of current track
+                        set albumName to album of current track
+                        set playerState to player state as string
+                        set currentPos to player position
+                        set trackDuration to duration of current track
+                        return trackName & "\(delim)" & artistName & "\(delim)" & albumName & "\(delim)" & playerState & "\(delim)" & currentPos & "\(delim)" & trackDuration
+                    on error
+                        return "error"
+                    end try
+                else
+                    return "not_running"
+                end if
+            end tell
+            """
+        }
+        Task { @MainActor [weak self] in
+            guard let output = await Self.runOSAScript(source), let self else { return }
+            if output == "not_running" {
+                if self.currentTrack?.player == player { self.applyParsedTrackState(nil) }
+                return
+            }
+            if output == "error" || output.isEmpty { return }
+            let parts = output.components(separatedBy: delim)
+            guard parts.count >= 6 else { return }
+            let title = parts[0]
+            let artist = parts[1]
+            let album = parts[2]
+            guard !title.isEmpty || !artist.isEmpty else { return }
+            let state = parts[3].lowercased()
+            let pos = Self.parseLocaleNumber(parts[4])
+            let rawDuration = Self.parseLocaleNumber(parts[5])
+            let durationSeconds = (player == .spotify || rawDuration > 1000.0) ? rawDuration / 1000.0 : rawDuration
+            let next = DockMediaTrackState(
+                player: player,
+                title: title,
+                artist: artist,
+                album: album,
+                durationSeconds: max(0, durationSeconds),
+                positionSeconds: max(0, pos),
+                isPlaying: state.contains("play")
+            )
+            self.applyParsedTrackState(next)
+        }
+    }
+
+    nonisolated private static func parseLocaleNumber(_ raw: String) -> Double {
+        let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        let val = Double(normalized) ?? 0
+        return val.isFinite ? val : 0
     }
 
     public func seek(player: DockMediaPlayerApp, toSeconds seconds: Double) {
-        guard seconds.isFinite else { return }
+        guard isPlayerRunning(player), seconds.isFinite else { return }
         let clamped = max(0, min(seconds, 86_400))
         let formatted = String(format: "%.1f", clamped)
-        runStaticScript("tell application \"\(player.scriptAppName)\" to if running then set player position to \(formatted)")
+        runStaticScript("tell application \"\(player.scriptAppName)\" to set player position to \(formatted)")
         if let t = currentTrack, t.player == player {
             currentTrack = DockMediaTrackState(
                 player: t.player,
@@ -312,12 +484,6 @@ public final class DockMediaService: ObservableObject {
                 isPlaying: t.isPlaying
             )
         }
-    }
-
-    public func seekRelative(player: DockMediaPlayerApp, deltaSeconds: Double) {
-        guard let t = currentTrack, t.player == player, deltaSeconds.isFinite else { return }
-        let target = max(0, min(t.positionSeconds + deltaSeconds, t.durationSeconds > 0 ? t.durationSeconds : 86_400))
-        seek(player: player, toSeconds: target)
     }
 
     public func refreshArtwork(player: DockMediaPlayerApp) {
@@ -536,11 +702,40 @@ public final class DockMediaService: ObservableObject {
         }
     }
 
-    private func runStaticScript(_ source: String) {
-        Task.detached(priority: .userInitiated) {
-            var error: NSDictionary?
-            let script = NSAppleScript(source: source)
-            _ = script?.executeAndReturnError(&error)
+    private func runStaticScript(_ source: String, thenRefresh player: DockMediaPlayerApp? = nil) {
+        Task { @MainActor [weak self] in
+            _ = await Self.runOSAScript(source)
+            guard let player else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            self?.refreshTrackState(player: player)
+        }
+    }
+
+    nonisolated private static func runOSAScript(_ source: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                let inputPipe = Pipe()
+                let outputPipe = Pipe()
+                process.standardInput = inputPipe
+                process.standardOutput = outputPipe
+                process.standardError = FileHandle.nullDevice
+                do {
+                    try process.run()
+                    if let data = source.data(using: .utf8) {
+                        inputPipe.fileHandleForWriting.write(data)
+                    }
+                    inputPipe.fileHandleForWriting.closeFile()
+                    process.waitUntilExit()
+                    let outData = outputPipe.fileHandleForReading.readDataToEndOfFile()
+                    let text = String(data: outData, encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    continuation.resume(returning: text)
+                } catch {
+                    continuation.resume(returning: nil)
+                }
+            }
         }
     }
 }

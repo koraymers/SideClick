@@ -52,12 +52,16 @@ struct DockGlassShell<Content: View>: View {
                     ZStack {
                         if reduceTransparency || backgroundStyle == .solid {
                             shape.fill(solidFill.opacity(backgroundOpacity))
-                        } else if backgroundStyle == .frosted {
-                            shape.fill(.thinMaterial)
-                                .opacity(backgroundOpacity)
                         } else {
-                            shape.fill(.ultraThinMaterial)
-                                .opacity(backgroundOpacity)
+                            // Always-active behind-window blur (SwiftUI materials go flat inside non-activating panels).
+                            DockVisualEffectBlur(
+                                material: backgroundStyle == .frosted ? .popover : .hudWindow,
+                                isDark: isDark
+                            )
+                            .opacity(backgroundOpacity)
+                            if backgroundStyle == .liquidGlass {
+                                shape.fill(Color.white.opacity(isDark ? 0.045 : 0.12))
+                            }
                         }
                         if let ambientColor {
                             RadialGradient(
@@ -104,6 +108,26 @@ struct DockGlassShell<Content: View>: View {
     }
 }
 
+/// Behind-window blur that stays active even in non-activating panels.
+struct DockVisualEffectBlur: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+    let isDark: Bool
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.blendingMode = .behindWindow
+        v.state = .active
+        v.material = material
+        v.appearance = NSAppearance(named: isDark ? .vibrantDark : .vibrantLight)
+        return v
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.appearance = NSAppearance(named: isDark ? .vibrantDark : .vibrantLight)
+    }
+}
+
 /// AppKit CALayer shadow clipped strictly OUTSIDE the glass shape via `.evenOdd` cutout mask.
 private struct DockCutoutShadowView: NSViewRepresentable {
     let cornerRadius: CGFloat
@@ -131,9 +155,9 @@ private struct DockCutoutShadowView: NSViewRepresentable {
             wantsLayer = true
             layer?.masksToBounds = false
             shadowLayer.shadowColor = NSColor.black.cgColor
-            shadowLayer.shadowOpacity = 0.20
-            shadowLayer.shadowRadius = 8.0
-            shadowLayer.shadowOffset = CGSize(width: 0, height: -3.2)
+            shadowLayer.shadowOpacity = 0.34
+            shadowLayer.shadowRadius = 12.0
+            shadowLayer.shadowOffset = CGSize(width: 0, height: -4.0)
             shadowLayer.backgroundColor = NSColor.clear.cgColor
             maskLayer.fillRule = .evenOdd
             shadowLayer.mask = maskLayer
@@ -393,6 +417,9 @@ private struct DockTrafficLightOrb: View {
 // MARK: - 1. Native Command+Tab Enhancement Strip View (DockDoor Unified Card Anatomy)
 
 struct CmdTabEnhancementStripView: View {
+    /// Height of the native macOS ⌘Tab switcher; cards match its tile height (16:10).
+    var switcherHeight: CGFloat? = nil
+    var cmdTabSize: CmdTabAppearanceSize = .medium
     let appName: String
     let appIcon: NSImage?
     let items: [CmdTabOverlayItemModel]
@@ -405,6 +432,17 @@ struct CmdTabEnhancementStripView: View {
     let onQuit: (CmdTabWindowItem) -> Void
 
     var body: some View {
+        let fallbackHeight: CGFloat = {
+            switch cmdTabSize {
+            case .small: return 118
+            case .medium, .auto: return 148
+            case .large: return 182
+            }
+        }()
+        let tileHeight: CGFloat = {
+            guard let switcherHeight, switcherHeight > 40 else { return fallbackHeight }
+            return min(max(switcherHeight - 28, 96), 200)
+        }()
         let hoverCfg = DockHoverPreviewConfig(
             displayMode: .cards,
             cardSize: .small,
@@ -414,8 +452,12 @@ struct CmdTabEnhancementStripView: View {
             trafficLightVisibility: .dimmedOnPreviewHover,
             enabledTrafficLightButtons: [.quit, .close, .minimize, .fullscreen],
             disableTrafficLightPillStyle: false,
-            previewWidthPx: 240,
-            previewHeightPx: 150
+            previewWidthPx: Int((tileHeight * 1.6).rounded()),
+            previewHeightPx: Int(tileHeight.rounded()),
+            backgroundStyle: .liquidGlass,
+            backgroundOpacity: 1.0,
+            refractionEnabled: true,
+            showShadowBeneathPreviews: true
         )
         DockWindowPopoverView(
             appName: appName,
@@ -1014,7 +1056,15 @@ struct DockFolderPopoverView: View {
     }()
 
     var body: some View {
-        DockGlassShell(themeConfig: themeConfig, cornerRadius: DockDoorRadius.container, padding: 14) {
+        DockGlassShell(
+            themeConfig: themeConfig,
+            cornerRadius: DockDoorRadius.container,
+            padding: 14,
+            backgroundStyle: .liquidGlass,
+            backgroundOpacity: 1.0,
+            refractionEnabled: true,
+            showShadow: true
+        ) {
             VStack(alignment: .leading, spacing: 10) {
                 // Header (height 44pt: 38x38 native folder icon + title3 semibold + size summary + Open-in-Finder)
                 HStack(spacing: 12) {
@@ -1229,20 +1279,21 @@ struct DockFolderPopoverView: View {
 struct DockMediaPopoverView: View {
     let appName: String
     let appIcon: NSImage?
-    let track: DockMediaTrackState?
-    let artwork: NSImage?
-    let artworkAverageRGB: (r: Double, g: Double, b: Double)?
-    let lyrics: [DockLyricLine]
-    let isLoadingLyrics: Bool
+    @ObservedObject var service: DockMediaService
     let allowOnlineLyrics: Bool
     let themeConfig: ThemeConfig
     let onPlayPause: () -> Void
     let onPrevious: () -> Void
     let onNext: () -> Void
-    let onSkipBackward15: () -> Void
-    let onSkipForward15: () -> Void
     let onSeek: (Double) -> Void
     let onRequestLyrics: () -> Void
+    var onActivateApp: () -> Void = {}
+
+    private var track: DockMediaTrackState? { service.currentTrack }
+    private var artwork: NSImage? { service.currentArtwork }
+    private var artworkAverageRGB: (r: Double, g: Double, b: Double)? { service.artworkAverageColor }
+    private var lyrics: [DockLyricLine] { service.lyrics }
+    private var isLoadingLyrics: Bool { service.isLoadingLyrics }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showLyrics: Bool = false
@@ -1256,8 +1307,8 @@ struct DockMediaPopoverView: View {
     var body: some View {
         DockGlassShell(
             themeConfig: themeConfig,
-            cornerRadius: 22,
-            padding: 9,
+            cornerRadius: 30,
+            padding: 14,
             ambientColor: ambientColor,
             backgroundStyle: .liquidGlass,
             backgroundOpacity: 1.0,
@@ -1265,36 +1316,39 @@ struct DockMediaPopoverView: View {
             showShadow: true,
             hideBackground: false
         ) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 // Top compact row: Artwork + Title/Artist + Lyrics icon pinned top-right
                 HStack(alignment: .top, spacing: 8) {
-                    artworkBox(size: 42, cornerRadius: 8, shadow: false)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(track?.title ?? DockPreviewStrings.text(.mediaNothingPlaying))
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Text((track?.artist.isEmpty == false ? track?.artist : appName) ?? appName)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    HStack(spacing: 8) {
+                        artworkBox(size: 55, cornerRadius: 6, shadow: false)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(track?.title ?? DockPreviewStrings.text(.mediaNothingPlaying))
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text((track?.artist.isEmpty == false ? track?.artist : appName) ?? appName)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 55, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 2)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onActivateApp() }
 
                     lyricsToggleButton
                 }
 
                 progressBarRow
-                playbackButtonsRow(spacing: 6)
+                playbackButtonsRow(spacing: 20)
 
                 if showLyrics {
                     syncedLyricsPane
-                        .frame(width: 228, height: 116)
+                        .frame(width: 280, height: 150)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
-            .frame(width: 228)
+            .frame(width: 280)
         }
         .onChange(of: track?.cacheKey) { _ in
             guard !reduceMotion else { return }
@@ -1345,8 +1399,9 @@ struct DockMediaPopoverView: View {
     private var progressBarRow: some View {
         Group {
             if let track, track.durationSeconds > 1 {
-                TimelineView(.periodic(from: .now, by: track.isPlaying ? 0.5 : 2.0)) { _ in
-                    let pos = min(max(track.positionSeconds, 0), track.durationSeconds)
+                TimelineView(.periodic(from: .now, by: track.isPlaying ? 0.5 : 2.0)) { context in
+                    let delta = track.isPlaying ? max(0, context.date.timeIntervalSince(track.capturedAt)) : 0
+                    let pos = min(max(track.positionSeconds + delta, 0), track.durationSeconds)
                     let rem = max(0, track.durationSeconds - pos)
                     HStack(spacing: 6) {
                         Text(Self.formatTime(pos))
@@ -1370,17 +1425,15 @@ struct DockMediaPopoverView: View {
     private func playbackButtonsRow(spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
             Spacer(minLength: 0)
-            MediaGlyphButton(symbol: "backward.fill", size: 12, label: DockPreviewStrings.text(.mediaPrevious), action: onPrevious)
-            MediaGlyphButton(symbol: "gobackward.15", size: 14, label: "-15s", action: onSkipBackward15)
+            MediaGlyphButton(symbol: "backward.fill", size: 15, label: DockPreviewStrings.text(.mediaPrevious), action: onPrevious)
             MediaGlyphButton(
                 symbol: track?.isPlaying == true ? "pause.fill" : "play.fill",
-                size: 16,
+                size: 21,
                 label: DockPreviewStrings.text(.mediaPlayPause),
                 isPrimary: true,
                 action: onPlayPause
             )
-            MediaGlyphButton(symbol: "goforward.15", size: 14, label: "+15s", action: onSkipForward15)
-            MediaGlyphButton(symbol: "forward.fill", size: 12, label: DockPreviewStrings.text(.mediaNext), action: onNext)
+            MediaGlyphButton(symbol: "forward.fill", size: 15, label: DockPreviewStrings.text(.mediaNext), action: onNext)
             Spacer(minLength: 0)
         }
     }
@@ -1532,6 +1585,31 @@ private struct DockMediaProgressBar: View {
     }
 }
 
+private struct MediaTransportButtonStyle: ButtonStyle {
+    let isPrimary: Bool
+    let isHovered: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let side: CGFloat = isPrimary ? 36 : 30
+        configuration.label
+            .frame(width: side, height: side)
+            .background(
+                Group {
+                    if isPrimary {
+                        Circle()
+                            .fill(Color.primary.opacity(configuration.isPressed ? 0.24 : (isHovered ? 0.18 : 0.11)))
+                    } else {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.primary.opacity(configuration.isPressed ? 0.16 : (isHovered ? 0.10 : 0.0)))
+                    }
+                }
+            )
+            .scaleEffect(configuration.isPressed ? 0.93 : 1.0)
+            .animation(.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.12), value: configuration.isPressed)
+            .contentShape(Rectangle())
+    }
+}
+
 private struct MediaGlyphButton: View {
     let symbol: String
     let size: CGFloat
@@ -1540,42 +1618,18 @@ private struct MediaGlyphButton: View {
     let action: () -> Void
 
     @State private var isHovered = false
-    @State private var isPressed = false
 
     var body: some View {
-        let side: CGFloat = isPrimary ? 28 : 24
-        Image(systemName: symbol)
-            .symbolRenderingMode(.hierarchical)
-            .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(.primary)
-            .frame(width: side, height: side)
-            .background(
-                Group {
-                    if isPrimary {
-                        Circle()
-                            .fill(Color.primary.opacity(isHovered ? 0.18 : 0.11))
-                    } else {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(isHovered ? Color.primary.opacity(0.10) : .clear)
-                    }
-                }
-            )
-            .scaleEffect(isPressed ? 0.88 : 1.0)
-            .opacity(isPressed ? 0.70 : 1.0)
-            .contentShape(Rectangle())
-            .onHover { isHovered = $0 }
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in isPressed = true }
-                    .onEnded { _ in
-                        isPressed = false
-                        action()
-                    }
-            )
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { action() }
+        Button(action: action) {
+            Image(systemName: symbol)
+                .symbolRenderingMode(.hierarchical)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(.primary)
+                .offset(x: symbol == "play.fill" ? 1.5 : 0)
+        }
+        .buttonStyle(MediaTransportButtonStyle(isPrimary: isPrimary, isHovered: isHovered))
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(label)
     }
 }
 
@@ -1602,7 +1656,15 @@ struct DockCalendarPopoverView: View {
     }()
 
     var body: some View {
-        DockGlassShell(themeConfig: themeConfig, cornerRadius: DockDoorRadius.container, padding: 14) {
+        DockGlassShell(
+            themeConfig: themeConfig,
+            cornerRadius: DockDoorRadius.container,
+            padding: 14,
+            backgroundStyle: .liquidGlass,
+            backgroundOpacity: 1.0,
+            refractionEnabled: true,
+            showShadow: true
+        ) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 6) {
                     Image(systemName: "calendar")

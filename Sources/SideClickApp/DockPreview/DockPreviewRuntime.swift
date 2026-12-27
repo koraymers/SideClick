@@ -64,6 +64,7 @@ public final class DockPreviewRuntime: ObservableObject {
             self?.activeFolderURL = nil
             self?.activeFolderRootURL = nil
             self?.folderNavStack.removeAll()
+            self?.mediaService.stopLivePolling()
             self?.thumbnailTask?.cancel()
             self?.peekTask?.cancel()
         }
@@ -145,6 +146,7 @@ public final class DockPreviewRuntime: ObservableObject {
         thumbnailTask?.cancel()
         peekTask?.cancel()
         axService.stopAll()
+        mediaService.stopLivePolling()
         mediaService.stopMonitoring()
         indicatorController.stop()
         snapController.stop()
@@ -322,30 +324,29 @@ public final class DockPreviewRuntime: ObservableObject {
         let isSpotify = (bundleID == DockMediaPlayerApp.spotify.rawValue && dCfg.mediaWidget.showSpotify)
         if dCfg.mediaWidget.isEnabled && (isMusic || isSpotify) {
             let player: DockMediaPlayerApp = isMusic ? .appleMusic : .spotify
-            mediaService.refreshPosition(player: player)
+            mediaService.startLivePolling(player: player)
             mediaService.refreshArtwork(player: player)
             let mediaIcon = resolvedIcon(bundleID: bundleID, pid: pid)
             let mediaView = DockMediaPopoverView(
                 appName: appName,
                 appIcon: mediaIcon,
-                track: mediaService.currentTrack,
-                artwork: mediaService.currentArtwork,
-                artworkAverageRGB: mediaService.artworkAverageColor,
-                lyrics: mediaService.lyrics,
-                isLoadingLyrics: mediaService.isLoadingLyrics,
+                service: mediaService,
                 allowOnlineLyrics: dCfg.mediaWidget.allowOnlineLyrics,
                 themeConfig: config.theme,
                 onPlayPause: { [weak self] in self?.mediaService.playPause(player: player) },
                 onPrevious: { [weak self] in self?.mediaService.previousTrack(player: player) },
                 onNext: { [weak self] in self?.mediaService.nextTrack(player: player) },
-                onSkipBackward15: { [weak self] in self?.mediaService.seekRelative(player: player, deltaSeconds: -15) },
-                onSkipForward15: { [weak self] in self?.mediaService.seekRelative(player: player, deltaSeconds: 15) },
                 onSeek: { [weak self] secs in self?.mediaService.seek(player: player, toSeconds: secs) },
                 onRequestLyrics: { [weak self] in
                     Task { @MainActor [weak self] in
                         await self?.mediaService.fetchLyricsIfAllowed()
-                        self?.presentAppPreview(bundleID: bundleID, appName: appName, pid: pid, iconFrame: iconFrame, dockEdge: dockEdge)
                     }
+                },
+                onActivateApp: { [weak self] in
+                    self?.panelController.dismiss(animated: true)
+                    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else { return }
+                    if app.isHidden { app.unhide() }
+                    app.activate(options: [])
                 }
             )
             activeHoverBundleID = bundleID

@@ -186,7 +186,7 @@ public final class CmdTabOverlayPanelController {
             stripSize: stripSize,
             position: position,
             visibleScreenFrame: targetScreen.visibleFrame,
-            gap: 5
+            gap: 6
         )
 
         if wasVisible {

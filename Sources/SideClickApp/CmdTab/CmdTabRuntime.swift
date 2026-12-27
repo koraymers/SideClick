@@ -537,6 +537,8 @@ public final class CmdTabRuntime: ObservableObject {
             }
             self.stripModels = models
             let stripView = CmdTabEnhancementStripView(
+                switcherHeight: switcherFrame.height,
+                cmdTabSize: liveCfg.cmdTab.appearance.size,
                 appName: state.appName,
                 appIcon: models.first?.appIcon,
                 items: models,
@@ -584,6 +586,8 @@ public final class CmdTabRuntime: ObservableObject {
                     models[idx] = CmdTabOverlayItemModel(item: models[idx].item, appIcon: models[idx].appIcon, thumbnail: img)
                     self.stripModels = models
                     let updatedView = CmdTabEnhancementStripView(
+                        switcherHeight: switcherFrame.height,
+                        cmdTabSize: liveCfg.cmdTab.appearance.size,
                         appName: state.appName,
                         appIcon: models.first?.appIcon,
                         items: models,

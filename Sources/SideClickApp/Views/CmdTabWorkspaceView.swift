@@ -267,42 +267,45 @@ struct CmdTabWorkspaceView: View {
                         )
                         .frame(minHeight: 168)
 
-                    CmdTabOverlayView(
-                        items: models,
-                        selectedIndex: 1,
-                        isSearching: false,
-                        searchQuery: .constant(""),
-                        appearance: CmdTabAppearanceConfig(
-                            style: cCfg.appearance.style,
-                            size: .small,
-                            theme: cCfg.appearance.theme,
-                            showOnScreen: cCfg.appearance.showOnScreen,
-                            titleDisplay: cCfg.appearance.titleDisplay,
-                            titleTruncation: cCfg.appearance.titleTruncation,
-                            showStatusIcons: cCfg.appearance.showStatusIcons,
-                            showSpaceBadges: cCfg.appearance.showSpaceBadges,
-                            showTrafficLightsOnHover: cCfg.appearance.showTrafficLightsOnHover,
-                            previewSelectedWindow: false,
-                            fadeOutAnimation: false,
-                            windowDisplayDelayMs: 0
-                        ),
-                        controls: cCfg.controls,
-                        themeConfig: appState.config.theme,
-                        hasScreenRecording: false,
-                        onSelectIndex: { _ in },
-                        onActivateIndex: { _ in },
-                        onCloseItem: { _ in },
-                        onMinimizeItem: { _ in },
-                        onToggleFullscreenItem: { _ in },
-                        onToggleHideItem: { _ in },
-                        onQuitItem: { _ in },
-                        onForceQuitItem: { _ in },
-                        onContextMenuOpenChanged: { _ in },
-                        onDismiss: {},
-                        onClearSearch: {}
-                    )
-                    .allowsHitTesting(false)
-                    .scaleEffect(0.84)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        CmdTabOverlayView(
+                            items: models,
+                            selectedIndex: 1,
+                            isSearching: false,
+                            searchQuery: .constant(""),
+                            appearance: CmdTabAppearanceConfig(
+                                style: cCfg.appearance.style,
+                                size: cCfg.appearance.size,
+                                theme: cCfg.appearance.theme,
+                                showOnScreen: cCfg.appearance.showOnScreen,
+                                titleDisplay: cCfg.appearance.titleDisplay,
+                                titleTruncation: cCfg.appearance.titleTruncation,
+                                showStatusIcons: cCfg.appearance.showStatusIcons,
+                                showSpaceBadges: cCfg.appearance.showSpaceBadges,
+                                showTrafficLightsOnHover: cCfg.appearance.showTrafficLightsOnHover,
+                                previewSelectedWindow: false,
+                                fadeOutAnimation: false,
+                                windowDisplayDelayMs: 0
+                            ),
+                            controls: cCfg.controls,
+                            themeConfig: appState.config.theme,
+                            hasScreenRecording: false,
+                            onSelectIndex: { _ in },
+                            onActivateIndex: { _ in },
+                            onCloseItem: { _ in },
+                            onMinimizeItem: { _ in },
+                            onToggleFullscreenItem: { _ in },
+                            onToggleHideItem: { _ in },
+                            onQuitItem: { _ in },
+                            onForceQuitItem: { _ in },
+                            onContextMenuOpenChanged: { _ in },
+                            onDismiss: {},
+                            onClearSearch: {}
+                        )
+                        .allowsHitTesting(false)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                    }
                 }
                 .clipped()
             }
