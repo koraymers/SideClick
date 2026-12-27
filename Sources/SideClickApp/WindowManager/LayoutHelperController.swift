@@ -22,6 +22,7 @@ public final class LayoutHelperController {
     private var clickOutsideMonitor: Any?
     private var escMonitor: Any?
     private var thumbTask: Task<Void, Never>?
+    private var sessionGeneration: UInt64 = 0
     private var items: [CandidateItem] = []
     private var targetRegion: CGRect = .zero
     private var accentColor: Color = .accentColor
@@ -82,13 +83,14 @@ public final class LayoutHelperController {
         showPanel(in: primaryRegion)
 
         // Load thumbnails strictly if Screen Recording is already granted
+        let gen = sessionGeneration
         if CmdTabScreenRecordingPermission.hasLiveGrant() {
             let ids = self.items.map(\.id)
             thumbTask = Task { @MainActor [weak self] in
                 for id in ids {
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled, let self, self.sessionGeneration == gen else { return }
                     if let cg = await CmdTabThumbnailCaptureService.shared.captureThumbnail(windowID: id, maxDimension: 360) {
-                        guard let self, !Task.isCancelled else { return }
+                        guard self.sessionGeneration == gen, !Task.isCancelled else { return }
                         if let idx = self.items.firstIndex(where: { $0.id == id }) {
                             self.items[idx].thumbnail = cg
                             self.refreshContent()
@@ -100,6 +102,7 @@ public final class LayoutHelperController {
     }
 
     public func dismiss() {
+        sessionGeneration &+= 1
         thumbTask?.cancel()
         thumbTask = nil
         if let m = clickOutsideMonitor { NSEvent.removeMonitor(m); clickOutsideMonitor = nil }
@@ -183,12 +186,17 @@ public final class LayoutHelperController {
 }
 
 private struct LayoutHelperCardGridView: View {
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     let items: [(id: CGWindowID, title: String, appName: String, icon: NSImage?, thumb: CGImage?)]
     let hasScreenRecording: Bool
     let accentColor: Color
     let onSelect: (CGWindowID) -> Void
     let onDismiss: () -> Void
     let onRequestThumbnails: () -> Void
+
+    private var highContrast: Bool {
+        colorSchemeContrast == .increased || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -253,11 +261,11 @@ private struct LayoutHelperCardGridView: View {
                             .padding(8)
                             .background(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color(nsColor: .controlBackgroundColor).opacity(0.75))
+                                    .fill(Color(nsColor: .controlBackgroundColor).opacity(highContrast ? 0.98 : 0.78))
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(Color.primary.opacity(0.10), lineWidth: 1)
+                                    .stroke(Color(nsColor: .separatorColor), lineWidth: highContrast ? 1.5 : 1)
                             )
                         }
                         .buttonStyle(.plain)
@@ -286,7 +294,10 @@ private struct LayoutHelperCardGridView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                .stroke(
+                    highContrast ? Color(nsColor: .separatorColor) : Color(nsColor: .windowBackgroundColor).opacity(0.28),
+                    lineWidth: highContrast ? 1.5 : 1
+                )
         )
     }
 }

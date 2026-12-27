@@ -2775,6 +2775,70 @@ do {
         wmLocOK,
         "WindowManager: defaults OFF/empty, presets, geometry, gaps, snap, fit, cooperative resize, multi-window, sanitizer, import reset & 8-language strings verified"
     )
+
+    // Reliability hardening checks (AGENT_TASKS P0-P3)
+    let wmRawUnique = Set(WindowManagerAction.allCases.map(\.rawValue)).count == WindowManagerAction.allCases.count
+    var wmRegCfg = WindowManagerConfig()
+    wmRegCfg.shortcuts = WindowManagerConfig.presetShortcuts(for: .standard)
+    wmRegCfg.stackBadgeToggleShortcut = KeyCombo(keyCode: 17, modifiers: [.control, .option])
+    wmRegCfg.todoToggleShortcut = KeyCombo(keyCode: 16, modifiers: [.control, .option])
+    wmRegCfg.todoReflowShortcut = KeyCombo(keyCode: 32, modifiers: [.control, .option])
+    let wmRegRoundTrip = try JSONDecoder().decode(WindowManagerConfig.self, from: JSONEncoder().encode(wmRegCfg))
+    let wmRegCountOK = WindowManagerShortcutRegistry.allBindings(in: wmRegRoundTrip).count == wmRegCfg.shortcuts.count + 3
+
+    var cgsOrder: [String] = []
+    var cgsActive = false
+    var cgsMarker: (Bool, Bool)? = nil
+    var cgsKeys: [Int: Bool] = [1: true, 2: false]
+    let cgsTakeOk = NativeHotKeyOverrideCoordinator.apply(
+        override: true,
+        isActive: { cgsActive },
+        setActive: { cgsActive = $0 },
+        readHotKey: { cgsOrder.append("r\($0)"); return cgsKeys[$0] ?? true },
+        writeHotKey: { id, v in cgsOrder.append("w\(id):\(v)"); cgsKeys[id] = v; return true },
+        readMarker: { cgsMarker },
+        saveMarker: { a, b in cgsOrder.append("s:\(a):\(b)"); cgsMarker = (a, b) },
+        clearMarker: { cgsMarker = nil }
+    )
+    let cgsOrderOK = cgsTakeOk && cgsOrder == ["r1", "r2", "s:true:false", "w1:false", "w2:false"]
+    _ = NativeHotKeyOverrideCoordinator.apply(
+        override: false,
+        isActive: { cgsActive },
+        setActive: { cgsActive = $0 },
+        readHotKey: { cgsKeys[$0] ?? true },
+        writeHotKey: { id, v in cgsKeys[id] = v; return true },
+        readMarker: { cgsMarker },
+        saveMarker: { a, b in cgsMarker = (a, b) },
+        clearMarker: { cgsMarker = nil }
+    )
+    let cgsRestoreOK = !cgsActive && cgsMarker == nil && cgsKeys[1] == true && cgsKeys[2] == false
+
+    var wmLeaveDirty = WindowManagerConfig()
+    wmLeaveDirty.stackListLeaveDelaySec = 999
+    let wmLeaveClamped = WindowManagerConfigSanitizer.sanitize(wmLeaveDirty).stackListLeaveDelaySec == 5.0
+    var wmSM = StackBadgeVisibilityStateMachine()
+    let wmPanel = CGRect(x: 100, y: 100, width: 200, height: 150)
+    let wmSMOK = wmSM.evaluatePointer(at: CGPoint(x: 5, y: 5), panelFrame: wmPanel, now: 1.0, leaveDelay: 0.0) == true &&
+        wmSM.evaluatePointer(at: CGPoint(x: 5, y: 5), panelFrame: wmPanel, now: 2.0, leaveDelay: 0.5) == false &&
+        wmSM.evaluatePointer(at: CGPoint(x: 150, y: 150), panelFrame: wmPanel, now: 2.2, leaveDelay: 0.5) == false &&
+        wmSM.evaluatePointer(at: CGPoint(x: 5, y: 5), panelFrame: wmPanel, now: 3.0, leaveDelay: 0.5) == false &&
+        wmSM.evaluatePointer(at: CGPoint(x: 5, y: 5), panelFrame: wmPanel, now: 3.6, leaveDelay: 0.5) == true &&
+        wmSM.handleClick(at: CGPoint(x: 5, y: 5), panelFrame: wmPanel) == true &&
+        wmSM.handleClick(at: CGPoint(x: 150, y: 150), panelFrame: wmPanel) == false
+
+    var wmTodoPx = WindowManagerConfig()
+    wmTodoPx.todoWidthUnit = .pixels
+    wmTodoPx.todoWidth = 420
+    var wmTodoPct = WindowManagerConfig()
+    wmTodoPct.todoWidthUnit = .percent
+    wmTodoPct.todoWidth = 30
+    let todoPxOK = (try JSONDecoder().decode(WindowManagerConfig.self, from: JSONEncoder().encode(wmTodoPx))).todoWidthUnit == .pixels
+    let todoPctOK = (try JSONDecoder().decode(WindowManagerConfig.self, from: JSONEncoder().encode(wmTodoPct))).todoWidthUnit == .percent
+
+    check(
+        wmRawUnique && wmRegCountOK && cgsOrderOK && cgsRestoreOK && wmLeaveClamped && wmSMOK && todoPxOK && todoPctOK,
+        "Reliability Hardening: unique rawValues, ShortcutRegistry, crash-safe CGS override ordering, StackBadge leave delay/clicks & Todo unit round-trip verified"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

@@ -32,9 +32,21 @@ public final class WindowHistoryStore {
     }
 
     private var records: [CGWindowID: Record] = [:]
+    private var observers: [UUID: (CGWindowID, WindowManagerAction, CGRect) -> Void] = [:]
     public var lastSnappedAnchor: (windowID: CGWindowID, action: WindowManagerAction, frame: CGRect, bounds: CGRect)?
 
     public init() {}
+
+    @discardableResult
+    public func addObserver(_ handler: @escaping (CGWindowID, WindowManagerAction, CGRect) -> Void) -> UUID {
+        let id = UUID()
+        observers[id] = handler
+        return id
+    }
+
+    public func removeObserver(_ id: UUID) {
+        observers.removeValue(forKey: id)
+    }
 
     public func record(for windowID: CGWindowID) -> Record? {
         records[windowID]
@@ -76,6 +88,9 @@ public final class WindowHistoryStore {
         if action.isHalfAction {
             lastSnappedAnchor = (windowID: windowID, action: action, frame: newFrame, bounds: bounds)
         }
+        for handler in observers.values {
+            handler(windowID, action, newFrame)
+        }
     }
 
     public func clearWindow(_ windowID: CGWindowID) {
@@ -104,6 +119,29 @@ public final class WindowHistoryStore {
 @MainActor
 public enum WindowAXBridge {
     private static let axTimeout: Float = 0.25
+    public static let frameMatchTolerance: CGFloat = 2.0
+    public static let minSizeDeviationTolerance: CGFloat = 18.0
+
+    public static func isFullScreen(_ element: AXUIElement) -> Bool {
+        var val: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, "AXFullScreen" as CFString, &val) == .success,
+              let flag = val as? Bool else {
+            return false
+        }
+        return flag
+    }
+
+    private static func writePosition(_ point: CGPoint, to element: AXUIElement) -> AXError {
+        var p = point
+        guard let posVal = AXValueCreate(.cgPoint, &p) else { return .failure }
+        return AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, posVal)
+    }
+
+    private static func writeSize(_ size: CGSize, to element: AXUIElement) -> AXError {
+        var s = size
+        guard let sizeVal = AXValueCreate(.cgSize, &s) else { return .failure }
+        return AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sizeVal)
+    }
 
     public static func primaryScreenMaxY() -> CGFloat {
         NSScreen.screens.first?.frame.maxY ?? NSScreen.main?.frame.maxY ?? 900
@@ -227,9 +265,11 @@ public enum WindowAXBridge {
         return CGRect(origin: pt, size: sz)
     }
 
-    /// Sets a window frame in AppKit coordinates. Temporarily disables `AXEnhancedUserInterface` for Chromium/Electron reliability.
+    /// Sets a window frame in AppKit coordinates. Checks every `AXError` return code, verifies
+    /// position-only moves with a single read-back, retries on mismatch, and temporarily disables
+    /// `AXEnhancedUserInterface` for Electron/Chromium reliability.
     @discardableResult
-    public static func setFrameAppKit(_ target: CGRect, on ref: WMWindowRef) -> (actual: CGRect?, hitMinimumSize: Bool) {
+    public static func setFrameAppKit(_ target: CGRect, on ref: WMWindowRef) -> (actual: CGRect?, hitMinimumSize: Bool, writeSucceeded: Bool) {
         let q = appKitToQuartz(target)
         let appEl = AXUIElementCreateApplication(ref.pid)
         AXUIElementSetMessagingTimeout(appEl, axTimeout)
@@ -247,27 +287,35 @@ public enum WindowAXBridge {
         }
 
         AXUIElementSetMessagingTimeout(ref.element, axTimeout)
-        var size = q.size
-        var origin = q.origin
-        if let sizeVal = AXValueCreate(.cgSize, &size) {
-            AXUIElementSetAttributeValue(ref.element, kAXSizeAttribute as CFString, sizeVal)
-        }
-        if let posVal = AXValueCreate(.cgPoint, &origin) {
-            AXUIElementSetAttributeValue(ref.element, kAXPositionAttribute as CFString, posVal)
-        }
+        let sizeErr1 = writeSize(q.size, to: ref.element)
+        let posErr1 = writePosition(q.origin, to: ref.element)
         // Second size pass handles apps that constrain size before moving across displays
-        if let sizeVal = AXValueCreate(.cgSize, &size) {
-            AXUIElementSetAttributeValue(ref.element, kAXSizeAttribute as CFString, sizeVal)
+        let sizeErr2 = writeSize(q.size, to: ref.element)
+
+        var actual = frameAppKit(of: ref.element)
+        let writeFailed = (sizeErr1 != .success || posErr1 != .success || sizeErr2 != .success)
+        let posDeviated: Bool = {
+            guard let actual else { return true }
+            return abs(actual.minX - target.minX) > frameMatchTolerance ||
+                   abs(actual.minY - target.minY) > frameMatchTolerance
+        }()
+
+        // Force one verification retry on write error or position-only drift.
+        if writeFailed || posDeviated {
+            _ = writePosition(q.origin, to: ref.element)
+            _ = writeSize(q.size, to: ref.element)
+            actual = frameAppKit(of: ref.element)
         }
 
-        let actual = frameAppKit(of: ref.element)
         var hitMin = false
         if let actual {
-            if actual.width > target.width + 18 || actual.height > target.height + 18 {
+            if actual.width > target.width + minSizeDeviationTolerance ||
+               actual.height > target.height + minSizeDeviationTolerance {
                 hitMin = true
             }
         }
-        return (actual, hitMin)
+        let succeeded = (sizeErr2 == .success && posErr1 == .success) || (actual != nil && !posDeviated)
+        return (actual, hitMin, succeeded)
     }
 
     public static func raiseAndFocus(_ ref: WMWindowRef) {

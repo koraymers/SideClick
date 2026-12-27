@@ -11,6 +11,7 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
     public static let shared = CmdTabThumbnailCaptureService()
 
     private let maxEntries = 48
+    public static let captureTimeoutSeconds: TimeInterval = 2.0
     private struct CacheState {
         var images: [CGWindowID: CGImage] = [:]
         var order: [CGWindowID] = []
@@ -72,8 +73,13 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
         }
 
         // Prefer ScreenCaptureKit on macOS 14+ (zero deprecated CGWindowListCreateImage dependency)
+        // Bounded with a 2.0s timeout so a stalled capture never blocks subsequent thumbnails.
         if #available(macOS 14.0, *) {
-            if let scImage = await captureWithScreenCaptureKit(windowID: windowID, maxDimension: maxDimension) {
+            if let scImage = await captureWithScreenCaptureKitBounded(
+                windowID: windowID,
+                maxDimension: maxDimension,
+                timeoutSeconds: Self.captureTimeoutSeconds
+            ) {
                 store(scImage, for: windowID)
                 return scImage
             }
@@ -91,6 +97,26 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
             store(fallback, for: windowID)
         }
         return fallback
+    }
+
+    @available(macOS 14.0, *)
+    private func captureWithScreenCaptureKitBounded(
+        windowID: CGWindowID,
+        maxDimension: Int,
+        timeoutSeconds: TimeInterval
+    ) async -> CGImage? {
+        await withTaskGroup(of: CGImage?.self) { group in
+            group.addTask { [self] in
+                await self.captureWithScreenCaptureKit(windowID: windowID, maxDimension: maxDimension)
+            }
+            group.addTask {
+                try? await Task.sleep(for: .milliseconds(Int(timeoutSeconds * 1000)))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
     }
 
     @available(macOS 14.0, *)

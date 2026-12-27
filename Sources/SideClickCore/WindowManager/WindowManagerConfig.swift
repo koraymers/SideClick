@@ -280,6 +280,7 @@ public struct WindowManagerConfig: Codable, Equatable, Sendable {
     public var cyclingOverlapOffset: Bool
     public var stackSameSizeOnly: Bool
     public var stackBadgeEnabled: Bool
+    public var stackListLeaveDelaySec: Double
     public var stackBadgeToggleShortcut: KeyCombo?
 
     // Todo Mode
@@ -380,6 +381,7 @@ public struct WindowManagerConfig: Codable, Equatable, Sendable {
         cyclingOverlapOffset: Bool = false,
         stackSameSizeOnly: Bool = true,
         stackBadgeEnabled: Bool = false,
+        stackListLeaveDelaySec: Double = 0.25,
         stackBadgeToggleShortcut: KeyCombo? = nil,
         todoModeEnabled: Bool = false,
         todoAppBundleID: String? = nil,
@@ -443,6 +445,7 @@ public struct WindowManagerConfig: Codable, Equatable, Sendable {
         self.cyclingOverlapOffset = cyclingOverlapOffset
         self.stackSameSizeOnly = stackSameSizeOnly
         self.stackBadgeEnabled = stackBadgeEnabled
+        self.stackListLeaveDelaySec = stackListLeaveDelaySec
         self.stackBadgeToggleShortcut = stackBadgeToggleShortcut
         self.todoModeEnabled = todoModeEnabled
         self.todoAppBundleID = todoAppBundleID
@@ -484,7 +487,7 @@ public struct WindowManagerConfig: Codable, Equatable, Sendable {
         case doubleClickTitleBar, repeatedMaximizeRestores, greenButtonMaximizes
         case useCursorScreenDetection, moveCursorAcrossDisplays
         case preserveMaximizeAcrossDisplays, centerAcrossDisplays
-        case cyclingOverlapOffset, stackSameSizeOnly, stackBadgeEnabled, stackBadgeToggleShortcut
+        case cyclingOverlapOffset, stackSameSizeOnly, stackBadgeEnabled, stackListLeaveDelaySec, stackBadgeToggleShortcut
         case todoModeEnabled, todoAppBundleID, todoAppName, todoWidth, todoWidthUnit
         case todoSide, todoToggleShortcut, todoReflowShortcut
         case layoutHelperEnabled, layoutHelperForKeyboard, layoutHelperDenseGrids
@@ -560,6 +563,7 @@ public struct WindowManagerConfig: Codable, Equatable, Sendable {
         cyclingOverlapOffset = try c.decodeIfPresent(Bool.self, forKey: .cyclingOverlapOffset) ?? d.cyclingOverlapOffset
         stackSameSizeOnly = try c.decodeIfPresent(Bool.self, forKey: .stackSameSizeOnly) ?? d.stackSameSizeOnly
         stackBadgeEnabled = try c.decodeIfPresent(Bool.self, forKey: .stackBadgeEnabled) ?? d.stackBadgeEnabled
+        stackListLeaveDelaySec = try c.decodeIfPresent(Double.self, forKey: .stackListLeaveDelaySec) ?? d.stackListLeaveDelaySec
         stackBadgeToggleShortcut = try c.decodeIfPresent(KeyCombo.self, forKey: .stackBadgeToggleShortcut)
         todoModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .todoModeEnabled) ?? d.todoModeEnabled
         todoAppBundleID = try c.decodeIfPresent(String.self, forKey: .todoAppBundleID)
@@ -629,6 +633,7 @@ public struct WindowManagerConfig: Codable, Equatable, Sendable {
         try c.encode(cyclingOverlapOffset, forKey: .cyclingOverlapOffset)
         try c.encode(stackSameSizeOnly, forKey: .stackSameSizeOnly)
         try c.encode(stackBadgeEnabled, forKey: .stackBadgeEnabled)
+        try c.encode(stackListLeaveDelaySec, forKey: .stackListLeaveDelaySec)
         try c.encodeIfPresent(stackBadgeToggleShortcut, forKey: .stackBadgeToggleShortcut)
         try c.encode(todoModeEnabled, forKey: .todoModeEnabled)
         try c.encodeIfPresent(todoAppBundleID, forKey: .todoAppBundleID)
@@ -720,6 +725,7 @@ public enum WindowManagerConfigSanitizer {
         var r = config
 
         r.snapEdgeMarginPx = max(2, min(80, r.snapEdgeMarginPx))
+        r.stackListLeaveDelaySec = clampFinite(r.stackListLeaveDelaySec, to: 0.0...5.0, default: 0.25)
         r.footprintOpacity = clampFinite(r.footprintOpacity, to: 0.05...0.95, default: 0.28)
         r.footprintBorderWidth = clampFinite(r.footprintBorderWidth, to: 0.0...6.0, default: 1.0)
         r.gapSizePx = clampFinite(r.gapSizePx, to: 0.0...100.0, default: 0.0)
@@ -808,5 +814,45 @@ public enum WindowManagerConfigSanitizer {
     private static func clampFinite(_ value: Double, to range: ClosedRange<Double>, default defaultValue: Double) -> Double {
         guard value.isFinite else { return defaultValue }
         return min(max(value, range.lowerBound), range.upperBound)
+    }
+}
+
+/// Unified entry describing any recorded shortcut inside Window Manager (actions + auxiliary modes).
+public struct WindowManagerShortcutEntry: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        case action(WindowManagerAction)
+        case stackBadgeToggle
+        case todoToggle
+        case todoReflow
+    }
+
+    public let kind: Kind
+    public let combo: KeyCombo
+
+    public init(kind: Kind, combo: KeyCombo) {
+        self.kind = kind
+        self.combo = combo
+    }
+}
+
+/// Single source of truth listing all recorded Window Manager shortcuts (actions + Stack Badge + Todo Mode).
+public enum WindowManagerShortcutRegistry {
+    public static func allBindings(in config: WindowManagerConfig) -> [WindowManagerShortcutEntry] {
+        var result: [WindowManagerShortcutEntry] = []
+        for action in WindowManagerAction.allCases {
+            if let combo = config.shortcuts[action] {
+                result.append(WindowManagerShortcutEntry(kind: .action(action), combo: combo))
+            }
+        }
+        if let combo = config.stackBadgeToggleShortcut {
+            result.append(WindowManagerShortcutEntry(kind: .stackBadgeToggle, combo: combo))
+        }
+        if let combo = config.todoToggleShortcut {
+            result.append(WindowManagerShortcutEntry(kind: .todoToggle, combo: combo))
+        }
+        if let combo = config.todoReflowShortcut {
+            result.append(WindowManagerShortcutEntry(kind: .todoReflow, combo: combo))
+        }
+        return result
     }
 }

@@ -165,4 +165,123 @@ struct WindowManagerTests {
         }
         #expect(WindowManagerStrings.text(.workspaceTitle, language: .turkish) == "Pencere Yöneticisi")
     }
+
+    @Test("All WindowManagerAction rawValues are unique and shortcuts round-trip through JSON")
+    func uniqueRawValuesAndShortcutRoundTrip() throws {
+        let rawValues = WindowManagerAction.allCases.map(\.rawValue)
+        #expect(Set(rawValues).count == WindowManagerAction.allCases.count)
+
+        var cfg = WindowManagerConfig()
+        cfg.shortcuts = WindowManagerConfig.presetShortcuts(for: .standard)
+        cfg.stackBadgeToggleShortcut = KeyCombo(keyCode: 17, modifiers: [.control, .option])
+        cfg.todoToggleShortcut = KeyCombo(keyCode: 16, modifiers: [.control, .option])
+        cfg.todoReflowShortcut = KeyCombo(keyCode: 32, modifiers: [.control, .option])
+
+        let data = try JSONEncoder().encode(cfg)
+        let decoded = try JSONDecoder().decode(WindowManagerConfig.self, from: data)
+        #expect(decoded.shortcuts == cfg.shortcuts)
+        #expect(decoded.stackBadgeToggleShortcut == cfg.stackBadgeToggleShortcut)
+        #expect(decoded.todoToggleShortcut == cfg.todoToggleShortcut)
+        #expect(decoded.todoReflowShortcut == cfg.todoReflowShortcut)
+
+        let registry = WindowManagerShortcutRegistry.allBindings(in: decoded)
+        #expect(registry.count == cfg.shortcuts.count + 3)
+    }
+
+    @Test("Crash-safe native Command+Tab override persists marker before disabling and rolls back on failure")
+    func crashSafeNativeHotKeyCoordinator() {
+        var events: [String] = []
+        var active = false
+        var marker: (Bool, Bool)? = nil
+        var hotKeys: [Int: Bool] = [1: true, 2: false]
+
+        // 1. Success path: read -> saveMarker -> write(1,false) -> write(2,false)
+        let ok = NativeHotKeyOverrideCoordinator.apply(
+            override: true,
+            isActive: { active },
+            setActive: { active = $0 },
+            readHotKey: { events.append("read:\($0)"); return hotKeys[$0] ?? true },
+            writeHotKey: { id, val in events.append("write:\(id):\(val)"); hotKeys[id] = val; return true },
+            readMarker: { marker },
+            saveMarker: { a, b in events.append("save:\(a):\(b)"); marker = (a, b) },
+            clearMarker: { events.append("clear"); marker = nil }
+        )
+        #expect(ok == true)
+        #expect(active == true)
+        #expect(events == ["read:1", "read:2", "save:true:false", "write:1:false", "write:2:false"])
+
+        // 2. Restore restores exact original values (1 -> true, 2 -> false)
+        events.removeAll()
+        let restored = NativeHotKeyOverrideCoordinator.apply(
+            override: false,
+            isActive: { active },
+            setActive: { active = $0 },
+            readHotKey: { hotKeys[$0] ?? true },
+            writeHotKey: { id, val in events.append("write:\(id):\(val)"); hotKeys[id] = val; return true },
+            readMarker: { marker },
+            saveMarker: { a, b in marker = (a, b) },
+            clearMarker: { events.append("clear"); marker = nil }
+        )
+        #expect(restored == true)
+        #expect(active == false)
+        #expect(hotKeys[1] == true && hotKeys[2] == false)
+        #expect(marker == nil)
+
+        // 3. Partial write failure rolls back and clears marker
+        events.removeAll()
+        let failed = NativeHotKeyOverrideCoordinator.apply(
+            override: true,
+            isActive: { active },
+            setActive: { active = $0 },
+            readHotKey: { hotKeys[$0] ?? true },
+            writeHotKey: { id, val in
+                if id == 2 && !val { return false }
+                hotKeys[id] = val
+                return true
+            },
+            readMarker: { marker },
+            saveMarker: { a, b in marker = (a, b) },
+            clearMarker: { marker = nil }
+        )
+        #expect(failed == false)
+        #expect(active == false)
+        #expect(marker == nil)
+        #expect(hotKeys[1] == true)
+    }
+
+    @Test("StackBadgeVisibilityStateMachine handles leave delays, click classification, and sanitizer cap")
+    func stackBadgeVisibilityAndClamp() {
+        var dirty = WindowManagerConfig()
+        dirty.stackListLeaveDelaySec = 999
+        #expect(WindowManagerConfigSanitizer.sanitize(dirty).stackListLeaveDelaySec == 5.0)
+
+        let panel = CGRect(x: 100, y: 100, width: 200, height: 150)
+        var sm = StackBadgeVisibilityStateMachine()
+        // delay=0 closes immediately
+        #expect(sm.evaluatePointer(at: CGPoint(x: 10, y: 10), panelFrame: panel, now: 1.0, leaveDelay: 0.0) == true)
+        // Return inside delay cancels close
+        #expect(sm.evaluatePointer(at: CGPoint(x: 10, y: 10), panelFrame: panel, now: 2.0, leaveDelay: 0.5) == false)
+        #expect(sm.evaluatePointer(at: CGPoint(x: 150, y: 150), panelFrame: panel, now: 2.2, leaveDelay: 0.5) == false)
+        // Staying outside past delay closes
+        #expect(sm.evaluatePointer(at: CGPoint(x: 10, y: 10), panelFrame: panel, now: 3.0, leaveDelay: 0.5) == false)
+        #expect(sm.evaluatePointer(at: CGPoint(x: 10, y: 10), panelFrame: panel, now: 3.6, leaveDelay: 0.5) == true)
+        // Outside click closes immediately; click inside after return stays open
+        #expect(sm.handleClick(at: CGPoint(x: 10, y: 10), panelFrame: panel) == true)
+        #expect(sm.handleClick(at: CGPoint(x: 150, y: 150), panelFrame: panel) == false)
+    }
+
+    @Test("Todo Mode width units round-trip cleanly in both pixels and percent")
+    func todoWidthUnitsRoundTrip() throws {
+        var pxCfg = WindowManagerConfig()
+        pxCfg.todoWidthUnit = .pixels
+        pxCfg.todoWidth = 420
+        let pxDecoded = try JSONDecoder().decode(WindowManagerConfig.self, from: JSONEncoder().encode(pxCfg))
+        #expect(pxDecoded.todoWidthUnit == .pixels && pxDecoded.todoWidth == 420)
+
+        var pctCfg = WindowManagerConfig()
+        pctCfg.todoWidthUnit = .percent
+        pctCfg.todoWidth = 30
+        let pctDecoded = try JSONDecoder().decode(WindowManagerConfig.self, from: JSONEncoder().encode(pctCfg))
+        #expect(pctDecoded.todoWidthUnit == .percent && pctDecoded.todoWidth == 30)
+    }
 }

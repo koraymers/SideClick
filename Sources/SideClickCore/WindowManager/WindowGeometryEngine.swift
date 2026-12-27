@@ -1006,3 +1006,55 @@ public enum LayoutHelperRegionEngine {
         }
     }
 }
+
+// MARK: - Stack Badge Leave Delay & Click Classification
+
+/// Pure, deterministic state machine for Stack Badge hover-leave delay and live click classification.
+public struct StackBadgeVisibilityStateMachine: Sendable {
+    public private(set) var leftPanelAt: TimeInterval?
+
+    public init() {}
+
+    /// Evaluates whether a mouse click should dismiss the panel using the live pointer location at click time.
+    /// Returns `true` if the panel should dismiss (outside click), `false` if inside the panel frame.
+    public mutating func handleClick(at cursor: CGPoint, panelFrame: CGRect) -> Bool {
+        if panelFrame.contains(cursor) {
+            leftPanelAt = nil
+            return false
+        }
+        leftPanelAt = nil
+        return true
+    }
+
+    /// Evaluates pointer position at `now` against `leaveDelay` (clamped `0...5` seconds).
+    /// Returns `true` if the panel should dismiss, `false` if it should remain visible.
+    public mutating func evaluatePointer(
+        at cursor: CGPoint,
+        panelFrame: CGRect,
+        now: TimeInterval,
+        leaveDelay: TimeInterval
+    ) -> Bool {
+        if panelFrame.contains(cursor) {
+            leftPanelAt = nil
+            return false
+        }
+        let clampedDelay = min(max(0.0, leaveDelay.isFinite ? leaveDelay : 0.25), 5.0)
+        if clampedDelay <= 0.0 {
+            leftPanelAt = nil
+            return true
+        }
+        guard let since = leftPanelAt else {
+            leftPanelAt = now
+            return false
+        }
+        if (now - since) >= clampedDelay {
+            leftPanelAt = nil
+            return true
+        }
+        return false
+    }
+
+    public mutating func reset() {
+        leftPanelAt = nil
+    }
+}

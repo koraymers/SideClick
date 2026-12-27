@@ -19,6 +19,7 @@ struct SideClickApp: App {
         #if DEBUG
         StudioPreviewRenderer.runIfRequested()
         #endif
+        CmdTabSkyLightBridge.shared.recoverNativeCommandTabAfterCrashIfNeeded()
         SideClickPermissionFlowBridge.registerOptionalStatusProviders()
         _permissionStatusStore = StateObject(
             wrappedValue: PermissionFlowStatusStore(panes: [.accessibility, .inputMonitoring])

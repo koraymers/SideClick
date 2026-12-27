@@ -11,6 +11,7 @@ public final class StackBadgeController {
     private var didFireForCurrentDwell: Bool = false
     private var panel: NSPanel?
     private var clickOutsideMonitor: Any?
+    private var visibilityState = StackBadgeVisibilityStateMachine()
 
     private var configProvider: () -> WindowManagerConfig
 
@@ -44,6 +45,7 @@ public final class StackBadgeController {
     }
 
     public func dismiss() {
+        visibilityState.reset()
         if let m = clickOutsideMonitor { NSEvent.removeMonitor(m); clickOutsideMonitor = nil }
         panel?.orderOut(nil)
         panel = nil
@@ -63,16 +65,29 @@ public final class StackBadgeController {
 
     private func tick() {
         let pt = NSEvent.mouseLocation
+        let now = CFAbsoluteTimeGetCurrent()
+        if let activePanel = panel, activePanel.isVisible {
+            let shouldDismiss = visibilityState.evaluatePointer(
+                at: pt,
+                panelFrame: activePanel.frame,
+                now: now,
+                leaveDelay: configProvider().stackListLeaveDelaySec
+            )
+            if shouldDismiss {
+                dismiss()
+                return
+            }
+            if activePanel.frame.contains(pt) { return }
+        }
         if hypot(pt.x - lastCursor.x, pt.y - lastCursor.y) > 2 {
             lastCursor = pt
-            lastMoveTime = CFAbsoluteTimeGetCurrent()
+            lastMoveTime = now
             didFireForCurrentDwell = false
             return
         }
-        guard !didFireForCurrentDwell, CFAbsoluteTimeGetCurrent() - lastMoveTime >= 0.18 else {
+        guard !didFireForCurrentDwell, now - lastMoveTime >= 0.18 else {
             return
         }
-        if panel?.frame.contains(pt) == true { return }
 
         guard let top = WindowAXBridge.windowUnderCursor(appKitPoint: pt) else {
             if panel?.isVisible == true { dismiss() }
@@ -169,7 +184,10 @@ public final class StackBadgeController {
             let pt = NSEvent.mouseLocation
             Task { @MainActor [weak self] in
                 guard let self, let panel = self.panel else { return }
-                if !panel.frame.contains(pt) { self.dismiss() }
+                // Classify click against the live pointer location at click time so returning before next tick never dismisses.
+                if self.visibilityState.handleClick(at: pt, panelFrame: panel.frame) {
+                    self.dismiss()
+                }
             }
         }
     }

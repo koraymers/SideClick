@@ -19,7 +19,11 @@ swift build \
     -c release \
     --arch arm64
 
-BIN_PATH="${ROOT_DIR}/.build/arm64-apple-macosx/release/${APP_NAME}"
+BIN_DIR="$(swift build --disable-sandbox --package-path "${ROOT_DIR}" -c release --arch arm64 --show-bin-path)"
+BIN_PATH="${BIN_DIR}/${APP_NAME}"
+if [[ ! -f "${BIN_PATH}" ]]; then
+    BIN_PATH="${ROOT_DIR}/.build/arm64-apple-macosx/release/${APP_NAME}"
+fi
 if [[ ! -f "${BIN_PATH}" ]]; then
     BIN_PATH="${ROOT_DIR}/.build/release/${APP_NAME}"
 fi
@@ -29,12 +33,28 @@ if [[ ! -f "${BIN_PATH}" ]]; then
     exit 1
 fi
 
+echo "==> Kullanilan binary: ${BIN_PATH}"
 echo "==> .app paketi olusturuluyor: ${APP_BUNDLE}"
 rm -rf "${APP_BUNDLE}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
 chmod +x "${MACOS_DIR}/${APP_NAME}"
+
+# Kopyalanan binary'nin guncel oldugunu ve Pencere Yoneticisi icerdigini dogrula
+cmp -s "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}" || {
+    echo "HATA: Kopyalanan binary kaynak ile eslesmiyor!" >&2
+    exit 1
+}
+python3 -c '
+import sys
+data = open(sys.argv[1], "rb").read()
+required = ["Pencere Yöneticisi".encode("utf-8"), b"Window Manager"]
+missing = [r for r in required if r not in data]
+if missing:
+    sys.stderr.write(f"HATA: Paketlenen binary guncel ozellikleri icermiyor: {missing}\n")
+    sys.exit(1)
+' "${MACOS_DIR}/${APP_NAME}"
 
 # Info.plist kopyala ve surum bilgilerini guncelle
 if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ ! "${BUILD_NUMBER}" =~ ^[0-9]+$ ]]; then
