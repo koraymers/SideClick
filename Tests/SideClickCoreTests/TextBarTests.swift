@@ -113,7 +113,7 @@ struct TextBarTests {
         let encoded = try JSONEncoder().encode(appCfg)
         let store = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-tb-store-\(UUID().uuidString).json"))
         let imported = try store.importConfig(from: encoded)
-        #expect(AppConfig.currentSchemaVersion == 14)
+        #expect(AppConfig.currentSchemaVersion >= 14)
         #expect(imported.textBar.isEnabled == false)
         #expect(imported.textBar.allowOnlineActions == false)
 

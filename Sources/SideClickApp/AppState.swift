@@ -12,6 +12,8 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
     case buttons
     case pointAndScroll
     case appWheel
+    case cmdTab
+    case dockPreview
     case automations
     case focusAndShield
     case textBar
@@ -26,6 +28,8 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .buttons: return StudioV2Strings.text(.wsButtons)
         case .pointAndScroll: return StudioV2Strings.text(.wsPointAndScroll)
         case .appWheel: return StudioV2Strings.text(.wsAppWheel)
+        case .cmdTab: return CmdTabStrings.text(.workspaceTitle)
+        case .dockPreview: return DockPreviewStrings.text(.workspaceTitle)
         case .automations: return StudioV2Strings.text(.wsAutomations)
         case .focusAndShield: return StudioV2Strings.text(.wsFocusAndShield)
         case .macConsole: return MacConsoleStrings.text(.workspaceTitle)
@@ -39,6 +43,8 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .buttons: return StudioV2Strings.text(.wsButtonsSubtitle)
         case .pointAndScroll: return StudioV2Strings.text(.wsPointAndScrollSubtitle)
         case .appWheel: return StudioV2Strings.text(.wsAppWheelSubtitle)
+        case .cmdTab: return CmdTabStrings.text(.workspaceSubtitle)
+        case .dockPreview: return DockPreviewStrings.text(.workspaceSubtitle)
         case .automations: return StudioV2Strings.text(.wsAutomationsSubtitle)
         case .focusAndShield: return StudioV2Strings.text(.wsFocusAndShieldSubtitle)
         case .macConsole: return MacConsoleStrings.text(.workspaceSubtitle)
@@ -52,6 +58,8 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .buttons: return "computermouse"
         case .pointAndScroll: return "cursorarrow.motionlines"
         case .appWheel: return "dial.medium.fill"
+        case .cmdTab: return "rectangle.stack"
+        case .dockPreview: return "dock.rectangle"
         case .automations: return "hand.draw"
         case .focusAndShield: return "macwindow.on.rectangle"
         case .macConsole: return "macbook"
@@ -214,6 +222,8 @@ public final class AppState: ObservableObject {
             case .buttons: selectedTab = .mappings
             case .pointAndScroll: selectedTab = (pointAndScrollSubtab == .scrolling ? .scroll : .pointer)
             case .appWheel: selectedTab = .appWheel
+            case .cmdTab: break
+            case .dockPreview: break
             case .automations: selectedTab = (automationsSubtab == .gestures ? .gestures : .macros)
             case .focusAndShield:
                 switch focusAndShieldSubtab {
@@ -304,6 +314,8 @@ public final class AppState: ObservableObject {
     public let mirrorCameraController: MirrorCameraController
     public let flashlightController: FlashlightOverlayController
     public let textBarRuntime: TextBarRuntime
+    public let cmdTabRuntime: CmdTabRuntime
+    public let dockPreviewRuntime: DockPreviewRuntime
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -357,6 +369,8 @@ public final class AppState: ObservableObject {
         self.mirrorCameraController = MirrorCameraController()
         self.flashlightController = FlashlightOverlayController()
         self.textBarRuntime = TextBarRuntime()
+        self.cmdTabRuntime = CmdTabRuntime()
+        self.dockPreviewRuntime = DockPreviewRuntime()
 
         configureCallbacks()
         self.mouseHardwareDetector.startMonitoring()
@@ -381,9 +395,55 @@ public final class AppState: ObservableObject {
             isPausedProvider: { [weak self] in self?.config.isPaused ?? false },
             clipboardHistoryProvider: { [weak self] in self?.clipboardEntries ?? [] }
         )
+        self.cmdTabRuntime.attach(configProvider: { [weak self] in self?.config ?? AppConfig() })
+        self.dockPreviewRuntime.attach(configProvider: { [weak self] in self?.config ?? AppConfig() })
+        SideClickScriptBridge.shared.configure(
+            isAutomationAllowed: { [weak self] in
+                guard let self else { return false }
+                return self.config.dockPreview.automationEnabled && !self.config.isPaused
+            },
+            showPreviews: { [weak self] appName in
+                self?.dockPreviewRuntime.showPreviewsForAppName(appName)
+            },
+            hidePreviews: { [weak self] in
+                self?.dockPreviewRuntime.hidePreviews()
+            },
+            openSwitcher: { [weak self] in
+                self?.cmdTabRuntime.summonFromMouseOrAction()
+            },
+            focusWindow: { query in
+                let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !q.isEmpty else { return false }
+                let snap = CmdTabWindowCatalogService().fetchSnapshot(mruBundleOrder: [], activeBundleID: nil)
+                guard let target = snap.items.first(where: {
+                    $0.title.localizedCaseInsensitiveContains(q) || $0.appName.localizedCaseInsensitiveContains(q)
+                }) else { return false }
+                CmdTabWindowActionExecutor.focus(item: target, cursorFollowFocus: .never)
+                return true
+            },
+            minimizeWindow: { query in
+                let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !q.isEmpty else { return false }
+                let snap = CmdTabWindowCatalogService().fetchSnapshot(mruBundleOrder: [], activeBundleID: nil)
+                guard let target = snap.items.first(where: {
+                    !$0.isWindowlessApp && ($0.title.localizedCaseInsensitiveContains(q) || $0.appName.localizedCaseInsensitiveContains(q))
+                }) else { return false }
+                return CmdTabWindowActionExecutor.toggleMinimize(item: target)
+            },
+            closeWindow: { query in
+                let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !q.isEmpty else { return false }
+                let snap = CmdTabWindowCatalogService().fetchSnapshot(mruBundleOrder: [], activeBundleID: nil)
+                guard let target = snap.items.first(where: {
+                    !$0.isWindowlessApp && ($0.title.localizedCaseInsensitiveContains(q) || $0.appName.localizedCaseInsensitiveContains(q))
+                }) else { return false }
+                return CmdTabWindowActionExecutor.close(item: target)
+            }
+        )
         _ = globalHotkeyManager.register(loaded.pauseHotkey)
         syncAppWheelHotkey()
         syncTextBarHotkeys()
+        syncCmdTabHotkeys()
         syncDynamicWheelWatchers()
         startEngineIfPermitted()
         startPermissionPolling()
@@ -468,6 +528,8 @@ public final class AppState: ObservableObject {
         flashlightController.turnOff()
         macConsoleRuntime.shutdown()
         textBarRuntime.shutdown()
+        cmdTabRuntime.shutdown()
+        dockPreviewRuntime.shutdown()
         hudController.dismiss(animated: false)
         eventTapManager.stop()
 
@@ -596,6 +658,12 @@ public final class AppState: ObservableObject {
                     self.textBarRuntime.activeContext = ctx
                 }
                 self.textBarRuntime.runAction(id: actionID)
+            }
+        }
+
+        globalHotkeyManager.onCmdTabSlotTriggered = { [weak self] slotID, isReverse in
+            Task { @MainActor in
+                self?.cmdTabRuntime.summonFromSlot(id: slotID, isReverse: isReverse)
             }
         }
 
@@ -745,6 +813,8 @@ public final class AppState: ObservableObject {
             openMonitorWindow()
         case .openAppWheel:
             toggleAppWheel()
+        case .openCmdTab:
+            cmdTabRuntime.summonFromMouseOrAction()
         case .openTextBar:
             textBarRuntime.triggerFromHotkeyOrMouse()
         case .openTextBarSearch:
@@ -780,6 +850,8 @@ public final class AppState: ObservableObject {
         let updated = PermissionManager.currentStatus()
         let wasGranted = permissionStatus.minimumGranted
         permissionStatus = updated
+        cmdTabRuntime.refreshPermissions()
+        dockPreviewRuntime.refreshPermissions()
 
         if updated.minimumGranted {
             UserDefaults.standard.set(true, forKey: Self.onboardingCompletedKey)
@@ -1710,6 +1782,49 @@ public final class AppState: ObservableObject {
         protectionIndicatorRuntime.sync(config: config.protectionIndicator, isPaused: config.isPaused)
         syncTextBarHotkeys()
         textBarRuntime.syncConfiguration()
+        // Disable native symbolic hotkeys before Carbon registers Command+Tab.
+        cmdTabRuntime.syncConfiguration()
+        syncCmdTabHotkeys()
+        dockPreviewRuntime.syncConfiguration()
+    }
+
+    public func updateDockPreviewConfig(_ mutate: (inout DockPreviewConfig) -> Void) {
+        mutate(&config.dockPreview)
+        config.dockPreview = DockPreviewConfigSanitizer.sanitize(config.dockPreview)
+        persistAndSync()
+    }
+
+    public func resetDockPreviewToDefaults() {
+        config.dockPreview = DockPreviewConfig()
+        persistAndSync()
+    }
+
+    public func updateCmdTabConfig(_ mutate: (inout CmdTabConfig) -> Void) {
+        mutate(&config.cmdTab)
+        config.cmdTab = CmdTabConfigSanitizer.sanitize(config.cmdTab)
+        persistAndSync()
+    }
+
+    public func resetCmdTabToDefaults() {
+        config.cmdTab = CmdTabConfig()
+        persistAndSync()
+    }
+
+    private func syncCmdTabHotkeys() {
+        guard config.cmdTab.isEnabled && !config.isPaused else {
+            globalHotkeyManager.registerCmdTabHotkeys([])
+            return
+        }
+        var slots = config.cmdTab.shortcuts
+            .filter(\.isEnabled)
+            .map { (id: $0.id, combo: $0.trigger) }
+        if config.cmdTab.overrideNativeCommandTab {
+            let nativeCombo = KeyCombo(keyCode: UInt16(kVK_Tab), modifiers: [.command])
+            if !slots.contains(where: { $0.combo == nativeCombo }) {
+                slots.append((id: CmdTabConfig.nativeCommandTabSlotID, combo: nativeCombo))
+            }
+        }
+        globalHotkeyManager.registerCmdTabHotkeys(slots)
     }
 
     public func updateTextBarConfig(_ mutate: (inout TextBarConfig) -> Void) {

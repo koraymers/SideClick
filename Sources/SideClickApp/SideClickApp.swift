@@ -173,6 +173,7 @@ final class SideClickAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        CmdTabSkyLightBridge.shared.restoreNativeCommandTabIfNeeded()
         NotificationCenter.default.removeObserver(self)
     }
 

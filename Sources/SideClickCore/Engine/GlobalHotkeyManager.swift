@@ -11,6 +11,8 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     private static let textBarSearchHotKeyID: UInt32 = 4
     private static let textBarReopenHotKeyID: UInt32 = 5
     private static let textBarActionBaseID: UInt32 = 100
+    private static let cmdTabForwardBaseID: UInt32 = 500
+    private static let cmdTabReverseBaseID: UInt32 = 600
 
     private var eventHandlerRef: EventHandlerRef?
     private var pauseHotKeyRef: EventHotKeyRef?
@@ -19,6 +21,8 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     private var textBarSearchHotKeyRef: EventHotKeyRef?
     private var textBarReopenHotKeyRef: EventHotKeyRef?
     private var textBarActionHotKeys: [UInt32: (ref: EventHotKeyRef, actionID: String, combo: KeyCombo)] = [:]
+    private var cmdTabHotKeys: [UInt32: (ref: EventHotKeyRef, slotID: UUID, isReverse: Bool, combo: KeyCombo)] = [:]
+    private var requestedCmdTabSlots: [(id: UUID, combo: KeyCombo)] = []
 
     public private(set) var registeredCombo: KeyCombo?
     public private(set) var registeredAppWheelCombo: KeyCombo?
@@ -42,6 +46,8 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     public var onTextBarReopen: (@Sendable () -> Void)?
     /// Text Bar tekil aksiyon kısayolu basıldığında aksiyon ID'si ile tetiklenir.
     public var onTextBarIndividualAction: (@Sendable (String) -> Void)?
+    /// Cmd+Tab kısayol slotu tetiklendiğinde `(slotID, isReverse)` ile çağrılır.
+    public var onCmdTabSlotTriggered: (@Sendable (UUID, Bool) -> Void)?
 
     public init() {}
 
@@ -278,12 +284,80 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         }
     }
 
+    /// Cmd+Tab slot kısayollarını (ileri ve Shift'li geri kombinasyonlarıyla) Carbon `RegisterEventHotKey` üzerinden kaydeder.
+    public func registerCmdTabHotkeys(_ slots: [(id: UUID, combo: KeyCombo)]) {
+        if requestedCmdTabSlots.count == slots.count &&
+            zip(requestedCmdTabSlots, slots).allSatisfy({ $0.id == $1.id && $0.combo == $1.combo }) {
+            return
+        }
+        unregisterCmdTabHotkeysOnly()
+        requestedCmdTabSlots = slots
+
+        guard !slots.isEmpty else {
+            cleanupHandlerIfIdle()
+            return
+        }
+
+        var usedCombos = Set<KeyCombo>()
+        if let registeredCombo { usedCombos.insert(registeredCombo) }
+        if let registeredAppWheelCombo { usedCombos.insert(registeredAppWheelCombo) }
+        if let registeredTextBarShowCombo { usedCombos.insert(registeredTextBarShowCombo) }
+        if let registeredTextBarSearchCombo { usedCombos.insert(registeredTextBarSearchCombo) }
+        if let registeredTextBarReopenCombo { usedCombos.insert(registeredTextBarReopenCombo) }
+        for (_, entry) in textBarActionHotKeys { usedCombos.insert(entry.combo) }
+
+        var nextForwardID = Self.cmdTabForwardBaseID
+        var nextReverseID = Self.cmdTabReverseBaseID
+
+        for slot in slots.prefix(10) {
+            guard Self.isValidGlobalHotkey(slot.combo), !usedCombos.contains(slot.combo) else { continue }
+            guard ensureEventHandlerInstalled() else { break }
+
+            let fwdID = EventHotKeyID(signature: Self.hotKeySignature, id: nextForwardID)
+            let fwdMods = Self.carbonModifierMask(from: slot.combo.modifiers)
+            var fwdRef: EventHotKeyRef?
+            if RegisterEventHotKey(UInt32(slot.combo.keyCode), fwdMods, fwdID, GetApplicationEventTarget(), 0, &fwdRef) == noErr,
+               let fwdRef {
+                cmdTabHotKeys[nextForwardID] = (fwdRef, slot.id, false, slot.combo)
+                usedCombos.insert(slot.combo)
+                nextForwardID += 1
+            }
+
+            if !slot.combo.modifiers.contains(.shift) {
+                var revModsSet = slot.combo.modifiers
+                revModsSet.insert(.shift)
+                let revCombo = KeyCombo(keyCode: slot.combo.keyCode, modifiers: revModsSet)
+                if Self.isValidGlobalHotkey(revCombo), !usedCombos.contains(revCombo) {
+                    let revID = EventHotKeyID(signature: Self.hotKeySignature, id: nextReverseID)
+                    let revMods = Self.carbonModifierMask(from: revCombo.modifiers)
+                    var revRef: EventHotKeyRef?
+                    if RegisterEventHotKey(UInt32(revCombo.keyCode), revMods, revID, GetApplicationEventTarget(), 0, &revRef) == noErr,
+                       let revRef {
+                        cmdTabHotKeys[nextReverseID] = (revRef, slot.id, true, revCombo)
+                        usedCombos.insert(revCombo)
+                        nextReverseID += 1
+                    }
+                }
+            }
+        }
+        cleanupHandlerIfIdle()
+    }
+
     /// Kayıtlı tüm Carbon kısayollarını ve olay dinleyicisini temizler.
     public func unregisterAll() {
         unregisterPauseHotkeyOnly()
         unregisterAppWheelHotkeyOnly()
         unregisterTextBarHotkeysOnly()
+        unregisterCmdTabHotkeysOnly()
         cleanupHandlerIfIdle()
+    }
+
+    private func unregisterCmdTabHotkeysOnly() {
+        for (_, entry) in cmdTabHotKeys {
+            UnregisterEventHotKey(entry.ref)
+        }
+        cmdTabHotKeys.removeAll()
+        requestedCmdTabSlots.removeAll()
     }
 
     private func unregisterTextBarHotkeysOnly() {
@@ -370,7 +444,8 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
               textBarShowHotKeyRef == nil,
               textBarSearchHotKeyRef == nil,
               textBarReopenHotKeyRef == nil,
-              textBarActionHotKeys.isEmpty else { return }
+              textBarActionHotKeys.isEmpty,
+              cmdTabHotKeys.isEmpty else { return }
         if let eventHandlerRef {
             RemoveEventHandler(eventHandlerRef)
             self.eventHandlerRef = nil
@@ -446,6 +521,16 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
             return noErr
 
         default:
+            if eventKind == UInt32(kEventHotKeyPressed),
+               let entry = manager.cmdTabHotKeys[hotKeyID.id],
+               let callback = manager.onCmdTabSlotTriggered {
+                let slotID = entry.slotID
+                let isReverse = entry.isReverse
+                DispatchQueue.main.async {
+                    callback(slotID, isReverse)
+                }
+                return noErr
+            }
             if eventKind == UInt32(kEventHotKeyPressed),
                let entry = manager.textBarActionHotKeys[hotKeyID.id],
                let callback = manager.onTextBarIndividualAction {

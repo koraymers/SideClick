@@ -27,6 +27,7 @@ struct PredefinedActionsTests {
             .toggleReverseScroll,
             .openMonitor,
             .openAppWheel,
+            .openCmdTab,
             .openTextBar,
             .openTextBarSearch
         ]
