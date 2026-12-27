@@ -1,0 +1,83 @@
+import AppKit
+import SideClickCore
+
+/// Passive global mouse monitor for title bar double-click maximize/restore and green zoom button maximize.
+/// Strictly zero `.keyDown` subscriptions.
+@MainActor
+public final class TitleBarAndGreenButtonController {
+    private var monitor: Any?
+    private var lastEventNumber: Int = -1
+    private var configProvider: () -> WindowManagerConfig
+    private var isAppIgnored: (String?) -> Bool
+    private var onMaximizeOrRestore: (WMWindowRef) -> Void
+
+    public init(
+        configProvider: @escaping () -> WindowManagerConfig,
+        isAppIgnored: @escaping (String?) -> Bool,
+        onMaximizeOrRestore: @escaping (WMWindowRef) -> Void
+    ) {
+        self.configProvider = configProvider
+        self.isAppIgnored = isAppIgnored
+        self.onMaximizeOrRestore = onMaximizeOrRestore
+    }
+
+    deinit {
+        MainActor.assumeIsolated { stop() }
+    }
+
+    public func sync(shouldRun: Bool) {
+        if shouldRun && AXIsProcessTrusted() {
+            if monitor == nil {
+                monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
+                    let clickCount = event.clickCount
+                    let eventNum = event.eventNumber
+                    let mods = event.modifierFlags
+                    let pt = NSEvent.mouseLocation
+                    Task { @MainActor [weak self] in
+                        self?.handleClick(clickCount: clickCount, eventNumber: eventNum, modifiers: mods, appKitPoint: pt)
+                    }
+                }
+            }
+        } else {
+            stop()
+        }
+    }
+
+    public func stop() {
+        if let m = monitor {
+            NSEvent.removeMonitor(m)
+            monitor = nil
+        }
+    }
+
+    private func handleClick(clickCount: Int, eventNumber: Int, modifiers: NSEvent.ModifierFlags, appKitPoint: CGPoint) {
+        guard eventNumber != lastEventNumber else { return }
+        let cfg = configProvider()
+        guard cfg.isEnabled else { return }
+        guard cfg.doubleClickTitleBar || cfg.greenButtonMaximizes else { return }
+        guard let win = WindowAXBridge.windowUnderCursor(appKitPoint: appKitPoint) else { return }
+        guard !isAppIgnored(win.bundleIdentifier) else { return }
+
+        let quartzPt = WindowAXBridge.pointAppKitToQuartz(appKitPoint)
+
+        // Green zoom button maximize override (only when no modifier key is held)
+        if cfg.greenButtonMaximizes,
+           clickCount == 1,
+           modifiers.intersection([.command, .option, .control, .shift]).isEmpty,
+           WindowAXBridge.isZoomButtonHit(on: win.element, quartzPoint: quartzPt) {
+            lastEventNumber = eventNumber
+            onMaximizeOrRestore(win)
+            return
+        }
+
+        // Double-click title bar maximize / restore
+        if cfg.doubleClickTitleBar,
+           clickCount == 2,
+           let titleBar = WindowAXBridge.titleBarFrameAppKit(of: win.element),
+           titleBar.contains(appKitPoint),
+           !WindowAXBridge.isZoomButtonHit(on: win.element, quartzPoint: quartzPt) {
+            lastEventNumber = eventNumber
+            onMaximizeOrRestore(win)
+        }
+    }
+}

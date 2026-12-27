@@ -21,6 +21,9 @@ public final class DockPreviewRuntime: ObservableObject {
     private let snapController = WindowSnapController()
     private let catalogService = CmdTabWindowCatalogService()
 
+    /// Exposes whether Preview's Modifier+Drag controller is currently dragging a window so Window Manager yields cleanly.
+    public var isWindowSnapDragActive: Bool { snapController.isDragActive }
+
     private var configProvider: (() -> AppConfig)?
     private var hoverDelayTask: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
@@ -489,13 +492,14 @@ public final class DockPreviewRuntime: ObservableObject {
         folderCfg.showHiddenFiles = activeFolderShowHidden
 
         activeFolderURL = url
+        let scanCfg = folderCfg
 
         Task { @MainActor [weak self] in
             let summary = await Task.detached(priority: .userInitiated) {
                 DockFolderScanner.scanWithSummary(
                     url: url,
                     rootBoundaryURL: rootBoundaryURL,
-                    config: folderCfg
+                    config: scanCfg
                 )
             }.value
             guard let self, let liveCfg = self.configProvider?(), self.activeFolderURL == url else { return }

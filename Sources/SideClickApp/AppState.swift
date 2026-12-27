@@ -12,6 +12,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
     case buttons
     case pointAndScroll
     case appWheel
+    case windowManager
     case cmdTab
     case dockPreview
     case automations
@@ -28,6 +29,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .buttons: return StudioV2Strings.text(.wsButtons)
         case .pointAndScroll: return StudioV2Strings.text(.wsPointAndScroll)
         case .appWheel: return StudioV2Strings.text(.wsAppWheel)
+        case .windowManager: return WindowManagerStrings.text(.workspaceTitle)
         case .cmdTab: return CmdTabStrings.text(.workspaceTitle)
         case .dockPreview: return DockPreviewStrings.text(.workspaceTitle)
         case .automations: return StudioV2Strings.text(.wsAutomations)
@@ -43,6 +45,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .buttons: return StudioV2Strings.text(.wsButtonsSubtitle)
         case .pointAndScroll: return StudioV2Strings.text(.wsPointAndScrollSubtitle)
         case .appWheel: return StudioV2Strings.text(.wsAppWheelSubtitle)
+        case .windowManager: return WindowManagerStrings.text(.workspaceSubtitle)
         case .cmdTab: return CmdTabStrings.text(.workspaceSubtitle)
         case .dockPreview: return DockPreviewStrings.text(.workspaceSubtitle)
         case .automations: return StudioV2Strings.text(.wsAutomationsSubtitle)
@@ -58,6 +61,7 @@ public enum StudioWorkspace: String, CaseIterable, Identifiable, Sendable {
         case .buttons: return "computermouse"
         case .pointAndScroll: return "cursorarrow.motionlines"
         case .appWheel: return "dial.medium.fill"
+        case .windowManager: return "square.split.2x1"
         case .cmdTab: return "rectangle.stack"
         case .dockPreview: return "dock.rectangle"
         case .automations: return "hand.draw"
@@ -222,6 +226,7 @@ public final class AppState: ObservableObject {
             case .buttons: selectedTab = .mappings
             case .pointAndScroll: selectedTab = (pointAndScrollSubtab == .scrolling ? .scroll : .pointer)
             case .appWheel: selectedTab = .appWheel
+            case .windowManager: break
             case .cmdTab: break
             case .dockPreview: break
             case .automations: selectedTab = (automationsSubtab == .gestures ? .gestures : .macros)
@@ -316,6 +321,7 @@ public final class AppState: ObservableObject {
     public let textBarRuntime: TextBarRuntime
     public let cmdTabRuntime: CmdTabRuntime
     public let dockPreviewRuntime: DockPreviewRuntime
+    public let windowManagerRuntime: WindowManagerRuntime
 
     private var openWindowHandler: ((String) -> Void)?
 
@@ -371,6 +377,7 @@ public final class AppState: ObservableObject {
         self.textBarRuntime = TextBarRuntime()
         self.cmdTabRuntime = CmdTabRuntime()
         self.dockPreviewRuntime = DockPreviewRuntime()
+        self.windowManagerRuntime = WindowManagerRuntime()
 
         configureCallbacks()
         self.mouseHardwareDetector.startMonitoring()
@@ -397,6 +404,33 @@ public final class AppState: ObservableObject {
         )
         self.cmdTabRuntime.attach(configProvider: { [weak self] in self?.config ?? AppConfig() })
         self.dockPreviewRuntime.attach(configProvider: { [weak self] in self?.config ?? AppConfig() })
+        self.windowManagerRuntime.attach(
+            configProvider: { [weak self] in self?.config.windowManager ?? WindowManagerConfig() },
+            isPausedProvider: { [weak self] in self?.config.isPaused ?? false },
+            accentNSColorProvider: { [weak self] in
+                guard let self else { return .controlAccentColor }
+                let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                return NSColor(self.config.theme.accentColor.swiftUIColor(isDark: isDark))
+            },
+            accentColorProvider: { [weak self] in
+                guard let self else { return .accentColor }
+                let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                return self.config.theme.accentColor.swiftUIColor(isDark: isDark)
+            },
+            isExternalDragActive: { [weak self] in
+                self?.dockPreviewRuntime.isWindowSnapDragActive ?? false
+            },
+            onMinSizeWarning: { [weak self] message in
+                guard let self else { return }
+                self.showHudIfEnabled(OSDHudNotification(
+                    symbolName: "exclamationmark.triangle.fill",
+                    title: message
+                ))
+            },
+            onIgnoreStateChanged: { [weak self] in
+                self?.syncWindowManagerHotkeys()
+            }
+        )
         SideClickScriptBridge.shared.configure(
             isAutomationAllowed: { [weak self] in
                 guard let self else { return false }
@@ -530,6 +564,7 @@ public final class AppState: ObservableObject {
         textBarRuntime.shutdown()
         cmdTabRuntime.shutdown()
         dockPreviewRuntime.shutdown()
+        windowManagerRuntime.shutdown()
         hudController.dismiss(animated: false)
         eventTapManager.stop()
 
@@ -664,6 +699,30 @@ public final class AppState: ObservableObject {
         globalHotkeyManager.onCmdTabSlotTriggered = { [weak self] slotID, isReverse in
             Task { @MainActor in
                 self?.cmdTabRuntime.summonFromSlot(id: slotID, isReverse: isReverse)
+            }
+        }
+
+        globalHotkeyManager.onWindowManagerAction = { [weak self] action in
+            Task { @MainActor in
+                self?.windowManagerRuntime.perform(action: action, useCursorWindow: false, fromKeyboard: true)
+            }
+        }
+
+        globalHotkeyManager.onWindowManagerTodoToggle = { [weak self] in
+            Task { @MainActor in
+                self?.windowManagerRuntime.toggleTodoMode()
+            }
+        }
+
+        globalHotkeyManager.onWindowManagerTodoReflow = { [weak self] in
+            Task { @MainActor in
+                self?.windowManagerRuntime.reflowTodoMode()
+            }
+        }
+
+        globalHotkeyManager.onWindowManagerStackBadgeToggle = { [weak self] in
+            Task { @MainActor in
+                self?.windowManagerRuntime.toggleStackBadge()
             }
         }
 
@@ -822,6 +881,9 @@ public final class AppState: ObservableObject {
                 textBarRuntime.openSearch(standalone: !textBarRuntime.isBarVisible)
             }
         default:
+            if let wmAction = action.windowManagerAction {
+                windowManagerRuntime.perform(action: wmAction, useCursorWindow: true, fromKeyboard: false)
+            }
             break
         }
     }
@@ -852,6 +914,8 @@ public final class AppState: ObservableObject {
         permissionStatus = updated
         cmdTabRuntime.refreshPermissions()
         dockPreviewRuntime.refreshPermissions()
+        windowManagerRuntime.syncConfiguration()
+        syncWindowManagerHotkeys()
 
         if updated.minimumGranted {
             UserDefaults.standard.set(true, forKey: Self.onboardingCompletedKey)
@@ -1786,6 +1850,45 @@ public final class AppState: ObservableObject {
         cmdTabRuntime.syncConfiguration()
         syncCmdTabHotkeys()
         dockPreviewRuntime.syncConfiguration()
+        windowManagerRuntime.syncConfiguration()
+        syncWindowManagerHotkeys()
+    }
+
+    public func updateWindowManagerConfig(_ mutate: (inout WindowManagerConfig) -> Void) {
+        mutate(&config.windowManager)
+        config.windowManager = WindowManagerConfigSanitizer.sanitize(config.windowManager)
+        persistAndSync()
+    }
+
+    public func resetWindowManagerToDefaults() {
+        config.windowManager = WindowManagerConfig()
+        persistAndSync()
+    }
+
+    public func toggleWindowManagerIgnoredApp(bundleID: String) {
+        let trimmed = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        updateWindowManagerConfig { wm in
+            if let idx = wm.ignoredAppBundleIDs.firstIndex(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+                wm.ignoredAppBundleIDs.remove(at: idx)
+            } else {
+                wm.ignoredAppBundleIDs.append(trimmed)
+            }
+        }
+    }
+
+    private func syncWindowManagerHotkeys() {
+        let wm = config.windowManager
+        let frontIgnored = windowManagerRuntime.isAppIgnored(windowManagerRuntime.frontmostBundleID)
+        let active = wm.isEnabled && !config.isPaused && permissionStatus.minimumGranted && !frontIgnored
+        globalHotkeyManager.registerWindowManagerHotkeys(
+            enabled: active,
+            shortcuts: wm.shortcuts,
+            todoToggle: wm.todoModeEnabled ? wm.todoToggleShortcut : nil,
+            todoReflow: wm.todoModeEnabled ? wm.todoReflowShortcut : nil,
+            stackBadgeToggle: wm.stackBadgeEnabled ? wm.stackBadgeToggleShortcut : nil,
+            allowAnyShortcut: wm.allowAnyShortcut
+        )
     }
 
     public func updateDockPreviewConfig(_ mutate: (inout DockPreviewConfig) -> Void) {

@@ -11,7 +11,7 @@
 [![Languages](https://img.shields.io/badge/Languages-8%20(EN%20%7C%20TR%20%7C%20ES%20%7C%20%E7%AE%80%E4%B8%AD%20%7C%20DE%20%7C%20FR%20%7C%20IT%20%7C%20RU)-3B82F6)](#languages)
 [![Privacy](https://img.shields.io/badge/Privacy--First-100%25%20Local%20%E2%80%A2%20Zero%20AI-8B6EFF)](#privacy-first-architecture)
 
-Reclaim every extra button on your external mouse, launch apps, folders, and workflows from a responsive frosted-glass **App Wheel**, dial in Trackpad-smooth 120 Hz scrolling, and automate your desk with directional gestures and macros — all inside a calm, WCAG 2.1 AA **Studio v2.0** interface for both Light and Dark Mode.
+Reclaim every extra button on your external mouse, launch apps, folders, and workflows from a responsive frosted-glass **App Wheel**, snap and tile windows in **Window Manager**, dial in Trackpad-smooth 120 Hz scrolling, and automate your desk with directional gestures and macros — all inside a calm, WCAG 2.1 AA **Studio v2.0** interface for both Light and Dark Mode.
 
 **100% Local Processing • Zero Silent AI • Zero Telemetry • Least-Privilege Permissions**
 

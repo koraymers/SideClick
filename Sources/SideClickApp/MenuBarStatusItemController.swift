@@ -258,6 +258,58 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
                 menu.addItem(subItem)
             }
 
+            if appState.config.windowManager.isEnabled && !appState.config.isPaused {
+                let wmRoot = NSMenuItem(
+                    title: WindowManagerStrings.text(.menuSubmenuTitle),
+                    action: nil,
+                    keyEquivalent: ""
+                )
+                let wmMenu = NSMenu()
+                let wmCfg = appState.config.windowManager
+                for action in WindowManagerAction.menuBarQuickActions {
+                    if action.tier == .extra && !wmCfg.showExtraInMenu { continue }
+                    let baseTitle = WindowManagerStrings.actionTitle(action)
+                    let fullTitle: String
+                    if let combo = wmCfg.shortcuts[action] {
+                        fullTitle = "\(baseTitle)  \(combo.displayTitle)"
+                    } else {
+                        fullTitle = baseTitle
+                    }
+                    let item = makeItem(title: fullTitle, action: #selector(windowManagerActionClicked(_:)))
+                    item.representedObject = action.rawValue
+                    wmMenu.addItem(item)
+                }
+
+                if wmCfg.todoModeEnabled {
+                    wmMenu.addItem(.separator())
+                    wmMenu.addItem(makeItem(title: WindowManagerStrings.text(.menuTodoToggle), action: #selector(windowManagerTodoToggleClicked)))
+                    wmMenu.addItem(makeItem(title: WindowManagerStrings.text(.menuTodoReflow), action: #selector(windowManagerTodoReflowClicked)))
+                    let frontApp = appState.frontmostApp
+                    if let bid = frontApp.bundleIdentifier, !bid.isEmpty, bid != Bundle.main.bundleIdentifier {
+                        let setTodo = makeItem(
+                            title: WindowManagerStrings.setTodoAppMenuLabel(frontApp.appName),
+                            action: #selector(windowManagerSetTodoAppClicked)
+                        )
+                        wmMenu.addItem(setTodo)
+                    }
+                }
+
+                let frontApp = appState.frontmostApp
+                if let bid = frontApp.bundleIdentifier, !bid.isEmpty, bid != Bundle.main.bundleIdentifier {
+                    wmMenu.addItem(.separator())
+                    let ignored = appState.windowManagerRuntime.isAppIgnored(bid)
+                    let ignItem = makeItem(
+                        title: WindowManagerStrings.ignoreAppMenuLabel(frontApp.appName, isIgnored: ignored),
+                        action: #selector(windowManagerToggleIgnoreAppClicked)
+                    )
+                    ignItem.state = ignored ? .on : .off
+                    wmMenu.addItem(ignItem)
+                }
+
+                wmRoot.submenu = wmMenu
+                menu.addItem(wmRoot)
+            }
+
             menu.addItem(.separator())
 
             let pauseBase = appState.config.isPaused ? L10n.text(.menuResume) : L10n.text(.menuPause)
@@ -387,5 +439,36 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
 
     @objc private func quitAppAction() {
         appState?.shutdownAndQuit()
+    }
+
+    @objc private func windowManagerActionClicked(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let action = WindowManagerAction(rawValue: raw) else { return }
+        appState?.windowManagerRuntime.perform(action: action, useCursorWindow: false, fromKeyboard: false)
+    }
+
+    @objc private func windowManagerTodoToggleClicked() {
+        appState?.windowManagerRuntime.toggleTodoMode()
+    }
+
+    @objc private func windowManagerTodoReflowClicked() {
+        appState?.windowManagerRuntime.reflowTodoMode()
+    }
+
+    @objc private func windowManagerSetTodoAppClicked() {
+        guard let appState else { return }
+        let front = appState.frontmostApp
+        guard let bid = front.bundleIdentifier, !bid.isEmpty else { return }
+        appState.updateWindowManagerConfig { wm in
+            wm.todoAppBundleID = bid
+            wm.todoAppName = front.appName
+        }
+    }
+
+    @objc private func windowManagerToggleIgnoreAppClicked() {
+        guard let appState,
+              let bid = appState.frontmostApp.bundleIdentifier,
+              !bid.isEmpty else { return }
+        appState.toggleWindowManagerIgnoredApp(bundleID: bid)
     }
 }

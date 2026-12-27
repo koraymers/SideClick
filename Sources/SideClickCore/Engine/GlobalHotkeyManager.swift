@@ -13,6 +13,10 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     private static let textBarActionBaseID: UInt32 = 100
     private static let cmdTabForwardBaseID: UInt32 = 500
     private static let cmdTabReverseBaseID: UInt32 = 600
+    private static let windowManagerTodoToggleID: UInt32 = 900
+    private static let windowManagerTodoReflowID: UInt32 = 901
+    private static let windowManagerStackBadgeToggleID: UInt32 = 902
+    private static let windowManagerActionBaseID: UInt32 = 1000
 
     private var eventHandlerRef: EventHandlerRef?
     private var pauseHotKeyRef: EventHotKeyRef?
@@ -23,6 +27,11 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     private var textBarActionHotKeys: [UInt32: (ref: EventHotKeyRef, actionID: String, combo: KeyCombo)] = [:]
     private var cmdTabHotKeys: [UInt32: (ref: EventHotKeyRef, slotID: UUID, isReverse: Bool, combo: KeyCombo)] = [:]
     private var requestedCmdTabSlots: [(id: UUID, combo: KeyCombo)] = []
+    private var windowManagerTodoToggleRef: EventHotKeyRef?
+    private var windowManagerTodoReflowRef: EventHotKeyRef?
+    private var windowManagerStackBadgeToggleRef: EventHotKeyRef?
+    private var windowManagerActionHotKeys: [UInt32: (ref: EventHotKeyRef, action: WindowManagerAction, combo: KeyCombo)] = [:]
+    private var requestedWindowManagerSignature: String = ""
 
     public private(set) var registeredCombo: KeyCombo?
     public private(set) var registeredAppWheelCombo: KeyCombo?
@@ -48,6 +57,14 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     public var onTextBarIndividualAction: (@Sendable (String) -> Void)?
     /// Cmd+Tab kısayol slotu tetiklendiğinde `(slotID, isReverse)` ile çağrılır.
     public var onCmdTabSlotTriggered: (@Sendable (UUID, Bool) -> Void)?
+    /// Window Manager action hotkey triggered.
+    public var onWindowManagerAction: (@Sendable (WindowManagerAction) -> Void)?
+    /// Window Manager Todo toggle hotkey triggered.
+    public var onWindowManagerTodoToggle: (@Sendable () -> Void)?
+    /// Window Manager Todo reflow hotkey triggered.
+    public var onWindowManagerTodoReflow: (@Sendable () -> Void)?
+    /// Window Manager Stack Badge toggle hotkey triggered.
+    public var onWindowManagerStackBadgeToggle: (@Sendable () -> Void)?
 
     public init() {}
 
@@ -343,12 +360,128 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         cleanupHandlerIfIdle()
     }
 
+    /// Registers or clears Carbon hotkeys for Window Manager actions, Todo Mode, and Stack Badge.
+    public func registerWindowManagerHotkeys(
+        enabled: Bool,
+        shortcuts: [WindowManagerAction: KeyCombo],
+        todoToggle: KeyCombo?,
+        todoReflow: KeyCombo?,
+        stackBadgeToggle: KeyCombo?,
+        allowAnyShortcut: Bool
+    ) {
+        let sortedPairs = shortcuts.sorted(by: { $0.key.rawValue < $1.key.rawValue })
+        let signature = "\(enabled)|\(allowAnyShortcut)|\(todoToggle?.displayTitle ?? "")|\(todoReflow?.displayTitle ?? "")|\(stackBadgeToggle?.displayTitle ?? "")|"
+            + sortedPairs.map { "\($0.key.rawValue)=\($0.value.displayTitle)" }.joined(separator: ",")
+        if requestedWindowManagerSignature == signature {
+            return
+        }
+        requestedWindowManagerSignature = signature
+        unregisterWindowManagerHotkeysOnly()
+
+        guard enabled else {
+            cleanupHandlerIfIdle()
+            return
+        }
+
+        var usedCombos = Set<KeyCombo>()
+        if let registeredCombo { usedCombos.insert(registeredCombo) }
+        if let registeredAppWheelCombo { usedCombos.insert(registeredAppWheelCombo) }
+        if let registeredTextBarShowCombo { usedCombos.insert(registeredTextBarShowCombo) }
+        if let registeredTextBarSearchCombo { usedCombos.insert(registeredTextBarSearchCombo) }
+        if let registeredTextBarReopenCombo { usedCombos.insert(registeredTextBarReopenCombo) }
+        for entry in textBarActionHotKeys.values { usedCombos.insert(entry.combo) }
+        for entry in cmdTabHotKeys.values { usedCombos.insert(entry.combo) }
+
+        let functionKeyCodes: Set<UInt16> = Set(
+            KeyCodeLookup.functionKeysF1ToF12.map(\.keyCode) + [
+                UInt16(kVK_F13), UInt16(kVK_F14), UInt16(kVK_F15), UInt16(kVK_F16),
+                UInt16(kVK_F17), UInt16(kVK_F18), UInt16(kVK_F19), UInt16(kVK_F20)
+            ]
+        )
+
+        func canRegister(_ combo: KeyCombo) -> Bool {
+            if allowAnyShortcut {
+                let hasModifier = !combo.modifiers.intersection(.allSupported).isEmpty
+                let isFnKey = functionKeyCodes.contains(combo.keyCode)
+                return !KeyCodeLookup.isModifierKeyCode(combo.keyCode)
+                    && (hasModifier || isFnKey)
+                    && !usedCombos.contains(combo)
+            }
+            return Self.isValidGlobalHotkey(combo) && !usedCombos.contains(combo)
+        }
+
+        func bindSpecial(_ combo: KeyCombo?, id: UInt32) -> EventHotKeyRef? {
+            guard let combo, canRegister(combo), ensureEventHandlerInstalled() else { return nil }
+            let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: id)
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(
+                UInt32(combo.keyCode),
+                Self.carbonModifierMask(from: combo.modifiers),
+                hotKeyID,
+                GetApplicationEventTarget(),
+                0,
+                &ref
+            )
+            if status == noErr, let ref {
+                usedCombos.insert(combo)
+                return ref
+            }
+            return nil
+        }
+
+        windowManagerTodoToggleRef = bindSpecial(todoToggle, id: Self.windowManagerTodoToggleID)
+        windowManagerTodoReflowRef = bindSpecial(todoReflow, id: Self.windowManagerTodoReflowID)
+        windowManagerStackBadgeToggleRef = bindSpecial(stackBadgeToggle, id: Self.windowManagerStackBadgeToggleID)
+
+        var nextID = Self.windowManagerActionBaseID
+        for (action, combo) in sortedPairs {
+            guard canRegister(combo), ensureEventHandlerInstalled() else { continue }
+            let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: nextID)
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(
+                UInt32(combo.keyCode),
+                Self.carbonModifierMask(from: combo.modifiers),
+                hotKeyID,
+                GetApplicationEventTarget(),
+                0,
+                &ref
+            )
+            if status == noErr, let ref {
+                windowManagerActionHotKeys[nextID] = (ref, action, combo)
+                usedCombos.insert(combo)
+                nextID += 1
+            }
+        }
+        cleanupHandlerIfIdle()
+    }
+
+    private func unregisterWindowManagerHotkeysOnly() {
+        if let ref = windowManagerTodoToggleRef {
+            UnregisterEventHotKey(ref)
+            windowManagerTodoToggleRef = nil
+        }
+        if let ref = windowManagerTodoReflowRef {
+            UnregisterEventHotKey(ref)
+            windowManagerTodoReflowRef = nil
+        }
+        if let ref = windowManagerStackBadgeToggleRef {
+            UnregisterEventHotKey(ref)
+            windowManagerStackBadgeToggleRef = nil
+        }
+        for (_, entry) in windowManagerActionHotKeys {
+            UnregisterEventHotKey(entry.ref)
+        }
+        windowManagerActionHotKeys.removeAll()
+    }
+
     /// Kayıtlı tüm Carbon kısayollarını ve olay dinleyicisini temizler.
     public func unregisterAll() {
         unregisterPauseHotkeyOnly()
         unregisterAppWheelHotkeyOnly()
         unregisterTextBarHotkeysOnly()
         unregisterCmdTabHotkeysOnly()
+        unregisterWindowManagerHotkeysOnly()
+        requestedWindowManagerSignature = ""
         cleanupHandlerIfIdle()
     }
 
@@ -445,7 +578,11 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
               textBarSearchHotKeyRef == nil,
               textBarReopenHotKeyRef == nil,
               textBarActionHotKeys.isEmpty,
-              cmdTabHotKeys.isEmpty else { return }
+              cmdTabHotKeys.isEmpty,
+              windowManagerTodoToggleRef == nil,
+              windowManagerTodoReflowRef == nil,
+              windowManagerStackBadgeToggleRef == nil,
+              windowManagerActionHotKeys.isEmpty else { return }
         if let eventHandlerRef {
             RemoveEventHandler(eventHandlerRef)
             self.eventHandlerRef = nil
@@ -520,7 +657,40 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
             }
             return noErr
 
+        case GlobalHotkeyManager.windowManagerTodoToggleID:
+            if eventKind == UInt32(kEventHotKeyPressed), let callback = manager.onWindowManagerTodoToggle {
+                DispatchQueue.main.async {
+                    callback()
+                }
+            }
+            return noErr
+
+        case GlobalHotkeyManager.windowManagerTodoReflowID:
+            if eventKind == UInt32(kEventHotKeyPressed), let callback = manager.onWindowManagerTodoReflow {
+                DispatchQueue.main.async {
+                    callback()
+                }
+            }
+            return noErr
+
+        case GlobalHotkeyManager.windowManagerStackBadgeToggleID:
+            if eventKind == UInt32(kEventHotKeyPressed), let callback = manager.onWindowManagerStackBadgeToggle {
+                DispatchQueue.main.async {
+                    callback()
+                }
+            }
+            return noErr
+
         default:
+            if eventKind == UInt32(kEventHotKeyPressed),
+               let entry = manager.windowManagerActionHotKeys[hotKeyID.id],
+               let callback = manager.onWindowManagerAction {
+                let action = entry.action
+                DispatchQueue.main.async {
+                    callback(action)
+                }
+                return noErr
+            }
             if eventKind == UInt32(kEventHotKeyPressed),
                let entry = manager.cmdTabHotKeys[hotKeyID.id],
                let callback = manager.onCmdTabSlotTriggered {

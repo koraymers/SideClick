@@ -29,7 +29,19 @@ struct PredefinedActionsTests {
             .openAppWheel,
             .openCmdTab,
             .openTextBar,
-            .openTextBarSearch
+            .openTextBarSearch,
+            .wmLeftHalf,
+            .wmRightHalf,
+            .wmTopHalf,
+            .wmBottomHalf,
+            .wmMaximize,
+            .wmAlmostMaximize,
+            .wmCenter,
+            .wmRestore,
+            .wmNextDisplay,
+            .wmPreviousDisplay,
+            .wmTileAll,
+            .wmCycleStacked
         ]
         let actualInternal = Set(SystemAction.allCases.filter(\.isInternalSideClickAction))
         #expect(actualInternal == expectedInternal)

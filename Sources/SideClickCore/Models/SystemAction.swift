@@ -76,11 +76,46 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
     case toggleReverseScroll
     case openMonitor
 
+    // Window Manager (Mouse Button Shortcuts)
+    case wmLeftHalf
+    case wmRightHalf
+    case wmTopHalf
+    case wmBottomHalf
+    case wmMaximize
+    case wmAlmostMaximize
+    case wmCenter
+    case wmRestore
+    case wmNextDisplay
+    case wmPreviousDisplay
+    case wmTileAll
+    case wmCycleStacked
+
     public var id: String { rawValue }
+
+    /// Maps mouse-assignable Window Manager system actions to their core `WindowManagerAction`.
+    public var windowManagerAction: WindowManagerAction? {
+        switch self {
+        case .wmLeftHalf: return .leftHalf
+        case .wmRightHalf: return .rightHalf
+        case .wmTopHalf: return .topHalf
+        case .wmBottomHalf: return .bottomHalf
+        case .wmMaximize: return .maximize
+        case .wmAlmostMaximize: return .almostMaximize
+        case .wmCenter: return .center
+        case .wmRestore: return .restore
+        case .wmNextDisplay: return .nextDisplay
+        case .wmPreviousDisplay: return .previousDisplay
+        case .wmTileAll: return .tileAll
+        case .wmCycleStacked: return .cycleStackedWindows
+        default: return nil
+        }
+    }
 
     public var isInternalSideClickAction: Bool {
         switch self {
-        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch:
+        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch,
+             .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+             .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked:
             return true
         default:
             return false
@@ -92,6 +127,9 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
     }
 
     public func localizedTitle(language: AppLanguage) -> String {
+        if let wm = windowManagerAction {
+            return "\(WindowManagerStrings.text(.workspaceTitle, language: language)): \(WindowManagerStrings.actionTitle(wm, language: language))"
+        }
         switch language {
         case .turkish:
             switch self {
@@ -160,6 +198,9 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .openCmdTab: return "Cmd+Tab Değiştiriciyi Aç"
             case .openTextBar: return "Metin Çubuğunu Aç"
             case .openTextBarSearch: return "Metin Çubuğunda Ara"
+            case .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+                 .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked:
+                return ""
             }
 
         case .english:
@@ -229,6 +270,9 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .openCmdTab: return "Open Cmd+Tab Switcher"
             case .openTextBar: return "Open Text Bar"
             case .openTextBarSearch: return "Search Text Bar Actions"
+            case .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+                 .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked:
+                return ""
             }
 
         case .spanish:
@@ -298,6 +342,9 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .openCmdTab: return "Abrir selector Cmd+Tab"
             case .openTextBar: return "Abrir barra de texto"
             case .openTextBarSearch: return "Buscar en barra de texto"
+            case .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+                 .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked:
+                return ""
             }
 
         case .simplifiedChinese:
@@ -367,6 +414,9 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .openCmdTab: return "打开 Cmd+Tab 切换器"
             case .openTextBar: return "打开文本栏"
             case .openTextBarSearch: return "搜索文本栏操作"
+            case .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+                 .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked:
+                return ""
             }
 
         case .german:
@@ -436,6 +486,9 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .openCmdTab: return "Cmd+Tab-Umschalter öffnen"
             case .openTextBar: return "Textleiste öffnen"
             case .openTextBarSearch: return "Textleiste durchsuchen"
+            case .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+                 .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked:
+                return ""
             }
 
         case .french:
@@ -505,6 +558,9 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .openCmdTab: return "Ouvrir le sélecteur Cmd+Tab"
             case .openTextBar: return "Ouvrir la barre de texte"
             case .openTextBarSearch: return "Rechercher dans la barre de texte"
+            case .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+                 .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked:
+                return ""
             }
 
         case .italian:
@@ -574,6 +630,9 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .openCmdTab: return "Apri selettore Cmd+Tab"
             case .openTextBar: return "Apri Barra Testo"
             case .openTextBarSearch: return "Cerca nella Barra Testo"
+            case .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+                 .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked:
+                return ""
             }
 
         case .russian:
@@ -643,6 +702,9 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
             case .openCmdTab: return "Открыть переключатель Cmd+Tab"
             case .openTextBar: return "Открыть панель текста"
             case .openTextBarSearch: return "Поиск по панели текста"
+            case .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+                 .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked:
+                return ""
             }
         }
     }
@@ -659,7 +721,9 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
         case .copy, .paste, .cut, .undo, .redo, .selectAll, .save, .lineStart, .lineEnd:
             return L10n.text(.catEditing, language: language)
         case .missionControl, .appExpose, .showDesktop, .launchpad, .spaceLeft, .spaceRight,
-             .switchApp, .minimizeWindow, .toggleFullscreen, .hideApp:
+             .switchApp, .minimizeWindow, .toggleFullscreen, .hideApp,
+             .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+             .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked:
             return L10n.text(.catDesktopWindows, language: language)
         case .zoomIn, .zoomOut, .zoomReset, .smartZoom:
             return L10n.text(.catZoom, language: language)
@@ -742,6 +806,18 @@ public enum SystemAction: String, Codable, CaseIterable, Identifiable, Sendable 
         case .openCmdTab: return "rectangle.stack"
         case .openTextBar: return "character.cursor.ibeam"
         case .openTextBarSearch: return "magnifyingglass"
+        case .wmLeftHalf: return "square.lefthalf.filled"
+        case .wmRightHalf: return "square.righthalf.filled"
+        case .wmTopHalf: return "square.tophalf.filled"
+        case .wmBottomHalf: return "square.bottomhalf.filled"
+        case .wmMaximize: return "arrow.up.left.and.arrow.down.right"
+        case .wmAlmostMaximize: return "macwindow"
+        case .wmCenter: return "square.inset.filled"
+        case .wmRestore: return "arrow.uturn.backward.square"
+        case .wmNextDisplay: return "display.2"
+        case .wmPreviousDisplay: return "display"
+        case .wmTileAll: return "square.grid.2x2"
+        case .wmCycleStacked: return "square.on.square"
         }
     }
 

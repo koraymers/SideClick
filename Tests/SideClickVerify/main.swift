@@ -394,8 +394,12 @@ do {
     check(grouped.count == SystemAction.allCases.count && Set(grouped).count == SystemAction.allCases.count, "All SystemActions uniquely categorized")
     check(SystemAction.allCases.allSatisfy { !$0.title.isEmpty && !$0.category.isEmpty && !$0.sfSymbolName.isEmpty }, "All SystemActions have valid title/category/SF Symbol")
 
-    let expectedInternal: Set<SystemAction> = [.toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch]
-    check(Set(SystemAction.allCases.filter(\.isInternalSideClickAction)) == expectedInternal, "Exactly 7 internal SideClick control actions flagged")
+    let expectedInternal: Set<SystemAction> = [
+        .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch,
+        .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+        .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked
+    ]
+    check(Set(SystemAction.allCases.filter(\.isInternalSideClickAction)) == expectedInternal, "Exactly 19 internal SideClick control actions flagged (7 core + 12 Window Manager)")
 
     var allPresetsValid = true
     for preset in MappingPreset.allCases {
@@ -2685,6 +2689,92 @@ do {
     DockPreviewStrings.text(.workspaceTitle, language: .german) == "Vorschau" &&
     DockPreviewStrings.text(.workspaceTitle, language: .russian) == "Предпросмотр"
     check(dpLocOK, "DockPreviewStrings: all 8 languages complete, localized titles exact, and zero forbidden jargon")
+
+    // Window Manager (clean-room MIT) verification checks
+    let wmDefault = WindowManagerConfig()
+    let wmScreen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let wmCtx = WindowPlacementContext(currentFrame: CGRect(x: 100, y: 100, width: 600, height: 400), visibleFrame: wmScreen)
+    let wmLeft = WindowGeometryEngine.calculate(action: .leftHalf, context: wmCtx, config: wmDefault)?.targetFrame
+    var wmGapCfg = wmDefault
+    wmGapCfg.gapSizePx = 10
+    wmGapCfg.skipTopGap = true
+    let wmLeftGap = WindowGeometryEngine.calculate(action: .leftHalf, context: wmCtx, config: wmGapCfg)?.targetFrame
+    let wmStdPreset = WindowManagerConfig.presetShortcuts(for: .standard)
+    let wmClsPreset = WindowManagerConfig.presetShortcuts(for: .classic)
+    let wmSnapTL = SnapEdgeDetector.resolveAction(cursor: CGPoint(x: 4, y: 820), in: wmScreen, config: wmDefault)
+    let wmFit = SnappedWindowFitEngine.fit(
+        action: .rightHalf,
+        anchorAction: .leftHalf,
+        anchorFrame: CGRect(x: 0, y: 0, width: 500, height: 900),
+        bounds: wmScreen,
+        gap: 10
+    )
+    let wmCoop = CooperativeResizeEngine.complementaryFrame(
+        for: CGRect(x: 720, y: 0, width: 720, height: 900),
+        neighborAction: .rightHalf,
+        primaryAction: .leftHalf,
+        primaryNewFrame: CGRect(x: 0, y: 0, width: 960, height: 900),
+        bounds: wmScreen,
+        gap: 0
+    )
+    let wmTiles = MultiWindowLayoutEngine.tileFrames(count: 4, in: wmScreen, gap: 8)
+    let wmRegions = LayoutHelperRegionEngine.remainingRegions(for: .leftHalf, in: wmScreen, gap: 8, includeDenseGrids: false)
+
+    var wmDirty = wmDefault
+    wmDirty.isEnabled = true
+    wmDirty.todoModeEnabled = true
+    wmDirty.layoutHelperEnabled = true
+    wmDirty.stackBadgeEnabled = true
+    wmDirty.doubleClickTitleBar = true
+    wmDirty.greenButtonMaximizes = true
+    wmDirty.gapSizePx = 500
+    wmDirty.horizontalSplitRatioPercent = 1
+    let wmSanitized = WindowManagerConfigSanitizer.sanitize(wmDirty)
+    var wmImported = wmSanitized
+    WindowManagerConfigSanitizer.resetUntrustedConsentFlags(&wmImported)
+
+    var wmBackupSrc = AppConfig()
+    wmBackupSrc.windowManager = wmSanitized
+    let wmBackupData = try SideClickBackupCodec.exportBackup(from: wmBackupSrc, scope: .fullBackup)
+    let wmBackupInspection = try SideClickBackupCodec.inspectImport(from: wmBackupData)
+    let wmBackupRestored = try SideClickBackupCodec.applyImport(wmBackupInspection, onto: AppConfig(), userConfirmedDangerousActions: true)
+    let wmBackupResetOK = !wmBackupRestored.windowManager.isEnabled &&
+        !wmBackupRestored.windowManager.todoModeEnabled &&
+        !wmBackupRestored.windowManager.layoutHelperEnabled &&
+        !wmBackupRestored.windowManager.stackBadgeEnabled &&
+        !wmBackupRestored.windowManager.doubleClickTitleBar &&
+        !wmBackupRestored.windowManager.greenButtonMaximizes
+
+    let wmForbidden = ["rect" + "angle", "dis" + "bar", "axuielement", "cgwindowid"]
+    let wmLocOK = AppLanguage.allCases.allSatisfy { lang in
+        WindowManagerStringKey.allCases.allSatisfy { key in
+            let txt = WindowManagerStrings.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !txt.isEmpty else { return false }
+            let lower = txt.lowercased()
+            return wmForbidden.allSatisfy { !lower.contains($0) }
+        }
+    } && WindowManagerStrings.text(.workspaceTitle, language: .turkish) == "Pencere Yöneticisi"
+
+    check(
+        !wmDefault.isEnabled &&
+        wmDefault.shortcuts.isEmpty &&
+        !wmStdPreset.isEmpty &&
+        !wmClsPreset.isEmpty &&
+        wmLeft == CGRect(x: 0, y: 0, width: 720, height: 900) &&
+        wmLeftGap?.minX == 10 && wmLeftGap?.maxY == 900 &&
+        wmSnapTL?.action == .topLeft &&
+        wmFit?.minX == 510 && wmFit?.maxX == 1430 &&
+        wmCoop?.minX == 960 && wmCoop?.width == 480 &&
+        wmTiles.count == 4 &&
+        wmRegions.count == 1 &&
+        wmSanitized.gapSizePx == 100 &&
+        wmSanitized.horizontalSplitRatioPercent == 10 &&
+        !wmImported.isEnabled && !wmImported.todoModeEnabled && !wmImported.layoutHelperEnabled &&
+        !wmImported.stackBadgeEnabled && !wmImported.doubleClickTitleBar && !wmImported.greenButtonMaximizes &&
+        wmBackupResetOK &&
+        wmLocOK,
+        "WindowManager: defaults OFF/empty, presets, geometry, gaps, snap, fit, cooperative resize, multi-window, sanitizer, import reset & 8-language strings verified"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

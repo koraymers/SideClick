@@ -356,6 +356,8 @@ struct MainSettingsView: View {
             PointAndScrollWorkspaceView()
         case .appWheel:
             RadialLauncherSettingsView()
+        case .windowManager:
+            WindowManagerWorkspaceView(runtime: appState.windowManagerRuntime)
         case .cmdTab:
             CmdTabWorkspaceView(runtime: appState.cmdTabRuntime)
         case .dockPreview:
