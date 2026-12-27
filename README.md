@@ -1,5 +1,11 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/SideClick-banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/brand/SideClick-banner-light.png">
+  <img alt="SideClick — macOS Native Productivity Studio" src="docs/brand/SideClick-banner-dark.png" width="520">
+</picture>
+
 # SideClick
 
 **Privacy-First Native macOS Mouse Remapper, Radial App Wheel & Smooth Scrolling Studio**
