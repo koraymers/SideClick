@@ -2839,6 +2839,24 @@ do {
         wmRawUnique && wmRegCountOK && cgsOrderOK && cgsRestoreOK && wmLeaveClamped && wmSMOK && todoPxOK && todoPctOK,
         "Reliability Hardening: unique rawValues, ShortcutRegistry, crash-safe CGS override ordering, StackBadge leave delay/clicks & Todo unit round-trip verified"
     )
+
+    let wmFullScreen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let wmVisibleBars = CGRect(x: 0, y: 68, width: 1440, height: 800)
+    let wmTopBarHit = SnapEdgeDetector.resolveAction(cursor: CGPoint(x: 720, y: 899), in: wmVisibleBars, screenFrame: wmFullScreen, config: wmDefault)
+    let wmBottomDockHit = SnapEdgeDetector.resolveAction(cursor: CGPoint(x: 720, y: 1), in: wmVisibleBars, screenFrame: wmFullScreen, config: wmDefault)
+    let wmRightEdgeHit = SnapEdgeDetector.resolveAction(cursor: CGPoint(x: 1439, y: 450), in: wmVisibleBars, screenFrame: wmFullScreen, config: wmDefault)
+    let wmDragBase = CGRect(x: 100, y: 100, width: 800, height: 600)
+    check(
+        wmTopBarHit?.direction == .top &&
+        wmTopBarHit?.action == .maximize &&
+        wmBottomDockHit?.direction == .bottom &&
+        wmRightEdgeHit?.direction == .right &&
+        wmRightEdgeHit?.action == .rightHalf &&
+        WindowDragMovementDetector.classify(initialFrame: wmDragBase, currentFrame: wmDragBase) == .stationary &&
+        WindowDragMovementDetector.classify(initialFrame: wmDragBase, currentFrame: wmDragBase.offsetBy(dx: 50, dy: 0)) == .moving &&
+        WindowDragMovementDetector.classify(initialFrame: wmDragBase, currentFrame: CGRect(x: 100, y: 100, width: 860, height: 600)) == .resizing,
+        "Drag-to-Snap: full screenFrame Menu Bar/Dock edges & WindowDragMovementDetector classification verified"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

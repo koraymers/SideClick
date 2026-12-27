@@ -407,6 +407,7 @@ public final class AppState: ObservableObject {
         self.windowManagerRuntime.attach(
             configProvider: { [weak self] in self?.config.windowManager ?? WindowManagerConfig() },
             isPausedProvider: { [weak self] in self?.config.isPaused ?? false },
+            isAuthorizedProvider: { [weak self] in self?.permissionStatus.minimumGranted ?? false },
             accentNSColorProvider: { [weak self] in
                 guard let self else { return .controlAccentColor }
                 let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua

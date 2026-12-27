@@ -26,7 +26,7 @@ public final class TitleBarAndGreenButtonController {
     }
 
     public func sync(shouldRun: Bool) {
-        if shouldRun && AXIsProcessTrusted() {
+        if shouldRun {
             if monitor == nil {
                 monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
                     let clickCount = event.clickCount

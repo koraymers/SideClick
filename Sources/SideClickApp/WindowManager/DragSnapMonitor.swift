@@ -1,19 +1,27 @@
 import AppKit
 import SideClickCore
 
-/// Passive global drag-to-snap monitor with unsnap-restore, compound snap areas, haptic feedback,
-/// and strict coordination with Preview > Gestures & Snap's Modifier+Drag controller.
+/// Passive global & local drag-to-snap monitor driven by live WindowServer bounds.
+/// Detects genuine window moves on every macOS app (including Electron/Chromium custom titlebars
+/// like Antigravity and VS Code) without hardcoded titlebar height assumptions.
+/// Yields cleanly to Preview > Gestures & Snap's Modifier+Drag controller when active.
 @MainActor
 public final class DragSnapMonitor {
-    private var downMonitor: Any?
-    private var dragMonitor: Any?
-    private var upMonitor: Any?
+    private var globalDownMonitor: Any?
+    private var globalDragMonitor: Any?
+    private var globalUpMonitor: Any?
+    private var localDownMonitor: Any?
+    private var localDragMonitor: Any?
+    private var localUpMonitor: Any?
     private var isRunning: Bool = false
 
-    private var activeWindow: WMWindowRef?
-    private var startCursor: CGPoint = .zero
-    private var startFrame: CGRect = .zero
-    private var hasDraggedEnough: Bool = false
+    private var dragWindowID: CGWindowID?
+    private var dragPID: pid_t = 0
+    private var initialServerBoundsQuartz: CGRect = .zero
+    private var resolvedWindow: WMWindowRef?
+    private var resolveAttempts: Int = 0
+    private var isWindowMoving: Bool = false
+    private var isGestureResizing: Bool = false
     private var didUnsnapRestore: Bool = false
     private var currentMatch: SnapEdgeMatch?
     private var currentTargetRect: CGRect?
@@ -54,7 +62,7 @@ public final class DragSnapMonitor {
     }
 
     public func sync(shouldRun: Bool) {
-        if shouldRun && AXIsProcessTrusted() {
+        if shouldRun {
             if !isRunning { start() }
         } else if isRunning {
             stop()
@@ -63,24 +71,43 @@ public final class DragSnapMonitor {
 
     public func stop() {
         isRunning = false
-        if let m = downMonitor { NSEvent.removeMonitor(m); downMonitor = nil }
-        if let m = dragMonitor { NSEvent.removeMonitor(m); dragMonitor = nil }
-        if let m = upMonitor { NSEvent.removeMonitor(m); upMonitor = nil }
+        if let m = globalDownMonitor { NSEvent.removeMonitor(m); globalDownMonitor = nil }
+        if let m = globalDragMonitor { NSEvent.removeMonitor(m); globalDragMonitor = nil }
+        if let m = globalUpMonitor { NSEvent.removeMonitor(m); globalUpMonitor = nil }
+        if let m = localDownMonitor { NSEvent.removeMonitor(m); localDownMonitor = nil }
+        if let m = localDragMonitor { NSEvent.removeMonitor(m); localDragMonitor = nil }
+        if let m = localUpMonitor { NSEvent.removeMonitor(m); localUpMonitor = nil }
         resetDrag()
     }
 
     private func start() {
         isRunning = true
-        downMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
+        globalDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
             let pt = NSEvent.mouseLocation
             Task { @MainActor [weak self] in self?.handleDown(at: pt) }
         }
-        dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] _ in
+        globalDragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] _ in
             let pt = NSEvent.mouseLocation
             Task { @MainActor [weak self] in self?.handleDrag(at: pt) }
         }
-        upMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.handleUp() }
+        globalUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
+            let pt = NSEvent.mouseLocation
+            Task { @MainActor [weak self] in self?.handleUp(at: pt) }
+        }
+        localDownMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+            let pt = NSEvent.mouseLocation
+            self?.handleDown(at: pt)
+            return event
+        }
+        localDragMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] event in
+            let pt = NSEvent.mouseLocation
+            self?.handleDrag(at: pt)
+            return event
+        }
+        localUpMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
+            let pt = NSEvent.mouseLocation
+            self?.handleUp(at: pt)
+            return event
         }
     }
 
@@ -89,24 +116,26 @@ public final class DragSnapMonitor {
         guard !isExternalDragActive() else { return }
         let cfg = configProvider()
         guard cfg.isEnabled, cfg.dragSnapEnabled else { return }
-        guard let win = WindowAXBridge.windowUnderCursor(appKitPoint: cursor) else { return }
-        if cfg.ignoreDragSnapForIgnoredApps, isAppIgnored(win.bundleIdentifier) {
+        guard let hit = WindowAXBridge.serverWindowUnderCursor(appKitPoint: cursor, includeSelf: true) else { return }
+
+        if cfg.ignoreDragSnapForIgnoredApps,
+           let bid = NSRunningApplication(processIdentifier: hit.pid)?.bundleIdentifier,
+           isAppIgnored(bid) {
             return
         }
-        // Only activate drag-to-snap when grabbing the upper titlebar strip (avoids text-selection drags)
-        guard let titleBar = WindowAXBridge.titleBarFrameAppKit(of: win.element),
-              titleBar.insetBy(dx: -2, dy: -6).contains(cursor) else {
-            return
-        }
-        activeWindow = win
-        startCursor = cursor
-        startFrame = win.frameAppKit
-        hasDraggedEnough = false
+
+        dragWindowID = hit.windowID
+        dragPID = hit.pid
+        initialServerBoundsQuartz = hit.boundsQuartz
+        isWindowMoving = false
+        isGestureResizing = false
         didUnsnapRestore = false
+        resolvedWindow = nil
+        resolveAttempts = 0
     }
 
     private func handleDrag(at cursor: CGPoint) {
-        guard let win = activeWindow else { return }
+        guard let wid = dragWindowID, !isGestureResizing else { return }
         if isExternalDragActive() {
             resetDrag()
             return
@@ -116,87 +145,119 @@ public final class DragSnapMonitor {
             resetDrag()
             return
         }
-        let dist = hypot(cursor.x - startCursor.x, cursor.y - startCursor.y)
-        if !hasDraggedEnough {
-            guard dist >= 14 else { return }
-            hasDraggedEnough = true
+
+        guard let liveBounds = WindowAXBridge.serverWindowBoundsQuartz(windowID: wid) else {
+            return
         }
 
-        // Unsnap-restore when user drags a previously snapped window away from its snapped edge
+        if !isWindowMoving {
+            let state = WindowDragMovementDetector.classify(
+                initialFrame: initialServerBoundsQuartz,
+                currentFrame: liveBounds
+            )
+            switch state {
+            case .stationary:
+                return
+            case .resizing:
+                isGestureResizing = true
+                history.clearWindow(wid)
+                clearPreview()
+                return
+            case .moving:
+                isWindowMoving = true
+            }
+        }
+
+        // Lazily resolve AXUIElement while moving (allows Electron/Chromium apps to settle on activation)
+        if resolvedWindow == nil && resolveAttempts < 6 {
+            resolveAttempts += 1
+            resolvedWindow = WindowAXBridge.resolveWindowRef(pid: dragPID, windowID: wid, fallbackFrameQuartz: liveBounds)
+        }
+
+        // Unsnap-restore when user drags a previously snapped window away
         if cfg.unsnapRestore,
            !didUnsnapRestore,
-           let rec = history.record(for: win.windowID),
+           let win = resolvedWindow,
+           let rec = history.record(for: wid),
            let restore = rec.restoreFrame,
            let lastAct = rec.lastAction,
-           (lastAct.isRepeatablePlacement || cfg.unsnapRestoreFromSizeChange),
-           dist >= 28 {
+           (lastAct.isRepeatablePlacement || cfg.unsnapRestoreFromSizeChange) {
             didUnsnapRestore = true
-            let newOriginX = cursor.x - restore.width * 0.5
-            let newOriginY = cursor.y - restore.height + 16
-            let restored = CGRect(x: newOriginX, y: newOriginY, width: restore.width, height: restore.height)
-            _ = WindowAXBridge.setFrameAppKit(restored, on: win)
-            history.setRestoreFrame(nil, for: win.windowID)
-        }
-
-        guard let screen = WindowAXBridge.screen(atCursor: cursor) else {
-            clearPreview()
-            return
-        }
-
-        let match = SnapEdgeDetector.resolveAction(
-            cursor: cursor,
-            in: screen.visibleFrame,
-            config: cfg,
-            priorAction: currentMatch?.action
-        )
-        guard let match else {
-            clearPreview()
-            return
-        }
-
-        let todoW = todoReservedWidthProvider(screen.visibleFrame)
-        let ctx = WindowPlacementContext(
-            currentFrame: win.frameAppKit,
-            visibleFrame: screen.visibleFrame,
-            isPortraitDisplay: screen.visibleFrame.height > screen.visibleFrame.width,
-            isStageManagerEnabled: WindowAXBridge.isStageManagerEnabled(),
-            stageManagerSide: WindowAXBridge.stageManagerSide(),
-            isTodoWindow: win.bundleIdentifier == cfg.todoAppBundleID
-        )
-        guard var target = WindowGeometryEngine.calculate(
-            action: match.action,
-            context: ctx,
-            config: cfg,
-            todoReservedWidth: todoW,
-            applyRepeatCycle: false
-        )?.targetFrame else {
-            clearPreview()
-            return
-        }
-
-        // Snapped Window Fit preview beside opposite-edge anchor
-        if cfg.fitBesideSnappedWindows,
-           let anchor = history.lastSnappedAnchor,
-           anchor.windowID != win.windowID,
-           match.action.isHalfAction {
-            let eff = WindowGeometryEngine.effectiveVisibleFrame(
-                for: screen.visibleFrame,
-                config: cfg,
-                isStageManagerEnabled: ctx.isStageManagerEnabled,
-                stageManagerSide: ctx.stageManagerSide,
-                isTodoWindow: ctx.isTodoWindow,
-                todoReservedWidth: todoW
+            let restored = CGRect(
+                x: cursor.x - restore.width * 0.5,
+                y: cursor.y - restore.height + 16,
+                width: restore.width,
+                height: restore.height
             )
-            if WindowGeometryEngine.framesApproximatelyEqual(anchor.bounds, eff, tolerance: 2),
-               let fit = SnappedWindowFitEngine.fit(
-                   action: match.action,
-                   anchorAction: anchor.action,
-                   anchorFrame: anchor.frame,
-                   bounds: eff,
-                   gap: CGFloat(cfg.gapSizePx)
-               ) {
-                target = fit
+            _ = WindowAXBridge.setFrameAppKit(restored, on: win)
+            history.setRestoreFrame(nil, for: wid)
+        }
+
+        updatePreview(at: cursor, windowID: wid, bundleID: resolvedWindow?.bundleIdentifier, config: cfg)
+    }
+
+    private func handleUp(at cursor: CGPoint) {
+        defer { resetDrag() }
+        guard let wid = dragWindowID, !isGestureResizing else { return }
+        if isExternalDragActive() { return }
+        let cfg = configProvider()
+        guard cfg.isEnabled, cfg.dragSnapEnabled else { return }
+
+        // Support fast flicks where WindowServer moved before a coalesced drag event fired.
+        if !isWindowMoving, let liveBounds = WindowAXBridge.serverWindowBoundsQuartz(windowID: wid) {
+            let state = WindowDragMovementDetector.classify(
+                initialFrame: initialServerBoundsQuartz,
+                currentFrame: liveBounds
+            )
+            if state == .moving {
+                isWindowMoving = true
             }
+        }
+        guard isWindowMoving else { return }
+
+        // Re-resolve snap zone at release point
+        if let screen = WindowAXBridge.screen(atCursor: cursor),
+           let match = SnapEdgeDetector.resolveAction(
+               cursor: cursor,
+               in: screen.visibleFrame,
+               screenFrame: screen.frame,
+               config: cfg,
+               priorAction: currentMatch?.action
+           ) {
+            let liveBounds = WindowAXBridge.serverWindowBoundsQuartz(windowID: wid) ?? initialServerBoundsQuartz
+            var targetWin = resolvedWindow
+                ?? WindowAXBridge.resolveWindowRef(pid: dragPID, windowID: wid, fallbackFrameQuartz: liveBounds)
+            if targetWin == nil, let focused = WindowAXBridge.focusedWindow(), focused.pid == dragPID {
+                targetWin = focused
+            }
+            guard let win = targetWin else { return }
+            if let finalTarget = computeTarget(for: match.action, in: screen, windowID: wid, bundleID: win.bundleIdentifier, config: cfg) {
+                onCommitSnap(win, match.action, finalTarget, screen.visibleFrame)
+                return
+            }
+        }
+
+        // Fallback to last previewed snap if cursor remained inside that edge zone
+        if let match = currentMatch, let target = currentTargetRect, let screen = WindowAXBridge.screen(containing: target) {
+            let liveBounds = WindowAXBridge.serverWindowBoundsQuartz(windowID: wid) ?? initialServerBoundsQuartz
+            if let win = resolvedWindow ?? WindowAXBridge.resolveWindowRef(pid: dragPID, windowID: wid, fallbackFrameQuartz: liveBounds) {
+                onCommitSnap(win, match.action, target, screen.visibleFrame)
+            }
+        }
+    }
+
+    private func updatePreview(at cursor: CGPoint, windowID: CGWindowID, bundleID: String?, config cfg: WindowManagerConfig) {
+        guard let screen = WindowAXBridge.screen(atCursor: cursor),
+              let match = SnapEdgeDetector.resolveAction(
+                  cursor: cursor,
+                  in: screen.visibleFrame,
+                  screenFrame: screen.frame,
+                  config: cfg,
+                  priorAction: currentMatch?.action
+              ),
+              let target = computeTarget(for: match.action, in: screen, windowID: windowID, bundleID: bundleID, config: cfg) else {
+            clearPreview()
+            return
         }
 
         if match != currentMatch || currentTargetRect != target {
@@ -209,15 +270,56 @@ public final class DragSnapMonitor {
         }
     }
 
-    private func handleUp() {
-        defer { resetDrag() }
-        guard let win = activeWindow,
-              let match = currentMatch,
-              let target = currentTargetRect,
-              let screen = WindowAXBridge.screen(containing: target) else {
-            return
+    private func computeTarget(
+        for action: WindowManagerAction,
+        in screen: NSScreen,
+        windowID: CGWindowID,
+        bundleID: String?,
+        config cfg: WindowManagerConfig
+    ) -> CGRect? {
+        let todoW = todoReservedWidthProvider(screen.visibleFrame)
+        let ctx = WindowPlacementContext(
+            currentFrame: screen.visibleFrame,
+            visibleFrame: screen.visibleFrame,
+            isPortraitDisplay: screen.frame.height > screen.frame.width,
+            isStageManagerEnabled: WindowAXBridge.isStageManagerEnabled(),
+            stageManagerSide: WindowAXBridge.stageManagerSide(),
+            isTodoWindow: bundleID != nil && bundleID == cfg.todoAppBundleID
+        )
+        guard var target = WindowGeometryEngine.calculate(
+            action: action,
+            context: ctx,
+            config: cfg,
+            todoReservedWidth: todoW,
+            applyRepeatCycle: false
+        )?.targetFrame else {
+            return nil
         }
-        onCommitSnap(win, match.action, target, screen.visibleFrame)
+
+        if cfg.fitBesideSnappedWindows,
+           let anchor = history.lastSnappedAnchor,
+           anchor.windowID != windowID,
+           action.isHalfAction {
+            let eff = WindowGeometryEngine.effectiveVisibleFrame(
+                for: screen.visibleFrame,
+                config: cfg,
+                isStageManagerEnabled: ctx.isStageManagerEnabled,
+                stageManagerSide: ctx.stageManagerSide,
+                isTodoWindow: ctx.isTodoWindow,
+                todoReservedWidth: todoW
+            )
+            if WindowGeometryEngine.framesApproximatelyEqual(anchor.bounds, eff, tolerance: 2),
+               let fit = SnappedWindowFitEngine.fit(
+                   action: action,
+                   anchorAction: anchor.action,
+                   anchorFrame: anchor.frame,
+                   bounds: eff,
+                   gap: CGFloat(cfg.gapSizePx)
+               ) {
+                target = fit
+            }
+        }
+        return target
     }
 
     private func clearPreview() {
@@ -229,8 +331,12 @@ public final class DragSnapMonitor {
     }
 
     private func resetDrag() {
-        activeWindow = nil
-        hasDraggedEnough = false
+        dragWindowID = nil
+        dragPID = 0
+        resolvedWindow = nil
+        resolveAttempts = 0
+        isWindowMoving = false
+        isGestureResizing = false
         didUnsnapRestore = false
         currentMatch = nil
         currentTargetRect = nil

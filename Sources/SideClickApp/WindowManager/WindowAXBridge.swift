@@ -162,7 +162,6 @@ public enum WindowAXBridge {
     }
 
     public static func focusedWindow() -> WMWindowRef? {
-        guard AXIsProcessTrusted() else { return nil }
         guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
         let appEl = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(appEl, axTimeout)
@@ -175,8 +174,11 @@ public enum WindowAXBridge {
         return makeRef(element: el, pid: app.processIdentifier, app: app)
     }
 
-    public static func windowUnderCursor(appKitPoint: CGPoint = NSEvent.mouseLocation) -> WMWindowRef? {
-        guard AXIsProcessTrusted() else { return nil }
+    /// Fast O(1) WindowServer hit-test at an AppKit point (does not block on AX).
+    public static func serverWindowUnderCursor(
+        appKitPoint: CGPoint = NSEvent.mouseLocation,
+        includeSelf: Bool = false
+    ) -> (windowID: CGWindowID, pid: pid_t, boundsQuartz: CGRect)? {
         let quartzPt = pointAppKitToQuartz(appKitPoint)
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return nil
@@ -184,25 +186,51 @@ public enum WindowAXBridge {
         let selfPID = ProcessInfo.processInfo.processIdentifier
         for info in list {
             guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
+                  let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha > 0.05,
                   let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
-                  pid > 0, pid != selfPID,
+                  pid > 0, (includeSelf || pid != selfPID),
                   let winID = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
                   let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
                   let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
                   bounds.contains(quartzPt),
-                  bounds.width >= 80, bounds.height >= 60 else {
+                  bounds.width >= 100, bounds.height >= 80 else {
                 continue
             }
-            if let axWin = axWindow(pid: pid, matchingWindowID: winID, fallbackFrameQuartz: bounds) {
-                let app = NSRunningApplication(processIdentifier: pid)
-                return makeRef(element: axWin, pid: pid, app: app, knownID: winID)
-            }
+            return (winID, pid, bounds)
         }
         return nil
     }
 
+    /// Fast O(1) WindowServer live bounds query for a specific `CGWindowID`.
+    public static func serverWindowBoundsQuartz(windowID: CGWindowID) -> CGRect? {
+        guard windowID != 0,
+              let list = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]],
+              let info = list.first,
+              let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
+              let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
+              bounds.width > 0, bounds.height > 0 else {
+            return nil
+        }
+        return bounds
+    }
+
+    /// Resolves a `WMWindowRef` for a known `(pid, windowID)` using the multi-stage AX fallback resolver.
+    public static func resolveWindowRef(pid: pid_t, windowID: CGWindowID, fallbackFrameQuartz: CGRect) -> WMWindowRef? {
+        guard let axWin = axWindow(pid: pid, matchingWindowID: windowID, fallbackFrameQuartz: fallbackFrameQuartz) else {
+            return nil
+        }
+        let app = NSRunningApplication(processIdentifier: pid)
+        return makeRef(element: axWin, pid: pid, app: app, knownID: windowID)
+    }
+
+    public static func windowUnderCursor(appKitPoint: CGPoint = NSEvent.mouseLocation) -> WMWindowRef? {
+        guard let hit = serverWindowUnderCursor(appKitPoint: appKitPoint, includeSelf: false) else {
+            return nil
+        }
+        return resolveWindowRef(pid: hit.pid, windowID: hit.windowID, fallbackFrameQuartz: hit.boundsQuartz)
+    }
+
     public static func visibleWindows(on screen: NSScreen? = nil, activeAppOnly: Bool = false) -> [WMWindowRef] {
-        guard AXIsProcessTrusted() else { return [] }
         let selfPID = ProcessInfo.processInfo.processIdentifier
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
@@ -390,25 +418,79 @@ public enum WindowAXBridge {
     private static func axWindow(pid: pid_t, matchingWindowID: CGWindowID, fallbackFrameQuartz: CGRect) -> AXUIElement? {
         let appEl = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(appEl, axTimeout)
-        var winsRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &winsRef) == .success,
-              let wins = winsRef as? [AXUIElement] else {
+
+        func matches(_ element: AXUIElement) -> Bool {
+            let wid = windowID(for: element)
+            if wid != 0 && wid == matchingWindowID { return true }
+            guard let f = frameQuartz(of: element) else { return false }
+            return abs(f.minX - fallbackFrameQuartz.minX) <= 16 &&
+                   abs(f.minY - fallbackFrameQuartz.minY) <= 16 &&
+                   abs(f.width - fallbackFrameQuartz.width) <= 20 &&
+                   abs(f.height - fallbackFrameQuartz.height) <= 20
+        }
+
+        func searchDirectAttributes() -> AXUIElement? {
+            // Stage 1: Focused / Main window (fast & reliable on Electron / Chromium / macOS 27)
+            for attr in [kAXFocusedWindowAttribute as CFString, kAXMainWindowAttribute as CFString] {
+                var winRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(appEl, attr, &winRef) == .success,
+                   let winRef, CFGetTypeID(winRef) == AXUIElementGetTypeID() {
+                    let el = winRef as! AXUIElement
+                    if matches(el) { return el }
+                }
+            }
+            // Stage 2: Full window list
+            var winsRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &winsRef) == .success,
+               let wins = winsRef as? [AXUIElement], !wins.isEmpty {
+                if let exact = wins.first(where: { windowID(for: $0) == matchingWindowID }) {
+                    return exact
+                }
+                if let near = wins.first(where: matches) {
+                    return near
+                }
+                if wins.count == 1 {
+                    return wins[0]
+                }
+            }
             return nil
         }
-        for w in wins {
-            let wid = windowID(for: w)
-            if wid == matchingWindowID {
-                return w
+
+        if let found = searchDirectAttributes() {
+            return found
+        }
+
+        // Stage 3: Enable AXManualAccessibility for Electron / Chromium apps (e.g. Antigravity, VS Code) and retry
+        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        if let found = searchDirectAttributes() {
+            return found
+        }
+
+        // Stage 4: Hit-test near top center of the window bounds and walk up to AXWindow
+        var hitRef: AXUIElement?
+        let probeX = Float(fallbackFrameQuartz.midX)
+        let probeY = Float(fallbackFrameQuartz.minY + min(14, max(4, fallbackFrameQuartz.height * 0.1)))
+        if AXUIElementCopyElementAtPosition(appEl, probeX, probeY, &hitRef) == .success, var el = hitRef {
+            for _ in 0..<6 {
+                var roleRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleRef) == .success,
+                   (roleRef as? String) == (kAXWindowRole as String) {
+                    return el
+                }
+                var winAttr: CFTypeRef?
+                if AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &winAttr) == .success,
+                   let winAttr, CFGetTypeID(winAttr) == AXUIElementGetTypeID() {
+                    return (winAttr as! AXUIElement)
+                }
+                var parentRef: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(el, kAXParentAttribute as CFString, &parentRef) == .success,
+                      let parentRef, CFGetTypeID(parentRef) == AXUIElementGetTypeID() else {
+                    break
+                }
+                el = parentRef as! AXUIElement
             }
         }
-        // Fallback match by frame tolerance
-        return wins.first { w in
-            guard let f = frameQuartz(of: w) else { return false }
-            return abs(f.minX - fallbackFrameQuartz.minX) <= 6 &&
-                   abs(f.minY - fallbackFrameQuartz.minY) <= 6 &&
-                   abs(f.width - fallbackFrameQuartz.width) <= 8 &&
-                   abs(f.height - fallbackFrameQuartz.height) <= 8
-        }
+        return nil
     }
 
     private static func windowID(for element: AXUIElement) -> CGWindowID {

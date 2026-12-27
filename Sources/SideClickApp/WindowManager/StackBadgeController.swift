@@ -24,7 +24,7 @@ public final class StackBadgeController {
     }
 
     public func sync(shouldRun: Bool) {
-        if shouldRun && AXIsProcessTrusted() {
+        if shouldRun {
             if dwellTimer == nil {
                 let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated { self?.tick() }

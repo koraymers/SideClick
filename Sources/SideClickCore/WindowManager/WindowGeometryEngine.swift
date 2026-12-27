@@ -633,27 +633,54 @@ public struct SnapEdgeMatch: Equatable, Sendable {
     }
 }
 
+public enum WindowDragMovementState: Equatable, Sendable {
+    case stationary
+    case moving
+    case resizing
+}
+
+/// Classifies real window drag gestures from WindowServer bounds without relying on hardcoded titlebar heights.
+public enum WindowDragMovementDetector {
+    public static func classify(
+        initialFrame: CGRect,
+        currentFrame: CGRect,
+        tolerance: CGFloat = 2.0
+    ) -> WindowDragMovementState {
+        let widthChanged = abs(currentFrame.width - initialFrame.width) > tolerance
+        let heightChanged = abs(currentFrame.height - initialFrame.height) > tolerance
+        if widthChanged || heightChanged {
+            return .resizing
+        }
+        let originMoved = abs(currentFrame.minX - initialFrame.minX) > tolerance ||
+                          abs(currentFrame.minY - initialFrame.minY) > tolerance
+        return originMoved ? .moving : .stationary
+    }
+}
+
 public enum SnapEdgeDetector {
     /// Detects which of the 8 screen edge/corner directions the cursor touches in **AppKit coordinates**.
+    /// Tests proximity against `screenFrame` (full physical display bounds including Menu Bar / Dock) when provided.
     public static func detectDirection(
         cursor: CGPoint,
         in visibleFrame: CGRect,
+        screenFrame: CGRect? = nil,
         marginPx: Int,
         cornerRadiusRatio: CGFloat = 0.12
     ) -> SnapEdgeDirection? {
-        guard visibleFrame.insetBy(dx: -8, dy: -8).contains(cursor) else { return nil }
+        let edgeBounds = screenFrame ?? visibleFrame
+        guard edgeBounds.insetBy(dx: -12, dy: -12).contains(cursor) else { return nil }
         let m = CGFloat(max(2, marginPx))
-        let nearLeft = cursor.x <= visibleFrame.minX + m
-        let nearRight = cursor.x >= visibleFrame.maxX - m
-        let nearTop = cursor.y >= visibleFrame.maxY - m
-        let nearBottom = cursor.y <= visibleFrame.minY + m
+        let nearLeft = cursor.x <= edgeBounds.minX + m
+        let nearRight = cursor.x >= edgeBounds.maxX - m
+        let nearTop = cursor.y >= edgeBounds.maxY - m
+        let nearBottom = cursor.y <= edgeBounds.minY + m
 
-        let cw = max(36, visibleFrame.width * cornerRadiusRatio)
-        let ch = max(36, visibleFrame.height * cornerRadiusRatio)
-        let inCornerLeft = cursor.x <= visibleFrame.minX + cw
-        let inCornerRight = cursor.x >= visibleFrame.maxX - cw
-        let inCornerTop = cursor.y >= visibleFrame.maxY - ch
-        let inCornerBottom = cursor.y <= visibleFrame.minY + ch
+        let cw = max(36, edgeBounds.width * cornerRadiusRatio)
+        let ch = max(36, edgeBounds.height * cornerRadiusRatio)
+        let inCornerLeft = cursor.x <= edgeBounds.minX + cw
+        let inCornerRight = cursor.x >= edgeBounds.maxX - cw
+        let inCornerTop = cursor.y >= edgeBounds.maxY - ch
+        let inCornerBottom = cursor.y <= edgeBounds.minY + ch
 
         if (nearLeft && inCornerTop) || (nearTop && inCornerLeft) { return .topLeft }
         if (nearRight && inCornerTop) || (nearTop && inCornerRight) { return .topRight }
@@ -669,14 +696,21 @@ public enum SnapEdgeDetector {
     public static func resolveAction(
         cursor: CGPoint,
         in visibleFrame: CGRect,
+        screenFrame: CGRect? = nil,
         config: WindowManagerConfig,
         priorAction: WindowManagerAction? = nil
     ) -> SnapEdgeMatch? {
-        let margin = config.snapBeforeReachingEdges ? config.snapEdgeMarginPx : 3
-        guard let direction = detectDirection(cursor: cursor, in: visibleFrame, marginPx: margin) else {
+        let edgeBounds = screenFrame ?? visibleFrame
+        let margin = config.snapBeforeReachingEdges ? max(16, config.snapEdgeMarginPx) : 6
+        guard let direction = detectDirection(
+            cursor: cursor,
+            in: visibleFrame,
+            screenFrame: edgeBounds,
+            marginPx: margin
+        ) else {
             return nil
         }
-        let isPortrait = visibleFrame.height > visibleFrame.width
+        let isPortrait = edgeBounds.height > edgeBounds.width
         let map = isPortrait ? config.portraitSnapAreas : config.landscapeSnapAreas
         let assignment = map[direction] ?? .none
         switch assignment {
@@ -688,7 +722,7 @@ public enum SnapEdgeDetector {
             if let resolved = CompoundSnapZoneEngine.resolve(
                 kind: kind,
                 cursor: cursor,
-                in: visibleFrame,
+                in: edgeBounds,
                 direction: direction,
                 priorAction: priorAction
             ) {

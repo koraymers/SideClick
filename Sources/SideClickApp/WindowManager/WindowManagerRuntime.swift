@@ -22,6 +22,7 @@ public final class WindowManagerRuntime: ObservableObject {
 
     private var configProvider: (() -> WindowManagerConfig)?
     private var isPausedProvider: (() -> Bool)?
+    private var isAuthorizedProvider: (() -> Bool)?
     private var accentNSColorProvider: (() -> NSColor)?
     private var accentColorProvider: (() -> Color)?
     private var isExternalDragActiveProvider: (() -> Bool)?
@@ -71,6 +72,7 @@ public final class WindowManagerRuntime: ObservableObject {
     public func attach(
         configProvider: @escaping () -> WindowManagerConfig,
         isPausedProvider: @escaping () -> Bool,
+        isAuthorizedProvider: @escaping () -> Bool,
         accentNSColorProvider: @escaping () -> NSColor,
         accentColorProvider: @escaping () -> Color,
         isExternalDragActive: @escaping () -> Bool,
@@ -79,6 +81,7 @@ public final class WindowManagerRuntime: ObservableObject {
     ) {
         self.configProvider = configProvider
         self.isPausedProvider = isPausedProvider
+        self.isAuthorizedProvider = isAuthorizedProvider
         self.accentNSColorProvider = accentNSColorProvider
         self.accentColorProvider = accentColorProvider
         self.isExternalDragActiveProvider = isExternalDragActive
@@ -117,7 +120,8 @@ public final class WindowManagerRuntime: ObservableObject {
     public func syncConfiguration() {
         let cfg = configProvider?() ?? WindowManagerConfig()
         let paused = isPausedProvider?() ?? false
-        let active = cfg.isEnabled && !paused && AXIsProcessTrusted()
+        let authorized = isAuthorizedProvider?() ?? AXIsProcessTrusted()
+        let active = cfg.isEnabled && !paused && authorized
 
         dragSnapMonitor?.sync(shouldRun: active && cfg.dragSnapEnabled)
         stackBadgeController?.sync(shouldRun: active && cfg.stackBadgeEnabled)
@@ -189,7 +193,8 @@ public final class WindowManagerRuntime: ObservableObject {
         fromKeyboard: Bool = true
     ) {
         let cfg = configProvider?() ?? WindowManagerConfig()
-        guard cfg.isEnabled, !(isPausedProvider?() ?? false), AXIsProcessTrusted() else { return }
+        let authorized = isAuthorizedProvider?() ?? AXIsProcessTrusted()
+        guard cfg.isEnabled, !(isPausedProvider?() ?? false), authorized else { return }
 
         // Multi-window & stack actions
         if handleMultiWindowIfNeeded(action: action, config: cfg) {

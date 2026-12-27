@@ -284,4 +284,46 @@ struct WindowManagerTests {
         let pctDecoded = try JSONDecoder().decode(WindowManagerConfig.self, from: JSONEncoder().encode(pctCfg))
         #expect(pctDecoded.todoWidthUnit == .percent && pctDecoded.todoWidth == 30)
     }
+
+    @Test("SnapEdgeDetector hits full screenFrame edges (Menu Bar, Dock) and WindowDragMovementDetector classifies gestures")
+    func edgeDetectorWithFullScreenAndDragMovement() {
+        let fullScreen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let visibleWithBars = CGRect(x: 0, y: 68, width: 1440, height: 800) // Dock bottom 68pt, Menu Bar top 32pt
+        let cfg = WindowManagerConfig()
+
+        // Top edge inside Menu Bar
+        let topMatch = SnapEdgeDetector.resolveAction(
+            cursor: CGPoint(x: 720, y: 899),
+            in: visibleWithBars,
+            screenFrame: fullScreen,
+            config: cfg
+        )
+        #expect(topMatch?.direction == .top)
+        #expect(topMatch?.action == .maximize)
+
+        // Bottom edge inside Dock
+        let bottomMatch = SnapEdgeDetector.resolveAction(
+            cursor: CGPoint(x: 720, y: 1),
+            in: visibleWithBars,
+            screenFrame: fullScreen,
+            config: cfg
+        )
+        #expect(bottomMatch?.direction == .bottom)
+
+        // Right edge
+        let rightMatch = SnapEdgeDetector.resolveAction(
+            cursor: CGPoint(x: 1439, y: 450),
+            in: visibleWithBars,
+            screenFrame: fullScreen,
+            config: cfg
+        )
+        #expect(rightMatch?.direction == .right)
+        #expect(rightMatch?.action == .rightHalf)
+
+        // Drag movement classification
+        let initial = CGRect(x: 100, y: 100, width: 800, height: 600)
+        #expect(WindowDragMovementDetector.classify(initialFrame: initial, currentFrame: initial) == .stationary)
+        #expect(WindowDragMovementDetector.classify(initialFrame: initial, currentFrame: initial.offsetBy(dx: 40, dy: 0)) == .moving)
+        #expect(WindowDragMovementDetector.classify(initialFrame: initial, currentFrame: CGRect(x: 100, y: 100, width: 860, height: 600)) == .resizing)
+    }
 }
