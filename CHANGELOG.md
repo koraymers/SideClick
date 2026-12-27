@@ -2,6 +2,18 @@
 
 All notable changes to **SideClick** are documented in this file.
 
+## [2.3.0] - 2026-12-27
+
+### Added
+- **Window Manager (`Pencere Yöneticisi`, Clean-Room Native MIT, Off by Default):**
+  - New **Window Manager** (`Pencere Yöneticisi`) Studio v2.0 workspace placed directly above **Cmd+Tab** in the left sidebar.
+  - **Default Off & Empty Shortcuts:** Starts disabled (`isEnabled = false`) with zero pre-bound shortcuts (`[:]`) so nothing intercepts existing keys until you opt in. Includes 1-click **Standard (`⌃⌥`)**, **Classic (`⌥⌘`)**, and **Clear All** presets.
+  - **Full Action Catalog & Carbon Global Hotkeys:** Halves, quarters, thirds, two-thirds, fourths, three-fourths, sixths, eighths, ninths, twelfths, sixteenths, maximize, almost maximize, maximize height, center, center prominently, restore, larger/smaller, directional moves, width/height steps, halve/double axes, display 1–9 transfers, next/previous display, tile all/active app/rows/columns, cascade, reverse all, stack all, cycle stacked windows, and Todo sidebar lanes — all registered via Carbon `RegisterEventHotKey` (zero continuous keyboard tap).
+  - **Drag-to-Snap & Animated Liquid Glass Footprint Preview:** Passive titlebar drag-to-snap monitor with 11 compound snap zones, unsnap-restore, snap-before-edge margin, haptic feedback, exterior-cutout shadow layer, Liquid Glass / Frosted / Solid styles, opacity/border controls, and Reduce Motion / Reduce Transparency fallbacks. Coordinates cleanly with **Preview > Gestures & Snap** Modifier+Drag so drags never collide.
+  - **Interactive Live Simulators:** Built-in **Live Layout Simulator** inside **Shortcuts** (visualizing gaps, split ratios, Todo lane, and repeat-size cycling) plus an **Interactive Drag-to-Snap Simulator** inside **Snap Areas** and a live desktop **Simulate Preview** button.
+  - **Advanced Behavior Suite:** Repeat-command cycling with cooperative corner resize, window gaps with `skipTopGap`, fitted placement beside snapped anchor windows, double-click titlebar & green zoom button maximize, Todo Mode pinned sidebar, Layout Helper neighbor chooser (Accessibility icon + title always; optional live thumbnails only when Screen Recording is already granted), Stack Badge hover list, Stage Manager clearance, per-app ignore list, standalone JSON import/export (consent reset on import), and `SideClick` menu bar submenu + 12 mouse-assignable `SystemAction` presets.
+  - **Schema v17 & 8-Language Localization:** Full localization across `tr`, `en`, `es`, `zh-Hans`, `de`, `fr`, `it`, and `ru`.
+
 ## [2.2.0] - 2026-12-26
 
 ### Added

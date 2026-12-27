@@ -165,7 +165,9 @@ public enum ActionDispatcher {
             return .syntheticMiddleClick
 
         // SideClick Kontrol (dispatch() tarafından onInternalAction ile ele alınır)
-        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch:
+        case .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch,
+             .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+             .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked:
             return .internalAction
         }
     }

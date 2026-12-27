@@ -394,8 +394,12 @@ do {
     check(grouped.count == SystemAction.allCases.count && Set(grouped).count == SystemAction.allCases.count, "All SystemActions uniquely categorized")
     check(SystemAction.allCases.allSatisfy { !$0.title.isEmpty && !$0.category.isEmpty && !$0.sfSymbolName.isEmpty }, "All SystemActions have valid title/category/SF Symbol")
 
-    let expectedInternal: Set<SystemAction> = [.toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch]
-    check(Set(SystemAction.allCases.filter(\.isInternalSideClickAction)) == expectedInternal, "Exactly 7 internal SideClick control actions flagged")
+    let expectedInternal: Set<SystemAction> = [
+        .toggleSmoothScroll, .toggleReverseScroll, .openMonitor, .openAppWheel, .openCmdTab, .openTextBar, .openTextBarSearch,
+        .wmLeftHalf, .wmRightHalf, .wmTopHalf, .wmBottomHalf, .wmMaximize, .wmAlmostMaximize,
+        .wmCenter, .wmRestore, .wmNextDisplay, .wmPreviousDisplay, .wmTileAll, .wmCycleStacked
+    ]
+    check(Set(SystemAction.allCases.filter(\.isInternalSideClickAction)) == expectedInternal, "Exactly 19 internal SideClick control actions flagged (7 core + 12 Window Manager)")
 
     var allPresetsValid = true
     for preset in MappingPreset.allCases {
@@ -2685,6 +2689,156 @@ do {
     DockPreviewStrings.text(.workspaceTitle, language: .german) == "Vorschau" &&
     DockPreviewStrings.text(.workspaceTitle, language: .russian) == "Предпросмотр"
     check(dpLocOK, "DockPreviewStrings: all 8 languages complete, localized titles exact, and zero forbidden jargon")
+
+    // Window Manager (clean-room MIT) verification checks
+    let wmDefault = WindowManagerConfig()
+    let wmScreen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let wmCtx = WindowPlacementContext(currentFrame: CGRect(x: 100, y: 100, width: 600, height: 400), visibleFrame: wmScreen)
+    let wmLeft = WindowGeometryEngine.calculate(action: .leftHalf, context: wmCtx, config: wmDefault)?.targetFrame
+    var wmGapCfg = wmDefault
+    wmGapCfg.gapSizePx = 10
+    wmGapCfg.skipTopGap = true
+    let wmLeftGap = WindowGeometryEngine.calculate(action: .leftHalf, context: wmCtx, config: wmGapCfg)?.targetFrame
+    let wmStdPreset = WindowManagerConfig.presetShortcuts(for: .standard)
+    let wmClsPreset = WindowManagerConfig.presetShortcuts(for: .classic)
+    let wmSnapTL = SnapEdgeDetector.resolveAction(cursor: CGPoint(x: 4, y: 820), in: wmScreen, config: wmDefault)
+    let wmFit = SnappedWindowFitEngine.fit(
+        action: .rightHalf,
+        anchorAction: .leftHalf,
+        anchorFrame: CGRect(x: 0, y: 0, width: 500, height: 900),
+        bounds: wmScreen,
+        gap: 10
+    )
+    let wmCoop = CooperativeResizeEngine.complementaryFrame(
+        for: CGRect(x: 720, y: 0, width: 720, height: 900),
+        neighborAction: .rightHalf,
+        primaryAction: .leftHalf,
+        primaryNewFrame: CGRect(x: 0, y: 0, width: 960, height: 900),
+        bounds: wmScreen,
+        gap: 0
+    )
+    let wmTiles = MultiWindowLayoutEngine.tileFrames(count: 4, in: wmScreen, gap: 8)
+    let wmRegions = LayoutHelperRegionEngine.remainingRegions(for: .leftHalf, in: wmScreen, gap: 8, includeDenseGrids: false)
+
+    var wmDirty = wmDefault
+    wmDirty.isEnabled = true
+    wmDirty.todoModeEnabled = true
+    wmDirty.layoutHelperEnabled = true
+    wmDirty.stackBadgeEnabled = true
+    wmDirty.doubleClickTitleBar = true
+    wmDirty.greenButtonMaximizes = true
+    wmDirty.gapSizePx = 500
+    wmDirty.horizontalSplitRatioPercent = 1
+    let wmSanitized = WindowManagerConfigSanitizer.sanitize(wmDirty)
+    var wmImported = wmSanitized
+    WindowManagerConfigSanitizer.resetUntrustedConsentFlags(&wmImported)
+
+    var wmBackupSrc = AppConfig()
+    wmBackupSrc.windowManager = wmSanitized
+    let wmBackupData = try SideClickBackupCodec.exportBackup(from: wmBackupSrc, scope: .fullBackup)
+    let wmBackupInspection = try SideClickBackupCodec.inspectImport(from: wmBackupData)
+    let wmBackupRestored = try SideClickBackupCodec.applyImport(wmBackupInspection, onto: AppConfig(), userConfirmedDangerousActions: true)
+    let wmBackupResetOK = !wmBackupRestored.windowManager.isEnabled &&
+        !wmBackupRestored.windowManager.todoModeEnabled &&
+        !wmBackupRestored.windowManager.layoutHelperEnabled &&
+        !wmBackupRestored.windowManager.stackBadgeEnabled &&
+        !wmBackupRestored.windowManager.doubleClickTitleBar &&
+        !wmBackupRestored.windowManager.greenButtonMaximizes
+
+    let wmForbidden = ["rect" + "angle", "dis" + "bar", "axuielement", "cgwindowid"]
+    let wmLocOK = AppLanguage.allCases.allSatisfy { lang in
+        WindowManagerStringKey.allCases.allSatisfy { key in
+            let txt = WindowManagerStrings.text(key, language: lang).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !txt.isEmpty else { return false }
+            let lower = txt.lowercased()
+            return wmForbidden.allSatisfy { !lower.contains($0) }
+        }
+    } && WindowManagerStrings.text(.workspaceTitle, language: .turkish) == "Pencere Yöneticisi"
+
+    check(
+        !wmDefault.isEnabled &&
+        wmDefault.shortcuts.isEmpty &&
+        !wmStdPreset.isEmpty &&
+        !wmClsPreset.isEmpty &&
+        wmLeft == CGRect(x: 0, y: 0, width: 720, height: 900) &&
+        wmLeftGap?.minX == 10 && wmLeftGap?.maxY == 900 &&
+        wmSnapTL?.action == .topLeft &&
+        wmFit?.minX == 510 && wmFit?.maxX == 1430 &&
+        wmCoop?.minX == 960 && wmCoop?.width == 480 &&
+        wmTiles.count == 4 &&
+        wmRegions.count == 1 &&
+        wmSanitized.gapSizePx == 100 &&
+        wmSanitized.horizontalSplitRatioPercent == 10 &&
+        !wmImported.isEnabled && !wmImported.todoModeEnabled && !wmImported.layoutHelperEnabled &&
+        !wmImported.stackBadgeEnabled && !wmImported.doubleClickTitleBar && !wmImported.greenButtonMaximizes &&
+        wmBackupResetOK &&
+        wmLocOK,
+        "WindowManager: defaults OFF/empty, presets, geometry, gaps, snap, fit, cooperative resize, multi-window, sanitizer, import reset & 8-language strings verified"
+    )
+
+    // Reliability hardening checks (AGENT_TASKS P0-P3)
+    let wmRawUnique = Set(WindowManagerAction.allCases.map(\.rawValue)).count == WindowManagerAction.allCases.count
+    var wmRegCfg = WindowManagerConfig()
+    wmRegCfg.shortcuts = WindowManagerConfig.presetShortcuts(for: .standard)
+    wmRegCfg.stackBadgeToggleShortcut = KeyCombo(keyCode: 17, modifiers: [.control, .option])
+    wmRegCfg.todoToggleShortcut = KeyCombo(keyCode: 16, modifiers: [.control, .option])
+    wmRegCfg.todoReflowShortcut = KeyCombo(keyCode: 32, modifiers: [.control, .option])
+    let wmRegRoundTrip = try JSONDecoder().decode(WindowManagerConfig.self, from: JSONEncoder().encode(wmRegCfg))
+    let wmRegCountOK = WindowManagerShortcutRegistry.allBindings(in: wmRegRoundTrip).count == wmRegCfg.shortcuts.count + 3
+
+    var cgsOrder: [String] = []
+    var cgsActive = false
+    var cgsMarker: (Bool, Bool)? = nil
+    var cgsKeys: [Int: Bool] = [1: true, 2: false]
+    let cgsTakeOk = NativeHotKeyOverrideCoordinator.apply(
+        override: true,
+        isActive: { cgsActive },
+        setActive: { cgsActive = $0 },
+        readHotKey: { cgsOrder.append("r\($0)"); return cgsKeys[$0] ?? true },
+        writeHotKey: { id, v in cgsOrder.append("w\(id):\(v)"); cgsKeys[id] = v; return true },
+        readMarker: { cgsMarker },
+        saveMarker: { a, b in cgsOrder.append("s:\(a):\(b)"); cgsMarker = (a, b) },
+        clearMarker: { cgsMarker = nil }
+    )
+    let cgsOrderOK = cgsTakeOk && cgsOrder == ["r1", "r2", "s:true:false", "w1:false", "w2:false"]
+    _ = NativeHotKeyOverrideCoordinator.apply(
+        override: false,
+        isActive: { cgsActive },
+        setActive: { cgsActive = $0 },
+        readHotKey: { cgsKeys[$0] ?? true },
+        writeHotKey: { id, v in cgsKeys[id] = v; return true },
+        readMarker: { cgsMarker },
+        saveMarker: { a, b in cgsMarker = (a, b) },
+        clearMarker: { cgsMarker = nil }
+    )
+    let cgsRestoreOK = !cgsActive && cgsMarker == nil && cgsKeys[1] == true && cgsKeys[2] == false
+
+    var wmLeaveDirty = WindowManagerConfig()
+    wmLeaveDirty.stackListLeaveDelaySec = 999
+    let wmLeaveClamped = WindowManagerConfigSanitizer.sanitize(wmLeaveDirty).stackListLeaveDelaySec == 5.0
+    var wmSM = StackBadgeVisibilityStateMachine()
+    let wmPanel = CGRect(x: 100, y: 100, width: 200, height: 150)
+    let wmSMOK = wmSM.evaluatePointer(at: CGPoint(x: 5, y: 5), panelFrame: wmPanel, now: 1.0, leaveDelay: 0.0) == true &&
+        wmSM.evaluatePointer(at: CGPoint(x: 5, y: 5), panelFrame: wmPanel, now: 2.0, leaveDelay: 0.5) == false &&
+        wmSM.evaluatePointer(at: CGPoint(x: 150, y: 150), panelFrame: wmPanel, now: 2.2, leaveDelay: 0.5) == false &&
+        wmSM.evaluatePointer(at: CGPoint(x: 5, y: 5), panelFrame: wmPanel, now: 3.0, leaveDelay: 0.5) == false &&
+        wmSM.evaluatePointer(at: CGPoint(x: 5, y: 5), panelFrame: wmPanel, now: 3.6, leaveDelay: 0.5) == true &&
+        wmSM.handleClick(at: CGPoint(x: 5, y: 5), panelFrame: wmPanel) == true &&
+        wmSM.handleClick(at: CGPoint(x: 150, y: 150), panelFrame: wmPanel) == false
+
+    var wmTodoPx = WindowManagerConfig()
+    wmTodoPx.todoWidthUnit = .pixels
+    wmTodoPx.todoWidth = 420
+    var wmTodoPct = WindowManagerConfig()
+    wmTodoPct.todoWidthUnit = .percent
+    wmTodoPct.todoWidth = 30
+    let todoPxOK = (try JSONDecoder().decode(WindowManagerConfig.self, from: JSONEncoder().encode(wmTodoPx))).todoWidthUnit == .pixels
+    let todoPctOK = (try JSONDecoder().decode(WindowManagerConfig.self, from: JSONEncoder().encode(wmTodoPct))).todoWidthUnit == .percent
+
+    check(
+        wmRawUnique && wmRegCountOK && cgsOrderOK && cgsRestoreOK && wmLeaveClamped && wmSMOK && todoPxOK && todoPctOK,
+        "Reliability Hardening: unique rawValues, ShortcutRegistry, crash-safe CGS override ordering, StackBadge leave delay/clicks & Todo unit round-trip verified"
+    )
 } catch {
     failed += 1
     print("  FAIL: Unexpected error: \(error)")

@@ -32,6 +32,7 @@ public final class CmdTabSkyLightBridge: @unchecked Sendable {
         UInt32, Int, CFArray, Int, UnsafeMutablePointer<Int>, UnsafeMutablePointer<Int>
     ) -> CFArray?
     private typealias CGSSetSymbolicHotKeyEnabledFn = @convention(c) (Int, Bool) -> CGError
+    private typealias CGSIsSymbolicHotKeyEnabledFn = @convention(c) (Int) -> Bool
     private typealias CGSHWCaptureWindowListFn = @convention(c) (
         UInt32, UnsafeMutablePointer<CGWindowID>, UInt32, UInt32
     ) -> Unmanaged<CFArray>?
@@ -55,6 +56,7 @@ public final class CmdTabSkyLightBridge: @unchecked Sendable {
     private let copySpacesForWindowsFn: CGSCopySpacesForWindowsFn?
     private let copyWindowsWithOptionsAndTagsFn: CGSCopyWindowsWithOptionsAndTagsFn?
     private let setSymbolicHotKeyEnabledFn: CGSSetSymbolicHotKeyEnabledFn?
+    private let isSymbolicHotKeyEnabledFn: CGSIsSymbolicHotKeyEnabledFn?
     private let hwCaptureWindowListFn: CGSHWCaptureWindowListFn?
     private let setFrontProcessWithOptionsFn: SLPSSetFrontProcessWithOptionsFn?
     private let spaceSetFrontPSNFn: SLSSpaceSetFrontPSNFn?
@@ -77,6 +79,7 @@ public final class CmdTabSkyLightBridge: @unchecked Sendable {
         self.copySpacesForWindowsFn = load(skyLight, "CGSCopySpacesForWindows", as: CGSCopySpacesForWindowsFn.self)
         self.copyWindowsWithOptionsAndTagsFn = load(skyLight, "CGSCopyWindowsWithOptionsAndTags", as: CGSCopyWindowsWithOptionsAndTagsFn.self)
         self.setSymbolicHotKeyEnabledFn = load(skyLight, "CGSSetSymbolicHotKeyEnabled", as: CGSSetSymbolicHotKeyEnabledFn.self)
+        self.isSymbolicHotKeyEnabledFn = load(skyLight, "CGSIsSymbolicHotKeyEnabled", as: CGSIsSymbolicHotKeyEnabledFn.self)
         self.hwCaptureWindowListFn = load(skyLight, "CGSHWCaptureWindowList", as: CGSHWCaptureWindowListFn.self)
         self.setFrontProcessWithOptionsFn = load(skyLight, "_SLPSSetFrontProcessWithOptions", as: SLPSSetFrontProcessWithOptionsFn.self)
         self.spaceSetFrontPSNFn = load(skyLight, "SLSSpaceSetFrontPSN", as: SLSSpaceSetFrontPSNFn.self)
@@ -183,47 +186,72 @@ public final class CmdTabSkyLightBridge: @unchecked Sendable {
         return raw.map { CGWindowID($0.uint32Value) }
     }
 
+    private static let overrideActiveKey = "SideClick.CmdTab.nativeOverrideActive"
+    private static let prevCmdTabKey = "SideClick.CmdTab.prevCmdTabEnabled"
+    private static let prevCmdShiftTabKey = "SideClick.CmdTab.prevCmdShiftTabEnabled"
+
+    /// Crash-safe override sequencing: read existing state → persist recovery marker (`synchronize`) → disable.
     @discardableResult
     public func setNativeCommandTabOverridden(_ override: Bool) -> Bool {
         guard let setHotKey = setSymbolicHotKeyEnabledFn else { return false }
-
-        if override {
-            let err1 = setHotKey(Self.commandTabHotKeyID, false)
-            let err2 = setHotKey(Self.commandShiftTabHotKeyID, false)
-            let ok = (err1 == .success && err2 == .success)
-            if ok {
-                lock.withLock { $0 = true }
-            } else {
-                // Roll back partial override immediately
-                _ = setHotKey(Self.commandTabHotKeyID, true)
-                _ = setHotKey(Self.commandShiftTabHotKeyID, true)
-                lock.withLock { $0 = false }
-            }
-            return ok
-        } else {
-            let didDisable = lock.withLock { current -> Bool in
-                let prev = current
-                current = false
-                return prev
-            }
-            if didDisable {
-                _ = setHotKey(Self.commandTabHotKeyID, true)
-                _ = setHotKey(Self.commandShiftTabHotKeyID, true)
-            }
-            return true
+        let readHotKey: (Int) -> Bool = { [isSymbolicHotKeyEnabledFn] id in
+            isSymbolicHotKeyEnabledFn?(id) ?? true
         }
+        let defaults = UserDefaults.standard
+        let ok = NativeHotKeyOverrideCoordinator.apply(
+            override: override,
+            isActive: { self.lock.withLock { $0 } },
+            setActive: { active in self.lock.withLock { $0 = active } },
+            readHotKey: readHotKey,
+            writeHotKey: { id, enabled in setHotKey(id, enabled) == .success },
+            readMarker: {
+                guard defaults.bool(forKey: Self.overrideActiveKey) else { return nil }
+                let prev1 = defaults.object(forKey: Self.prevCmdTabKey) as? Bool ?? true
+                let prev2 = defaults.object(forKey: Self.prevCmdShiftTabKey) as? Bool ?? true
+                return (prev1, prev2)
+            },
+            saveMarker: { prev1, prev2 in
+                defaults.set(prev1, forKey: Self.prevCmdTabKey)
+                defaults.set(prev2, forKey: Self.prevCmdShiftTabKey)
+                defaults.set(true, forKey: Self.overrideActiveKey)
+                defaults.synchronize()
+            },
+            clearMarker: {
+                defaults.removeObject(forKey: Self.overrideActiveKey)
+                defaults.removeObject(forKey: Self.prevCmdTabKey)
+                defaults.removeObject(forKey: Self.prevCmdShiftTabKey)
+                defaults.synchronize()
+            },
+            cmdTabID: Self.commandTabHotKeyID,
+            cmdShiftTabID: Self.commandShiftTabHotKeyID
+        )
+        return ok
+    }
+
+    /// Invoked on launch to restore native Command+Tab if a prior process terminated via SIGKILL/crash.
+    public func recoverNativeCommandTabAfterCrashIfNeeded() {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: Self.overrideActiveKey),
+              let setHotKey = setSymbolicHotKeyEnabledFn else {
+            return
+        }
+        let prev1 = defaults.object(forKey: Self.prevCmdTabKey) as? Bool ?? true
+        let prev2 = defaults.object(forKey: Self.prevCmdShiftTabKey) as? Bool ?? true
+        _ = setHotKey(Self.commandTabHotKeyID, prev1)
+        _ = setHotKey(Self.commandShiftTabHotKeyID, prev2)
+        lock.withLock { $0 = false }
+        defaults.removeObject(forKey: Self.overrideActiveKey)
+        defaults.removeObject(forKey: Self.prevCmdTabKey)
+        defaults.removeObject(forKey: Self.prevCmdShiftTabKey)
+        defaults.synchronize()
     }
 
     /// Guaranteed fail-safe called on pause, disable, quit, and app termination.
     public func restoreNativeCommandTabIfNeeded() {
-        let shouldRestore = lock.withLock { current -> Bool in
-            let prev = current
-            current = false
-            return prev
+        guard lock.withLock({ $0 }) || UserDefaults.standard.bool(forKey: Self.overrideActiveKey) else {
+            return
         }
-        guard shouldRestore, let setHotKey = setSymbolicHotKeyEnabledFn else { return }
-        _ = setHotKey(Self.commandTabHotKeyID, true)
-        _ = setHotKey(Self.commandShiftTabHotKeyID, true)
+        _ = setNativeCommandTabOverridden(false)
     }
 
     public func focusWindow(pid: pid_t, windowID: CGWindowID, spaceID: UInt64?) -> Bool {
@@ -264,5 +292,56 @@ public final class CmdTabSkyLightBridge: @unchecked Sendable {
             return (first as! CGImage)
         }
         return nil
+    }
+}
+
+/// Pure, testable crash-safe sequencing helper for native symbolic hotkey takeover/restore.
+public enum NativeHotKeyOverrideCoordinator {
+    @discardableResult
+    public static func apply(
+        override: Bool,
+        isActive: () -> Bool,
+        setActive: (Bool) -> Void,
+        readHotKey: (Int) -> Bool,
+        writeHotKey: (Int, Bool) -> Bool,
+        readMarker: () -> (Bool, Bool)?,
+        saveMarker: (Bool, Bool) -> Void,
+        clearMarker: () -> Void,
+        cmdTabID: Int = 1,
+        cmdShiftTabID: Int = 2
+    ) -> Bool {
+        if override {
+            if isActive() { return true }
+            let prev1 = readHotKey(cmdTabID)
+            let prev2 = readHotKey(cmdShiftTabID)
+            // Persist recovery marker BEFORE disabling native hotkeys.
+            saveMarker(prev1, prev2)
+            let ok1 = writeHotKey(cmdTabID, false)
+            let ok2 = ok1 ? writeHotKey(cmdShiftTabID, false) : false
+            if ok1 && ok2 {
+                setActive(true)
+                return true
+            }
+            // Roll back partial failure and clear marker.
+            _ = writeHotKey(cmdTabID, prev1)
+            _ = writeHotKey(cmdShiftTabID, prev2)
+            setActive(false)
+            clearMarker()
+            return false
+        } else {
+            let saved = readMarker()
+            let shouldRestore = isActive() || saved != nil
+            if shouldRestore {
+                let prev1 = saved?.0 ?? true
+                let prev2 = saved?.1 ?? true
+                _ = writeHotKey(cmdTabID, prev1)
+                _ = writeHotKey(cmdShiftTabID, prev2)
+            }
+            setActive(false)
+            if saved != nil {
+                clearMarker()
+            }
+            return true
+        }
     }
 }

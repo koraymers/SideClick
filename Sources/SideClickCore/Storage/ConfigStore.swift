@@ -192,6 +192,7 @@ public final class ConfigStore: @unchecked Sendable {
         decoded.cmdTab.nativeMode = .off
         decoded.cmdTab.screenRecordingSkipped = false
         DockPreviewConfigSanitizer.resetUntrustedConsentFlags(&decoded.dockPreview)
+        WindowManagerConfigSanitizer.resetUntrustedConsentFlags(&decoded.windowManager)
         return Self.sanitize(decoded)
     }
 
@@ -362,6 +363,7 @@ public final class ConfigStore: @unchecked Sendable {
         result.textBar = TextBarSanitizer.sanitize(result.textBar)
         result.cmdTab = CmdTabConfigSanitizer.sanitize(result.cmdTab)
         result.dockPreview = DockPreviewConfigSanitizer.sanitize(result.dockPreview)
+        result.windowManager = WindowManagerConfigSanitizer.sanitize(result.windowManager)
 
         return result
     }

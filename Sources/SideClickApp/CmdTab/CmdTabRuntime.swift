@@ -28,6 +28,7 @@ public final class CmdTabRuntime: ObservableObject {
     private var delayTask: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
+    private var sessionGeneration: UInt64 = 0
 
     private var appActivationObserver: NSObjectProtocol?
     private var activeKeyMonitor: Any?
@@ -627,6 +628,7 @@ public final class CmdTabRuntime: ObservableObject {
     }
 
     private func teardownSessionUIAndMonitors(animated: Bool) {
+        sessionGeneration &+= 1
         delayTask?.cancel()
         delayTask = nil
         thumbnailTask?.cancel()
@@ -674,23 +676,24 @@ public final class CmdTabRuntime: ObservableObject {
               config.cmdTab.appearance.style == .thumbnails else { return }
 
         thumbnailTask?.cancel()
+        sessionGeneration &+= 1
+        let gen = sessionGeneration
         let windowIDs = session.filteredItems.compactMap { item -> CGWindowID? in
             item.isWindowlessApp || item.windowID == 0 ? nil : item.windowID
         }
         thumbnailTask = Task { @MainActor [weak self] in
             for wid in windowIDs {
-                guard !Task.isCancelled, let self, self.session.isActive else { return }
+                guard !Task.isCancelled, let self, self.sessionGeneration == gen, self.session.isActive else { return }
                 let img = await CmdTabThumbnailCaptureService.shared.captureThumbnail(windowID: wid, maxDimension: 420)
-                if let img, self.session.isActive, !Task.isCancelled {
-                    if let idx = self.activeModels.firstIndex(where: { $0.item.windowID == wid }) {
-                        let existing = self.activeModels[idx]
-                        self.activeModels[idx] = CmdTabOverlayItemModel(
-                            item: existing.item,
-                            appIcon: existing.appIcon,
-                            thumbnail: img
-                        )
-                        self.refreshOverlayIfVisible()
-                    }
+                guard let img, self.sessionGeneration == gen, self.session.isActive, !Task.isCancelled else { continue }
+                if let idx = self.activeModels.firstIndex(where: { $0.item.windowID == wid }) {
+                    let existing = self.activeModels[idx]
+                    self.activeModels[idx] = CmdTabOverlayItemModel(
+                        item: existing.item,
+                        appIcon: existing.appIcon,
+                        thumbnail: img
+                    )
+                    self.refreshOverlayIfVisible()
                 }
             }
         }

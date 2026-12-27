@@ -21,6 +21,9 @@ public final class WindowSnapController {
 
     private var activeTarget: DockWindowSnapExecutor.WindowTarget?
     private var activeMode: DragMode?
+
+    /// True while a Preview > Gestures & Snap Modifier+Drag session is actively holding a window.
+    public var isDragActive: Bool { activeTarget != nil }
     private var dragStartCursorAppKit: CGPoint = .zero
     private var initialFrameAppKit: CGRect = .zero
     private var currentSnapZone: WindowSnapZone?
