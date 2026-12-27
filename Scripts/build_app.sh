@@ -89,9 +89,21 @@ for bundle in "${BUILD_OUT_DIR}"/*.bundle; do
     fi
 done
 
-# Uygulama ikonu uret (.icns)
-echo "==> Uygulama ikonu (AppIcon.icns) uretiliyor..."
-swift "${ROOT_DIR}/Resources/generate_icon.swift" "${RESOURCES_DIR}/AppIcon.icns"
+# Menu Bar template ikonlarini paket icine kopyala
+for mb in "${ROOT_DIR}/Resources"/MenuBarIcon*.png; do
+    if [[ -f "${mb}" ]]; then
+        cp "${mb}" "${RESOURCES_DIR}/$(basename "${mb}")"
+    fi
+done
+
+# Uygulama ikonu: Hazir AppIcon.icns varsa kullan, yoksa uret
+if [[ -f "${ROOT_DIR}/Resources/AppIcon.icns" ]]; then
+    echo "==> Uygulama ikonu (Resources/AppIcon.icns) kopyalaniyor..."
+    cp "${ROOT_DIR}/Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
+else
+    echo "==> Uygulama ikonu (AppIcon.icns) uretiliyor..."
+    swift "${ROOT_DIR}/Resources/generate_icon.swift" "${RESOURCES_DIR}/AppIcon.icns"
+fi
 
 # Kod imzalama (Ad-Hoc dahil Hardened Runtime '--options runtime' etkinlestirilir; DYLD_INSERT_LIBRARIES engellenir)
 echo "==> Kod imzalaniyor (kimlik: ${SIGN_IDENTITY})..."

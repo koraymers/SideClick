@@ -158,16 +158,24 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
                 stateText = L10n.text(.active)
             }
             let fullDescription = "\(L10n.text(.appName)) — \(stateText)"
-            let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-            let baseImage = NSImage(
-                systemSymbolName: symbolName,
-                accessibilityDescription: fullDescription
-            ) ?? NSImage(
-                systemSymbolName: "cursorarrow.click.2",
-                accessibilityDescription: fullDescription
-            )
-            let image = baseImage?.withSymbolConfiguration(symbolConfig) ?? baseImage
-            image?.isTemplate = true
+            let image: NSImage?
+            if permissionStatus.minimumGranted && !tapHealthStatus.requiresAttention && !config.isPaused && tapState == .running,
+               let customIcon = Bundle.main.image(forResource: NSImage.Name("MenuBarIcon"))?.copy() as? NSImage {
+                customIcon.size = NSSize(width: 18, height: 18)
+                customIcon.isTemplate = true
+                image = customIcon
+            } else {
+                let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+                let baseImage = NSImage(
+                    systemSymbolName: symbolName,
+                    accessibilityDescription: fullDescription
+                ) ?? NSImage(
+                    systemSymbolName: "cursorarrow.click.2",
+                    accessibilityDescription: fullDescription
+                )
+                image = baseImage?.withSymbolConfiguration(symbolConfig) ?? baseImage
+                image?.isTemplate = true
+            }
             button.image = image
             button.title = image == nil ? L10n.text(.appName) : ""
             button.toolTip = fullDescription
