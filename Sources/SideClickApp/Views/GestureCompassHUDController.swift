@@ -46,6 +46,9 @@ public final class GestureCompassHUDController {
     public func show(state: CompassHUDState, theme: ThemeConfig = ThemeConfig()) {
         animationGeneration &+= 1
 
+        let wasShowing = isShowing
+        let previousSlotId = viewModel.state.activeSlotId
+
         var visibleState = state
         visibleState.isVisible = true
         viewModel.theme = theme
@@ -54,8 +57,6 @@ public final class GestureCompassHUDController {
         let activePanel = ensurePanel()
         positionPanel(activePanel, anchorPoint: visibleState.anchorPoint)
 
-        let wasShowing = isShowing
-        let previousSlotId = viewModel.state.activeSlotId
         isShowing = true
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -321,10 +322,10 @@ public struct CompassHUDOverlayView: View {
     private var compassBackdrop: some View {
         ZStack {
             if theme.surfaceStyle.usesFrostedBlur {
-                VisualEffectBlurView(
+                SCVisualEffectView(
                     material: .hudWindow,
                     blendingMode: .behindWindow,
-                    isActive: true,
+                    state: .active,
                     appearanceName: blurAppearanceName
                 )
                 Circle()

@@ -17,6 +17,9 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
         var order: [CGWindowID] = []
     }
     private let cache = OSAllocatedUnfairLock<CacheState>(initialState: CacheState())
+    private let contentCacheLock = NSLock()
+    private var cachedShareableWindows: [AnyObject] = []
+    private var cachedShareableFetchedAt: TimeInterval = 0
     private var sleepObserver: NSObjectProtocol?
     private var lockObserver: NSObjectProtocol?
 
@@ -105,25 +108,58 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
         maxDimension: Int,
         timeoutSeconds: TimeInterval
     ) async -> CGImage? {
-        await withTaskGroup(of: CGImage?.self) { group in
-            group.addTask { [self] in
-                await self.captureWithScreenCaptureKit(windowID: windowID, maxDimension: maxDimension)
+        await withCheckedContinuation { continuation in
+            let resumed = OSAllocatedUnfairLock<Bool>(initialState: false)
+            func finish(_ image: CGImage?) {
+                let shouldResume = resumed.withLock { done -> Bool in
+                    if done { return false }
+                    done = true
+                    return true
+                }
+                if shouldResume {
+                    continuation.resume(returning: image)
+                }
             }
-            group.addTask {
+            Task.detached(priority: .userInitiated) { [self] in
+                let img = await self.captureWithScreenCaptureKit(windowID: windowID, maxDimension: maxDimension)
+                finish(img)
+            }
+            Task.detached(priority: .userInitiated) {
                 try? await Task.sleep(for: .milliseconds(Int(timeoutSeconds * 1000)))
-                return nil
+                finish(nil)
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
         }
+    }
+
+    @available(macOS 14.0, *)
+    private func cachedSCWindows(now: TimeInterval) -> [SCWindow]? {
+        contentCacheLock.lock()
+        defer { contentCacheLock.unlock() }
+        guard now - cachedShareableFetchedAt < 1.5, !cachedShareableWindows.isEmpty else { return nil }
+        return cachedShareableWindows as? [SCWindow]
+    }
+
+    @available(macOS 14.0, *)
+    private func storeSCWindows(_ windows: [SCWindow], at now: TimeInterval) {
+        contentCacheLock.lock()
+        cachedShareableWindows = windows
+        cachedShareableFetchedAt = now
+        contentCacheLock.unlock()
     }
 
     @available(macOS 14.0, *)
     private func captureWithScreenCaptureKit(windowID: CGWindowID, maxDimension: Int) async -> CGImage? {
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
-            guard let target = content.windows.first(where: { $0.windowID == windowID }) else {
+            let now = ProcessInfo.processInfo.systemUptime
+            let scWindows: [SCWindow]
+            if let cachedWindows = cachedSCWindows(now: now) {
+                scWindows = cachedWindows
+            } else {
+                let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+                scWindows = content.windows
+                storeSCWindows(content.windows, at: now)
+            }
+            guard let target = scWindows.first(where: { $0.windowID == windowID }) else {
                 return nil
             }
             let frame = target.frame

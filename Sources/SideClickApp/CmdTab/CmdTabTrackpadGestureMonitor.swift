@@ -10,7 +10,6 @@ public final class CmdTabTrackpadGestureMonitor {
     nonisolated(unsafe) private var localMonitor: Any?
     private var requiredFingerCount: Int = 0
     private var hapticsEnabled: Bool = true
-    private var initialTouchX: [ObjectIdentifier: CGFloat] = [:]
     private var lastAnchorX: CGFloat?
     private var isSwipeActive: Bool = false
 
@@ -80,7 +79,6 @@ public final class CmdTabTrackpadGestureMonitor {
     }
 
     private func resetTracking() {
-        initialTouchX.removeAll()
         lastAnchorX = nil
         isSwipeActive = false
     }

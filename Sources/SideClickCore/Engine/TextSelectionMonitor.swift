@@ -67,12 +67,15 @@ public final class TextSelectionMonitor {
         guard AXIsProcessTrusted() else { return nil }
 
         let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.15)
         var focusedRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-              let focusedElement = focusedRef else {
+              let focusedElement = focusedRef,
+              CFGetTypeID(focusedElement) == AXUIElementGetTypeID() else {
             return nil
         }
-        let element = focusedElement as! AXUIElement
+        let element = unsafeDowncast(focusedElement, to: AXUIElement.self)
+        AXUIElementSetMessagingTimeout(element, 0.15)
 
         // Skip secure text fields explicitly
         var subroleRef: CFTypeRef?
@@ -101,9 +104,10 @@ public final class TextSelectionMonitor {
                 rangeVal,
                 &rectRef
             ) == .success,
-               let rectAX = rectRef {
+               let rectAX = rectRef,
+               CFGetTypeID(rectAX) == AXValueGetTypeID() {
                 var rect = CGRect.zero
-                if AXValueGetValue(rectAX as! AXValue, .cgRect, &rect), rect.width > 0 || rect.height > 0 {
+                if AXValueGetValue(unsafeDowncast(rectAX, to: AXValue.self), .cgRect, &rect), rect.width > 0 || rect.height > 0 {
                     // Convert AX top-left origin to AppKit bottom-left screen coordinates
                     if let primaryHeight = NSScreen.screens.first?.frame.height {
                         bounds = CGRect(

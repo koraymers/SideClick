@@ -212,6 +212,16 @@ public enum TextTransformService: Sendable {
             return k
         }
 
+        var braceDepth = 0
+        var pendingDoBraceDepths: [Int] = []
+        var expectDoWhile = false
+        var lastSignificantChar: Character?
+
+        func canStartRegexLiteral() -> Bool {
+            guard let prev = lastSignificantChar else { return true }
+            return "=(,[!&:?;{}+-*%^~<>".contains(prev)
+        }
+
         while i < n {
             let c = chars[i]
             // Strings & template literals
@@ -229,6 +239,7 @@ public enum TextTransformService: Sendable {
                     }
                     i += 1
                 }
+                lastSignificantChar = quote
                 continue
             }
             // Line comments
@@ -247,18 +258,85 @@ public enum TextTransformService: Sendable {
                 if i + 1 < n { out.append(chars[i]); out.append(chars[i + 1]); i += 2 }
                 continue
             }
-            // Arrow function `=> {`
+            // JS regex literal `/.../`
+            if c == "/" && canStartRegexLiteral() {
+                out.append(c); i += 1
+                var inCharClass = false
+                while i < n {
+                    let rc = chars[i]
+                    out.append(rc)
+                    if rc == "\\" && i + 1 < n {
+                        i += 1
+                        out.append(chars[i])
+                    } else if rc == "[" {
+                        inCharClass = true
+                    } else if rc == "]" {
+                        inCharClass = false
+                    } else if rc == "/" && !inCharClass {
+                        i += 1
+                        break
+                    } else if rc == "\n" {
+                        i += 1
+                        break
+                    }
+                    i += 1
+                }
+                while i < n && chars[i].isLetter {
+                    out.append(chars[i]); i += 1
+                }
+                lastSignificantChar = "/"
+                continue
+            }
+            // Arrow function `=> {` or expression-bodied `=> expr`
             if c == "=" && i + 1 < n && chars[i + 1] == ">" {
                 out.append(c); out.append(chars[i + 1]); i += 2
                 i = skipWhitespace(from: i)
                 if i < n && chars[i] == "{" {
                     out.append("{ __sc_tick();")
+                    braceDepth += 1
+                    lastSignificantChar = "{"
                     i += 1
+                } else if i < n {
+                    out.append("(__sc_tick(), ")
+                    var paren = 0
+                    var bracket = 0
+                    var brace = 0
+                    while i < n {
+                        let ec = chars[i]
+                        if ec == "\"" || ec == "'" || ec == "`" {
+                            let q = ec
+                            out.append(ec); i += 1
+                            while i < n {
+                                out.append(chars[i])
+                                if chars[i] == "\\" && i + 1 < n {
+                                    i += 1; out.append(chars[i])
+                                } else if chars[i] == q {
+                                    i += 1; break
+                                }
+                                i += 1
+                            }
+                            continue
+                        }
+                        if paren == 0 && bracket == 0 && brace == 0 && (ec == ";" || ec == "," || ec == ")" || ec == "]" || ec == "}" || ec == "\n") {
+                            break
+                        }
+                        out.append(ec)
+                        if ec == "(" { paren += 1 }
+                        else if ec == ")" { paren -= 1 }
+                        else if ec == "[" { bracket += 1 }
+                        else if ec == "]" { bracket -= 1 }
+                        else if ec == "{" { brace += 1 }
+                        else if ec == "}" { brace -= 1 }
+                        i += 1
+                    }
+                    out.append(")")
+                    lastSignificantChar = ")"
                 }
                 continue
             }
-            // Keywords
-            if isIdentChar(c) && (i == 0 || !isIdentChar(chars[i - 1])) {
+            // Keywords (ignore property names after `.`)
+            let prevIsDot = (i > 0 && chars[i - 1] == ".")
+            if !prevIsDot && isIdentChar(c) && (i == 0 || !isIdentChar(chars[i - 1])) {
                 var end = i
                 while end < n && isIdentChar(chars[end]) { end += 1 }
                 let word = String(chars[i..<end])
@@ -266,6 +344,8 @@ public enum TextTransformService: Sendable {
                 i = end
 
                 if word == "while" || word == "for" {
+                    let isDoWhileTail = (word == "while" && expectDoWhile)
+                    if isDoWhileTail { expectDoWhile = false }
                     let afterKw = skipWhitespace(from: i)
                     guard afterKw < n && chars[afterKw] == "(" else {
                         return nil
@@ -300,18 +380,28 @@ public enum TextTransformService: Sendable {
                         k += 1
                     }
                     guard depth == 0 else { return nil }
+                    if isDoWhileTail {
+                        lastSignificantChar = ")"
+                        i = k
+                        continue
+                    }
                     k = skipWhitespace(from: k)
                     // Require braced loop body `{ ... }` so braceless infinite loops cannot bypass __sc_tick().
                     guard k < n && chars[k] == "{" else {
                         return nil
                     }
                     out.append("{ __sc_tick();")
+                    braceDepth += 1
+                    lastSignificantChar = "{"
                     i = k + 1
                     continue
                 } else if word == "do" {
                     let afterDo = skipWhitespace(from: i)
                     if afterDo < n && chars[afterDo] == "{" {
                         out.append("{ __sc_tick();")
+                        pendingDoBraceDepths.append(braceDepth)
+                        braceDepth += 1
+                        lastSignificantChar = "{"
                         i = afterDo + 1
                     } else {
                         return nil
@@ -324,16 +414,31 @@ public enum TextTransformService: Sendable {
                     }
                     if k < n && chars[k] == "{" {
                         out.append("{ __sc_tick();")
+                        braceDepth += 1
+                        lastSignificantChar = "{"
                         i = k + 1
                     } else {
                         i = k
                     }
                     continue
                 }
+                lastSignificantChar = word.last
                 continue
             }
 
             out.append(c)
+            if c == "{" {
+                braceDepth += 1
+            } else if c == "}" {
+                braceDepth = max(0, braceDepth - 1)
+                if let lastDoDepth = pendingDoBraceDepths.last, lastDoDepth == braceDepth {
+                    pendingDoBraceDepths.removeLast()
+                    expectDoWhile = true
+                }
+            }
+            if !c.isWhitespace {
+                lastSignificantChar = c
+            }
             i += 1
         }
         return out

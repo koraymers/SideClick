@@ -246,18 +246,7 @@ struct StudioSettingsWorkspaceView: View {
             VStack(alignment: .leading, spacing: 6) {
                 SCSectionOverline(title: StudioV2Strings.text(.startupAndDiagnosticsSection), tokens: tokens)
 
-                SCSettingRow(
-                    title: L10n.text(.generalLaunchAtLogin),
-                    subtitle: L10n.text(.generalShowPreferencesOnLaunchDesc),
-                    tokens: tokens
-                ) {
-                    Toggle("", isOn: Binding(
-                        get: { appState.launchAtLogin.isEnabled },
-                        set: { appState.launchAtLogin.setEnabled($0) }
-                    ))
-                    .toggleStyle(.switch).labelsHidden().controlSize(.small)
-                    .accessibilityLabel(L10n.text(.generalLaunchAtLogin))
-                }
+                LaunchAtLoginSettingRow(launchAtLogin: appState.launchAtLogin, tokens: tokens)
 
                 SCHairlineDivider(tokens: tokens)
 
@@ -325,6 +314,26 @@ struct StudioSettingsWorkspaceView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct LaunchAtLoginSettingRow: View {
+    @ObservedObject var launchAtLogin: LaunchAtLoginManager
+    let tokens: SideClickTokens
+
+    var body: some View {
+        SCSettingRow(
+            title: L10n.text(.generalLaunchAtLogin),
+            subtitle: launchAtLogin.lastError,
+            tokens: tokens
+        ) {
+            Toggle("", isOn: Binding(
+                get: { launchAtLogin.isEnabled },
+                set: { launchAtLogin.setEnabled($0) }
+            ))
+            .toggleStyle(.switch).labelsHidden().controlSize(.small)
+            .accessibilityLabel(L10n.text(.generalLaunchAtLogin))
         }
     }
 }

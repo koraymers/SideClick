@@ -5,7 +5,7 @@ import SideClickCore
 /// Strictly zero `.keyDown` subscriptions.
 @MainActor
 public final class TitleBarAndGreenButtonController {
-    private var monitor: Any?
+    nonisolated(unsafe) private var monitor: Any?
     private var lastEventNumber: Int = -1
     private var configProvider: () -> WindowManagerConfig
     private var isAppIgnored: (String?) -> Bool
@@ -22,7 +22,7 @@ public final class TitleBarAndGreenButtonController {
     }
 
     deinit {
-        MainActor.assumeIsolated { stop() }
+        if let monitor { NSEvent.removeMonitor(monitor) }
     }
 
     public func sync(shouldRun: Bool) {
@@ -54,7 +54,9 @@ public final class TitleBarAndGreenButtonController {
         guard eventNumber != lastEventNumber else { return }
         let cfg = configProvider()
         guard cfg.isEnabled else { return }
-        guard cfg.doubleClickTitleBar || cfg.greenButtonMaximizes else { return }
+        let wantsGreen = cfg.greenButtonMaximizes && clickCount == 1 && modifiers.intersection([.command, .option, .control, .shift]).isEmpty
+        let wantsDouble = cfg.doubleClickTitleBar && clickCount == 2
+        guard wantsGreen || wantsDouble else { return }
         guard let win = WindowAXBridge.windowUnderCursor(appKitPoint: appKitPoint) else { return }
         guard !isAppIgnored(win.bundleIdentifier) else { return }
 

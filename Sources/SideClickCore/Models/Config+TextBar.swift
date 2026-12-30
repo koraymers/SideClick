@@ -247,7 +247,7 @@ public enum TextBarAIProviderKind: String, Codable, CaseIterable, Identifiable, 
         case .ollamaLocal: return "http://127.0.0.1:11434"
         case .openAI: return "https://api.openai.com/v1"
         case .claude: return "https://api.anthropic.com/v1"
-        case .gemini: return "https://generativelanguage.googleapis.com/v1beta"
+        case .gemini: return "https://generativelanguage.googleapis.com/v1beta/openai"
         case .perplexity: return "https://api.perplexity.ai"
         case .openRouter: return "https://openrouter.ai/api/v1"
         case .deepSeek: return "https://api.deepseek.com/v1"

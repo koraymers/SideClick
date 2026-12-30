@@ -20,9 +20,9 @@ public final class FootprintPreviewController {
     private let shadowCutout = CAShapeLayer()
 
     private var generation: UInt64 = 0
-    private var currentRect: CGRect = .zero
-    private var demoDismissTask: Task<Void, Never>?
-    private var demoClickMonitor: Any?
+    nonisolated(unsafe) private var demoDismissTask: Task<Void, Never>?
+    nonisolated(unsafe) private var demoClickMonitor: Any?
+    nonisolated(unsafe) private var demoLocalClickMonitor: Any?
 
     public var isVisible: Bool { panel?.isVisible == true }
 
@@ -31,9 +31,9 @@ public final class FootprintPreviewController {
     }
 
     deinit {
-        MainActor.assumeIsolated {
-            removeDemoDismissers()
-        }
+        demoDismissTask?.cancel()
+        if let demoClickMonitor { NSEvent.removeMonitor(demoClickMonitor) }
+        if let demoLocalClickMonitor { NSEvent.removeMonitor(demoLocalClickMonitor) }
     }
 
     private func setupLayers() {
@@ -93,8 +93,10 @@ public final class FootprintPreviewController {
         return p
     }
 
-    public func show(rect targetRect: CGRect, config: WindowManagerConfig, accentColor: NSColor) {
-        demoDismissTask?.cancel()
+    public func show(rect targetRect: CGRect, config: WindowManagerConfig, accentColor: NSColor, cancelDemo: Bool = true) {
+        if cancelDemo {
+            removeDemoDismissers()
+        }
         generation &+= 1
         let panel = ensurePanel()
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -153,7 +155,6 @@ public final class FootprintPreviewController {
             applyGeometry(localRect, duration: animDuration)
             animateOpacity(to: 1.0, duration: 0.08)
         }
-        currentRect = targetRect
     }
 
     public func hide(animated: Bool = true) {
@@ -186,6 +187,10 @@ public final class FootprintPreviewController {
         demoClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor [weak self] in self?.hide(animated: true) }
         }
+        demoLocalClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            self?.hide(animated: true)
+            return event
+        }
         demoDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(750))
             guard let self, !Task.isCancelled else { return }
@@ -194,7 +199,7 @@ public final class FootprintPreviewController {
                 context: WindowPlacementContext(currentFrame: screen.visibleFrame, visibleFrame: screen.visibleFrame),
                 config: config
             )?.targetFrame ?? target
-            self.show(rect: nextTarget, config: config, accentColor: accentColor)
+            self.show(rect: nextTarget, config: config, accentColor: accentColor, cancelDemo: false)
             try? await Task.sleep(for: .milliseconds(900))
             guard !Task.isCancelled else { return }
             self.hide(animated: true)
@@ -208,6 +213,10 @@ public final class FootprintPreviewController {
             NSEvent.removeMonitor(m)
             demoClickMonitor = nil
         }
+        if let lm = demoLocalClickMonitor {
+            NSEvent.removeMonitor(lm)
+            demoLocalClickMonitor = nil
+        }
     }
 
     private func applyGeometry(_ localRect: CGRect, duration: TimeInterval) {
@@ -216,7 +225,12 @@ public final class FootprintPreviewController {
         let borderRect = localBounds.insetBy(dx: borderLayer.lineWidth * 0.5, dy: borderLayer.lineWidth * 0.5)
         let borderPath = CGPath(roundedRect: borderRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
-        animateLayer(surface.layer, keyPath: "frame", to: NSValue(rect: localRect), duration: duration)
+        let targetCenter = CGPoint(x: localRect.midX, y: localRect.midY)
+        if let surfaceLayer = surface.layer {
+            surfaceLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            animateLayer(surfaceLayer, keyPath: "position", to: NSValue(point: targetCenter), duration: duration)
+            animateLayer(surfaceLayer, keyPath: "bounds", to: NSValue(rect: localBounds), duration: duration)
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         surface.frame = localRect

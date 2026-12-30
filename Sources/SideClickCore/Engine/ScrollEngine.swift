@@ -64,6 +64,9 @@ public final class ScrollEngine: @unchecked Sendable {
     private var lastDashActive: Bool = false
     private var lastHorizontalToggled: Bool = false
     private var refreshRateHzStorage: Int
+    private var emitResidualY: Double = 0
+    private var emitResidualX: Double = 0
+    private let eventSource = CGEventSource(stateID: .hidSystemState)
 
     // Monitör grafiği için geri çağırma
     public var onMonitorSample: (@Sendable (ScrollMonitorSample) -> Void)?
@@ -397,17 +400,29 @@ public final class ScrollEngine: @unchecked Sendable {
         pendingDeltaY = nextY.nextRemaining
         pendingDeltaX = nextX.nextRemaining
 
-        if nextY.emit == 0 && nextX.emit == 0 {
+        let totalY = emitResidualY + nextY.emit
+        let totalX = emitResidualX + nextX.emit
+        let intY: Int32
+        let intX: Int32
+        let isFinalFrame = (nextY.emit == 0 && nextX.emit == 0)
+
+        if isFinalFrame {
+            // Flush any final sub-pixel remainder >= 0.5px so total scroll distance is conserved.
+            intY = Self.safeInt32(totalY)
+            intX = Self.safeInt32(totalX)
+            emitResidualY = 0
+            emitResidualX = 0
             let finishedTimer = timer
             timer = nil
             lock.unlock()
             finishedTimer?.cancel()
-            return
+        } else {
+            intY = Self.safeInt32(totalY)
+            intX = Self.safeInt32(totalX)
+            emitResidualY = totalY - Double(intY)
+            emitResidualX = totalX - Double(intX)
+            lock.unlock()
         }
-        lock.unlock()
-
-        let intY = Self.safeInt32(nextY.emit)
-        let intX = Self.safeInt32(nextX.emit)
 
         if intY != 0 || intX != 0 {
             postScrollEvent(deltaY: intY, deltaX: intX, units: .pixel)
@@ -423,7 +438,7 @@ public final class ScrollEngine: @unchecked Sendable {
     }
 
     private func postScrollEvent(deltaY: Int32, deltaX: Int32, units: CGScrollEventUnit) {
-        guard let source = CGEventSource(stateID: .hidSystemState) else { return }
+        guard let source = eventSource ?? CGEventSource(stateID: .hidSystemState) else { return }
         guard let scrollEvent = CGEvent(
             scrollWheelEvent2Source: source,
             units: units,

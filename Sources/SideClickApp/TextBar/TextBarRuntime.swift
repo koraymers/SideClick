@@ -260,10 +260,10 @@ public final class TextBarRuntime: ObservableObject {
 
     // MARK: - Action Execution
 
-    public func runAction(id actionID: String, suggestionMatch: TextBarSuggestionMatch? = nil) {
+    public func runAction(id actionID: String, suggestionMatch: TextBarSuggestionMatch? = nil, overrideText: String? = nil) {
         syncSnapshot()
-        let context = activeContext ?? TextBarSelectionContext(selectedText: "")
-        let text = context.selectedText
+        let context = activeContext ?? TextBarSelectionContext(selectedText: overrideText ?? "")
+        let text = overrideText ?? context.selectedText
 
         // Close bar & search before performing action (except for inline UI launches that open their own panel)
         if actionID != "save.sequencePaste" {
@@ -552,7 +552,7 @@ public final class TextBarRuntime: ObservableObject {
                 canReplace: session.canReplaceInSource
             )
         } else {
-            runAction(id: session.sourceActionID)
+            runAction(id: session.sourceActionID, overrideText: sourceText)
         }
     }
 
@@ -566,7 +566,7 @@ public final class TextBarRuntime: ObservableObject {
                 canReplace: session.canReplaceInSource
             )
         } else {
-            runAction(id: session.sourceActionID)
+            runAction(id: session.sourceActionID, overrideText: sourceText)
         }
     }
 

@@ -60,7 +60,9 @@ struct CmdTabTests {
         #expect(CmdTabConfigSanitizer.sanitize(compactCfg).appearance.autoCompactThreshold == 12)
 
         // ConfigStore import must reset opt-in flags including nativeMode
-        let store = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-cmdtab-test.json"))
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-cmdtab-test-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        let store = ConfigStore(fileURL: tempURL)
         let imported = try store.importConfig(from: encoded)
         #expect(imported.cmdTab.isEnabled == false)
         #expect(imported.cmdTab.overrideNativeCommandTab == false)

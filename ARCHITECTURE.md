@@ -204,7 +204,7 @@ Owned by `MouseHardwareDetector` (`Sources/SideClickCore/Services/MouseHardwareD
    - Excludes built-in Apple trackpads (`kIOHIDBuiltInKey == true`) and virtual/trackpad/headset entries.
    - Reads `IORegistryEntryCreateCFProperties` for each device service: extracts 1-based `kHIDPage_Button (0x09)` usages from `"Elements"`, falling back to the built-in HID 1.11 binary `ReportDescriptor` parser (`parseButtonUsagesFromHIDReportDescriptor(_:)`) when `"Elements"` is empty.
    - Converts 1-based HID usages (`1...32`) to 0-based `CGEvent` button numbers (`0...31`), merges multi-interface devices by `(productName, transport)`, and sorts by highest button count first.
-4. Changes publish to `@MainActor` `AppState.detectedMice` / `detectedPrimaryMouse`, adapting `VisualMouseMapView` dynamically and combining with `sessionDiscoveredButtons` observed live on the tap.
+4. Changes publish to `@MainActor` `AppState.detectedMice` / `detectedPrimaryMouse`, adapting the Buttons hero canvas (`MappingsListView` / `StudioMouseHeroCanvas`) dynamically and combining with `sessionDiscoveredButtons` observed live on the tap.
 
 ---
 

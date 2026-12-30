@@ -34,7 +34,6 @@ let package = Package(
                 "SideClickCore",
                 .product(name: "PermissionFlow", package: "PermissionFlow"),
                 .product(name: "PermissionFlowInputMonitoringStatus", package: "PermissionFlow"),
-                .product(name: "PermissionFlowStatusStore", package: "PermissionFlow"),
                 .product(name: "SystemSettingsKit", package: "PermissionFlow")
             ],
             path: "Sources/SideClickApp"

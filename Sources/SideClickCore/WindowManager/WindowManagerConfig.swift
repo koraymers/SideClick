@@ -751,10 +751,11 @@ public enum WindowManagerConfigSanitizer {
         // Validate shortcuts and cap count
         var cleanShortcuts: [WindowManagerAction: KeyCombo] = [:]
         var usedCombos = Set<KeyCombo>()
+        let allowFn = r.allowAnyShortcut
         for action in WindowManagerAction.allCases {
             guard cleanShortcuts.count < maxShortcutsCount,
                   let combo = r.shortcuts[action],
-                  GlobalHotkeyManager.isValidGlobalHotkey(combo),
+                  GlobalHotkeyManager.isValidGlobalHotkey(combo, allowFunctionKeysWithoutModifiers: allowFn),
                   usedCombos.insert(combo).inserted else {
                 continue
             }
@@ -762,13 +763,13 @@ public enum WindowManagerConfigSanitizer {
         }
         r.shortcuts = cleanShortcuts
 
-        if let sc = r.stackBadgeToggleShortcut, !GlobalHotkeyManager.isValidGlobalHotkey(sc) {
+        if let sc = r.stackBadgeToggleShortcut, !GlobalHotkeyManager.isValidGlobalHotkey(sc, allowFunctionKeysWithoutModifiers: allowFn) {
             r.stackBadgeToggleShortcut = nil
         }
-        if let sc = r.todoToggleShortcut, !GlobalHotkeyManager.isValidGlobalHotkey(sc) {
+        if let sc = r.todoToggleShortcut, !GlobalHotkeyManager.isValidGlobalHotkey(sc, allowFunctionKeysWithoutModifiers: allowFn) {
             r.todoToggleShortcut = nil
         }
-        if let sc = r.todoReflowShortcut, !GlobalHotkeyManager.isValidGlobalHotkey(sc) {
+        if let sc = r.todoReflowShortcut, !GlobalHotkeyManager.isValidGlobalHotkey(sc, allowFunctionKeysWithoutModifiers: allowFn) {
             r.todoReflowShortcut = nil
         }
 

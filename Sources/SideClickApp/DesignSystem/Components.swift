@@ -147,7 +147,6 @@ struct SCStatusPill: View {
     let color: Color
     var textColor: Color? = nil
     let tokens: SideClickTokens
-    var pulse: Bool = false
 
     var body: some View {
         let fg = textColor ?? color
@@ -403,61 +402,174 @@ struct SCAccentSwatchPicker: View {
     }
 }
 
-/// Dotted grid preview stage separating live mouse / wheel demos from controls.
-struct SCDottedGridStage<Content: View>: View {
-    let tokens: SideClickTokens
-    var isHighlighted: Bool = false
-    var minHeight: CGFloat = 220
-    @ViewBuilder let content: () -> Content
+// MARK: - Studio v2.0 Primitives (1:1 with code.js)
 
-    var body: some View {
-        ZStack {
-            SCDottedGridPattern(isDark: tokens.isDark)
-                .equatable()
-                .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous))
+/// Shared AppKit `NSVisualEffectView` wrapper replacing 6 duplicate copies across runtimes.
+struct SCVisualEffectView: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .hudWindow
+    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
+    var state: NSVisualEffectView.State = .active
+    var appearanceName: NSAppearance.Name? = nil
+    var isEmphasized: Bool = false
 
-            content()
-        }
-        .frame(maxWidth: .infinity, minHeight: minHeight)
-        .background(
-            RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
-                .fill(tokens.surfaceCanvas)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
-                .stroke(
-                    isHighlighted ? tokens.accentBorder : tokens.borderSubtle,
-                    lineWidth: isHighlighted ? 1.25 : 1
-                )
-        }
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = blendingMode
+        view.state = state
+        view.isEmphasized = isEmphasized
+        view.appearance = appearanceName.flatMap { NSAppearance(named: $0) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.blendingMode = blendingMode
+        nsView.state = state
+        nsView.isEmphasized = isEmphasized
+        nsView.appearance = appearanceName.flatMap { NSAppearance(named: $0) }
     }
 }
 
-/// Lightweight 16pt dotted grid canvas (Equatable + drawingGroup cached).
-struct SCDottedGridPattern: View, Equatable {
-    let isDark: Bool
+/// Shared searchable installed-app picker sheet backed by `AppState` cache.
+struct SCAppPickerSheet: View {
+    let title: String
+    let searchPlaceholder: String
+    let apps: [FrontmostAppInfo]
+    let isLoading: Bool
+    let excludedBundleIDs: Set<String>
+    let tokens: SideClickTokens
+    let onSelect: (FrontmostAppInfo) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var query: String = ""
+
+    private var filteredApps: [FrontmostAppInfo] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return apps.filter { app in
+            guard let bid = app.bundleIdentifier, !bid.isEmpty else { return false }
+            if excludedBundleIDs.contains(bid.lowercased()) { return false }
+            if needle.isEmpty { return true }
+            return app.appName.lowercased().contains(needle) || bid.lowercased().contains(needle)
+        }
+    }
 
     var body: some View {
-        Canvas { context, size in
-            let spacing: CGFloat = 16
-            let dotSize: CGFloat = 1.4
-            let color = isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
-            var y: CGFloat = spacing / 2
-            while y < size.height {
-                var x: CGFloat = spacing / 2
-                while x < size.width {
-                    let rect = CGRect(x: x - dotSize / 2, y: y - dotSize / 2, width: dotSize, height: dotSize)
-                    context.fill(Path(ellipseIn: rect), with: .color(color))
-                    x += spacing
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(tokens.textPrimary)
+                Spacer()
+                Button(L10n.text(.close)) { dismiss() }
+                    .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(tokens.textMuted)
+                TextField(searchPlaceholder, text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(tokens.textMuted)
+                    }
+                    .buttonStyle(.plain)
                 }
-                y += spacing
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(tokens.surfaceControl)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(tokens.borderSubtle, lineWidth: 1)
+            }
+
+            if isLoading && apps.isEmpty {
+                ProgressView()
+                    .frame(maxWidth: .infinity, minHeight: 220)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(filteredApps, id: \.bundleIdentifier) { app in
+                            Button {
+                                onSelect(app)
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 10) {
+                                    SCAppIconBadge(
+                                        displayName: app.appName,
+                                        bundleIdentifier: app.bundleIdentifier,
+                                        filePath: app.bundlePath,
+                                        size: 24
+                                    )
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(app.appName)
+                                            .font(.system(size: 13, weight: .medium))
+                                            .foregroundStyle(tokens.textPrimary)
+                                            .lineLimit(1)
+                                        if let bid = app.bundleIdentifier {
+                                            Text(bid)
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(tokens.textMuted)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(minHeight: 260, maxHeight: 360)
             }
         }
-        .drawingGroup()
+        .padding(18)
+        .frame(width: 460)
+        .background(tokens.surfaceCardElevated)
     }
 }
 
-// MARK: - Studio v2.0 Primitives (1:1 with code.js)
+/// Thread-safe bounded icon cache avoiding repeated synchronous LaunchServices lookups in SwiftUI lists.
+@MainActor
+private enum SCAppIconCache {
+    static let cache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 256
+        return c
+    }()
+
+    static func icon(bundleIdentifier: String?, filePath: String?) -> NSImage? {
+        let keyString = (filePath?.isEmpty == false ? filePath : nil) ?? bundleIdentifier ?? ""
+        guard !keyString.isEmpty else { return nil }
+        let key = keyString as NSString
+        if let cached = cache.object(forKey: key) {
+            return cached
+        }
+        let resolved: NSImage?
+        if let filePath, FileManager.default.fileExists(atPath: filePath) {
+            resolved = NSWorkspace.shared.icon(forFile: filePath)
+        } else if let bundleIdentifier, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
+            resolved = NSWorkspace.shared.icon(forFile: url.path)
+        } else {
+            resolved = nil
+        }
+        if let resolved {
+            cache.setObject(resolved, forKey: key)
+        }
+        return resolved
+    }
+}
 
 /// 11pt semibold uppercase section kicker (`POINTING`, `SCROLLING`, `APPEARANCE`, etc.).
 struct SCSectionOverline: View {
@@ -583,13 +695,7 @@ struct SCAppIconBadge: View {
     var size: CGFloat = 24
 
     private var appIcon: NSImage? {
-        if let filePath, FileManager.default.fileExists(atPath: filePath) {
-            return NSWorkspace.shared.icon(forFile: filePath)
-        }
-        if let bundleIdentifier, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
-            return NSWorkspace.shared.icon(forFile: url.path)
-        }
-        return nil
+        SCAppIconCache.icon(bundleIdentifier: bundleIdentifier, filePath: filePath)
     }
 
     private var fallbackColor: Color {

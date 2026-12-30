@@ -543,7 +543,8 @@ public enum DockPreviewGeometryEngine: Sendable {
                 return false
             }
             if hoverCfg.showCurrentMonitorOnly, let hoveredScreenFrame, !item.isWindowlessApp, item.bounds.width > 0, item.bounds.height > 0 {
-                if !hoveredScreenFrame.intersects(item.bounds) {
+                let itemBoundsAppKit = DockCoordinateSpace.quartzToAppKit(rect: item.bounds)
+                if !hoveredScreenFrame.intersects(itemBoundsAppKit) {
                     return false
                 }
             }

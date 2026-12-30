@@ -86,6 +86,8 @@ public final class WindowFocusManager: @unchecked Sendable {
     private let lock = NSLock()
     private var hoverTimer: DispatchSourceTimer?
     private var cursorPollTimer: DispatchSourceTimer?
+    private var shouldMonitorHover: Bool = false
+    private var lastScrollEvalTimestamp: TimeInterval = 0
     private var lastPolledCursorPoint: CGPoint?
     private var pendingHoverPoint: CGPoint?
     private var lastFocusedWindowID: UInt32 = 0
@@ -114,6 +116,7 @@ public final class WindowFocusManager: @unchecked Sendable {
 
         lock.lock()
         activeHoverConfig = config
+        shouldMonitorHover = shouldMonitor
         let alreadyInstalled = (globalMouseMonitor != nil || cursorPollTimer != nil)
         lock.unlock()
 
@@ -130,7 +133,8 @@ public final class WindowFocusManager: @unchecked Sendable {
         let installBlock: @Sendable () -> Void = { [weak self] in
             guard let self else { return }
             self.lock.lock()
-            guard self.globalMouseMonitor == nil && self.cursorPollTimer == nil else {
+            guard self.shouldMonitorHover,
+                  self.globalMouseMonitor == nil && self.cursorPollTimer == nil else {
                 self.lock.unlock()
                 return
             }
@@ -165,6 +169,7 @@ public final class WindowFocusManager: @unchecked Sendable {
 
     public func stopHoverMonitor() {
         lock.lock()
+        shouldMonitorHover = false
         let hadMonitors = (globalMouseMonitor != nil || localMouseMonitor != nil || cursorPollTimer != nil)
         lock.unlock()
         guard hadMonitors else { return }
@@ -430,10 +435,16 @@ public final class WindowFocusManager: @unchecked Sendable {
               config.hoverToFocus.mode == .onScroll else {
             return
         }
+        let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
         let wheelOpen = isWheelOverlayOpen
+        let elapsed = now - lastScrollEvalTimestamp
+        if wheelOpen || elapsed < 0.08 {
+            lock.unlock()
+            return
+        }
+        lastScrollEvalTimestamp = now
         lock.unlock()
-        guard !wheelOpen else { return }
 
         DispatchQueue.main.async { [weak self] in
             self?.evaluateAndFocusLive(at: cgPoint, config: config, mode: .onScroll)
@@ -491,7 +502,10 @@ public final class WindowFocusManager: @unchecked Sendable {
     ) {
         // Fare tuşu basılıysa (sürükle-bırak veya metin seçimi sırasında) odak çalma.
         guard NSEvent.pressedMouseButtons == 0 else { return }
-        guard !isWheelOverlayOpen else { return }
+        lock.lock()
+        let wheelOpenNow = isWheelOverlayOpen
+        lock.unlock()
+        guard !wheelOpenNow else { return }
 
         let now = ProcessInfo.processInfo.systemUptime
         let frontApp = NSWorkspace.shared.frontmostApplication
@@ -625,11 +639,15 @@ public final class WindowFocusManager: @unchecked Sendable {
     /// Ön plandaki uygulamada açık bir menü çubuğu menüsü veya bağlam menüsü (`kAXMenuRole`) olup olmadığını denetler.
     private static func frontmostAppHasOpenAXMenu(pid: pid_t) -> Bool {
         let appElem = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElem, 0.15)
         var focusedRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(appElem, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-           let focused = focusedRef {
+           let focused = focusedRef,
+           CFGetTypeID(focused) == AXUIElementGetTypeID() {
+            let focusedElem = unsafeDowncast(focused, to: AXUIElement.self)
+            AXUIElementSetMessagingTimeout(focusedElem, 0.15)
             var roleRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(focused as! AXUIElement, kAXRoleAttribute as CFString, &roleRef) == .success,
+            if AXUIElementCopyAttributeValue(focusedElem, kAXRoleAttribute as CFString, &roleRef) == .success,
                let role = roleRef as? String,
                (role == kAXMenuRole as String || role == kAXMenuItemRole as String || role == kAXMenuBarItemRole as String) {
                 return true
@@ -638,9 +656,12 @@ public final class WindowFocusManager: @unchecked Sendable {
 
         var menuBarRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(appElem, kAXMenuBarAttribute as CFString, &menuBarRef) == .success,
-           let menuBar = menuBarRef {
+           let menuBar = menuBarRef,
+           CFGetTypeID(menuBar) == AXUIElementGetTypeID() {
+            let menuBarElem = unsafeDowncast(menuBar, to: AXUIElement.self)
+            AXUIElementSetMessagingTimeout(menuBarElem, 0.15)
             var selectedRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(menuBar as! AXUIElement, kAXSelectedChildrenAttribute as CFString, &selectedRef) == .success,
+            if AXUIElementCopyAttributeValue(menuBarElem, kAXSelectedChildrenAttribute as CFString, &selectedRef) == .success,
                let selected = selectedRef as? [AXUIElement],
                !selected.isEmpty {
                 return true
@@ -654,6 +675,7 @@ public final class WindowFocusManager: @unchecked Sendable {
     public static func focusApplicationViaAccessibility(pid: pid_t) -> Bool {
         guard pid > 0 else { return false }
         let appElem = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElem, 0.15)
         let err = AXUIElementSetAttributeValue(appElem, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         return err == .success
     }

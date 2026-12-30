@@ -160,7 +160,13 @@ struct CmdTabOverlayView: View {
                         )
                     }
             } else {
-                AltTabFrostedBackdrop(isDark: isDark, cornerRadius: outerCornerRadius)
+                SCVisualEffectView(
+                    material: isDark ? .hudWindow : .popover,
+                    blendingMode: .behindWindow,
+                    state: .active,
+                    appearanceName: isDark ? .vibrantDark : .vibrantLight
+                )
+                .clipShape(RoundedRectangle(cornerRadius: outerCornerRadius, style: .continuous))
                     .clipShape(shape)
             }
         }
@@ -774,34 +780,6 @@ private struct AltTabSearchField: NSViewRepresentable {
                 text = field.stringValue
             }
         }
-    }
-}
-
-// MARK: - Pure Frosted Vibrancy Backdrop (AltTab Materials: rawValue 8 Light / 2 Dark)
-
-private struct AltTabFrostedBackdrop: NSViewRepresentable {
-    let isDark: Bool
-    let cornerRadius: CGFloat
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.blendingMode = .behindWindow
-        view.state = .active
-        updateAppearance(view)
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        updateAppearance(nsView)
-    }
-
-    private func updateAppearance(_ view: NSVisualEffectView) {
-        view.material = isDark ? .hudWindow : .popover
-        view.appearance = NSAppearance(named: isDark ? .vibrantDark : .vibrantLight)
-        view.wantsLayer = true
-        view.layer?.cornerRadius = cornerRadius
-        view.layer?.cornerCurve = .continuous
-        view.layer?.masksToBounds = true
     }
 }
 

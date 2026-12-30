@@ -13,10 +13,14 @@ final class TextBarResultPopupController {
     private var hostingView: NSHostingView<TextBarResultPopupView>?
     private var shownAtUptime: TimeInterval = 0
     private nonisolated(unsafe) var outsideClickMonitor: Any?
+    private nonisolated(unsafe) var willCloseObserver: NSObjectProtocol?
 
     deinit {
         if let outsideClickMonitor {
             NSEvent.removeMonitor(outsideClickMonitor)
+        }
+        if let willCloseObserver {
+            NotificationCenter.default.removeObserver(willCloseObserver)
         }
     }
 
@@ -86,6 +90,15 @@ final class TextBarResultPopupController {
         p.hidesOnDeactivate = false
         p.minSize = NSSize(width: 360, height: 240)
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        willCloseObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: p,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.removeOutsideClickMonitor()
+            }
+        }
         self.panel = p
         return p
     }

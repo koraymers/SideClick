@@ -1,6 +1,5 @@
 import AppKit
 import PermissionFlow
-import PermissionFlowStatusStore
 import SideClickCore
 import SwiftUI
 
@@ -13,7 +12,6 @@ public enum SideClickWindowID {
 struct SideClickApp: App {
     @NSApplicationDelegateAdaptor(SideClickAppDelegate.self) private var appDelegate
     @StateObject private var appState = AppState()
-    @StateObject private var permissionStatusStore: PermissionFlowStatusStore
 
     init() {
         #if DEBUG
@@ -21,16 +19,12 @@ struct SideClickApp: App {
         #endif
         CmdTabSkyLightBridge.shared.recoverNativeCommandTabAfterCrashIfNeeded()
         SideClickPermissionFlowBridge.registerOptionalStatusProviders()
-        _permissionStatusStore = StateObject(
-            wrappedValue: PermissionFlowStatusStore(panes: [.accessibility, .inputMonitoring])
-        )
     }
 
     var body: some Scene {
         Window(L10n.text(.appName), id: SideClickWindowID.settings) {
             RootContentView()
                 .environmentObject(appState)
-                .environmentObject(permissionStatusStore)
                 .preferredColorScheme(appState.config.theme.preferredColorScheme)
                 .background(FrostedWindowBackground(theme: appState.config.theme))
                 .background(WindowCenteringView(usesFrostedGlass: appState.config.theme.surfaceStyle.usesFrostedBlur))
@@ -49,9 +43,8 @@ struct SideClickApp: App {
         }
 
         Window(L10n.text(.monitorWindowTitle), id: SideClickWindowID.monitor) {
-            MonitorView(isStandaloneWindow: true)
+            MonitorWindowRootView()
                 .environmentObject(appState)
-                .tint(appState.config.theme.accentColor.swiftUIColor)
                 .preferredColorScheme(appState.config.theme.preferredColorScheme)
                 .background(FrostedWindowBackground(theme: appState.config.theme))
                 .background(WindowCenteringView(usesFrostedGlass: appState.config.theme.surfaceStyle.usesFrostedBlur))
@@ -63,12 +56,21 @@ struct SideClickApp: App {
     }
 }
 
+private struct MonitorWindowRootView: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        MonitorView(isStandaloneWindow: true)
+            .tint(appState.config.theme.accentColor.swiftUIColor(isDark: colorScheme == .dark))
+    }
+}
+
 private struct RootContentView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var didHandleInitialLaunchVisibility = false
 
     var body: some View {
         ZStack {
@@ -98,8 +100,8 @@ private struct RootContentView: View {
             appState.registerOpenWindowHandler { windowID in
                 openWindow(id: windowID)
             }
-            guard !didHandleInitialLaunchVisibility else { return }
-            didHandleInitialLaunchVisibility = true
+            guard !appState.didHandleInitialLaunchVisibility else { return }
+            appState.didHandleInitialLaunchVisibility = true
             // Kullanıcı "Başlangıçta tercihleri göster" seçeneğini kapattıysa ve izinler tamsa pencereyi sessizce gizle.
             if !appState.config.showPreferencesOnLaunch && !appState.showOnboarding {
                 Task { @MainActor in

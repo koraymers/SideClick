@@ -1,7 +1,6 @@
 import AppKit
 import PermissionFlow
 import PermissionFlowInputMonitoringStatus
-import PermissionFlowStatusStore
 import SideClickCore
 import SystemSettingsKit
 

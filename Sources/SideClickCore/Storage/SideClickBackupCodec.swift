@@ -324,6 +324,7 @@ public enum SideClickBackupCodec: Sendable {
             imported.cmdTab.isEnabled = false
             imported.cmdTab.nativeMode = .off
             imported.cmdTab.screenRecordingSkipped = false
+            imported.protectionIndicator.isEnabled = false
             DockPreviewConfigSanitizer.resetUntrustedConsentFlags(&imported.dockPreview)
             WindowManagerConfigSanitizer.resetUntrustedConsentFlags(&imported.windowManager)
             return sanitizeFullConfig(imported)
@@ -534,6 +535,16 @@ public enum SideClickBackupCodec: Sendable {
             }
         }
 
+        for (pIdx, provider) in config.textBar.aiProviders.enumerated() where provider.kind == .customOpenAI {
+            findings.append(
+                DangerousImportFinding(
+                    id: "textBar:aiProvider:\(pIdx):\(provider.id)",
+                    kind: .customTextBarAction,
+                    sourceLabel: "Text Bar AI Provider — \(provider.model) (customOpenAI)"
+                )
+            )
+        }
+
         // 8. Horizontal tilt-wheel actions
         if let leftAction = config.horizontalTilt.tiltLeftAction,
            let kind = dangerousKind(for: leftAction) {
@@ -670,7 +681,23 @@ public enum SideClickBackupCodec: Sendable {
                     scopeLabel: sliceLabel,
                     into: &findings
                 )
-            case .macro, .macOSShortcut, .webURL, .launchItem:
+            case .macOSShortcut:
+                findings.append(
+                    DangerousImportFinding(
+                        id: "\(idPrefix):slice:\(index):\(slice.id.uuidString):macOSShortcut",
+                        kind: .customTextBarAction,
+                        sourceLabel: sliceLabel
+                    )
+                )
+            case .webURL:
+                findings.append(
+                    DangerousImportFinding(
+                        id: "\(idPrefix):slice:\(index):\(slice.id.uuidString):webURL",
+                        kind: .customTextBarAction,
+                        sourceLabel: sliceLabel
+                    )
+                )
+            case .macro, .launchItem:
                 break
             }
         }

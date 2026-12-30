@@ -8,9 +8,9 @@ import SwiftUI
 public final class ActiveAppDockIndicatorController {
     private var panel: NSPanel?
     private var indicatorView: NSView?
-    private var presentationObservation: NSKeyValueObservation?
-    private var workspaceActivateObserver: NSObjectProtocol?
-    private var screenParamsObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var presentationObservation: NSKeyValueObservation?
+    nonisolated(unsafe) private var workspaceActivateObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var screenParamsObserver: NSObjectProtocol?
 
     private var activeConfig: DockActiveIndicatorConfig = DockActiveIndicatorConfig()
     private var accentColor: NSColor = .controlAccentColor
@@ -21,9 +21,9 @@ public final class ActiveAppDockIndicatorController {
     public init() {}
 
     deinit {
-        MainActor.assumeIsolated {
-            stop()
-        }
+        presentationObservation?.invalidate()
+        if let workspaceActivateObserver { NSWorkspace.shared.notificationCenter.removeObserver(workspaceActivateObserver) }
+        if let screenParamsObserver { NotificationCenter.default.removeObserver(screenParamsObserver) }
     }
 
     public func sync(

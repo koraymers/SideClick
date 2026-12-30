@@ -588,7 +588,7 @@ private struct RadialWheelStaticBackdrop: View, Equatable {
 
     var body: some View {
         ZStack {
-            RadialVisualEffectBlur()
+            SCVisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
                 .frame(width: diameter, height: diameter)
                 .clipShape(
                     DonutShape(innerRadius: innerRadius, outerRadius: outerRadius),
@@ -637,19 +637,5 @@ private struct RadialWheelStaticBackdrop: View, Equatable {
                 .frame(width: innerRadius * 2.0, height: innerRadius * 2.0)
         }
         .shadow(color: Color.black.opacity(isDark ? 0.36 : 0.18), radius: 14, x: 0, y: 6)
-    }
-}
-
-private struct RadialVisualEffectBlur: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .hudWindow
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        // Değişmeyen statik özellikler için her karede yeniden atama yapma.
     }
 }

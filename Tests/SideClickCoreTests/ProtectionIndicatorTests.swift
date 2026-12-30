@@ -132,6 +132,24 @@ struct ProtectionIndicatorTests {
         #expect(val?["isAllowed"] as? Bool == false)
         #expect(val?["location"] != nil)
         #expect(val?["menuItemLocations"] != nil)
+
+        // Untrusted import must reset protectionIndicator.isEnabled = false
+        var dirty = AppConfig()
+        dirty.protectionIndicator.isEnabled = true
+        let tempCfgURL = tempDir.appendingPathComponent("cfg.json")
+        let encoded = try JSONEncoder().encode(dirty)
+        let imported = try ConfigStore(fileURL: tempCfgURL).importConfig(from: encoded)
+        #expect(imported.protectionIndicator.isEnabled == false)
+        let backup = try SideClickBackupCodec.exportBackup(from: dirty, scope: .fullBackup, appVersion: "2.3.0")
+        let inspection = try SideClickBackupCodec.inspectImport(from: backup)
+        let restoredBackup = try SideClickBackupCodec.applyImport(inspection, onto: AppConfig(), userConfirmedDangerousActions: true)
+        #expect(restoredBackup.protectionIndicator.isEnabled == false)
+
+        // Restore clears tracked target entry cleanly
+        _ = ControlCenterAllowlistCodec.restore(domain: domainPath, userDefaults: testDefaults)
+        let restoredEntries = try ControlCenterAllowlistCodec.readTrackedArray(domainPath: domainPath)
+        let stillHasTarget = ControlCenterAllowlistCodec.entryIndex(restoredEntries, target: ControlCenterAllowlistCodec.defaultTargetBundleID)
+        #expect(stillHasTarget == nil)
     }
 
     @Test("MenuBarPacingState enforces restart deadlines and exponential flip backoff")

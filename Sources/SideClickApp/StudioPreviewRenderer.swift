@@ -1,7 +1,5 @@
 #if DEBUG
 import AppKit
-import PermissionFlow
-import PermissionFlowStatusStore
 import SideClickCore
 import SwiftUI
 
@@ -22,7 +20,10 @@ enum StudioPreviewRenderer {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
 
-        let state = AppState()
+        let previewConfigURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sideclick-preview-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: previewConfigURL) }
+        let state = AppState(configStore: ConfigStore(fileURL: previewConfigURL), startLiveRuntimes: false)
         state.config.theme.accentColor = .purple
         state.config.theme.languageOverride = .english
         state.config.theme.surfaceStyle = .classicSystem
@@ -36,7 +37,6 @@ enum StudioPreviewRenderer {
             AppException(bundleIdentifier: "com.apple.Terminal", appName: "Terminal")
         ]
         state.config.macros.macros = MacroDefinition.starterTemplates()
-        let permStore = PermissionFlowStatusStore(panes: [.accessibility, .inputMonitoring])
 
         let window = NSWindow(
             contentRect: NSRect(x: -4000, y: -4000, width: 1040, height: 700),
@@ -143,7 +143,6 @@ enum StudioPreviewRenderer {
             render("ux_04_onboarding_tr_dark", scheme: .dark, view: AnyView(
                 OnboardingView()
                     .environmentObject(state)
-                    .environmentObject(permStore)
             ))
 
             state.config.theme.languageOverride = .english
@@ -152,10 +151,10 @@ enum StudioPreviewRenderer {
             render("ux_04_onboarding_en_light", scheme: .light, view: AnyView(
                 OnboardingView()
                     .environmentObject(state)
-                    .environmentObject(permStore)
             ))
 
             window.orderOut(nil)
+            try? FileManager.default.removeItem(at: previewConfigURL)
             exit(0)
         }
 
@@ -215,11 +214,11 @@ enum StudioPreviewRenderer {
             render("09_onboarding_\(suffix)", scheme: scheme, view: AnyView(
                 OnboardingView()
                     .environmentObject(state)
-                    .environmentObject(permStore)
             ))
         }
 
         window.orderOut(nil)
+        try? FileManager.default.removeItem(at: previewConfigURL)
         exit(0)
     }
 }

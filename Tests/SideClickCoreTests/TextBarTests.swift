@@ -136,11 +136,28 @@ struct TextBarTests {
         #expect(nestedTimeout == .failure(.timedOut))
         let bracelessRejected = TextTransformService.evaluateSandboxedJS(script: "function run(s){ while(true); }", selectedText: "x", timeoutSeconds: 0.25)
         #expect(bracelessRejected == .failure(.invalidScript))
+        let doWhileOK = TextTransformService.evaluateSandboxedJS(script: "function run(s){ var i=0; do { i++; } while (i < 3); return String(i); }", selectedText: "x", timeoutSeconds: 0.5)
+        #expect(doWhileOK == .success("3"))
+        let doWhileInf = TextTransformService.evaluateSandboxedJS(script: "function run(s){ do { } while (true); }", selectedText: "x", timeoutSeconds: 0.25)
+        #expect(doWhileInf == .failure(.timedOut))
+        let regexQuotes = TextTransformService.evaluateSandboxedJS(script: "function run(s){ return s.replace(/\"/g, \"'\"); }", selectedText: "\"hi\"", timeoutSeconds: 0.5)
+        #expect(regexQuotes == .success("'hi'"))
+        let arrowInf = TextTransformService.evaluateSandboxedJS(script: "function run(s){ const f = () => f(); return f(); }", selectedText: "x", timeoutSeconds: 0.25)
+        switch arrowInf {
+        case .failure(.timedOut):
+            break
+        case .failure(.scriptError(let msg)):
+            #expect(msg.contains("call stack"))
+        default:
+            Issue.record("Expected recursive arrow function to fail safely, got \(arrowInf)")
+        }
         var backupCfg = AppConfig()
         backupCfg.textBar.customActions = [TextBarCustomAction(id: "custom.js", name: "JS", kind: .javaScript, payload: "function run(s){return s;}")]
+        backupCfg.textBar.aiProviders = [TextBarAIProviderConfig(id: "custom.ai", kind: .customOpenAI, model: "m", customBaseURL: "https://example.invalid/v1")]
         let backupBytes = try SideClickBackupCodec.exportBackup(from: backupCfg, scope: .fullBackup, appVersion: "2.0.0")
         let backupPreview = try SideClickBackupCodec.inspectImport(from: backupBytes)
         #expect(backupPreview.dangerousFindings.contains { $0.kind == .customTextBarAction })
+        #expect(backupPreview.dangerousFindings.contains { $0.id.contains("aiProvider") })
 
         // Selectable web search engines (Google default + Perplexity, DuckDuckGo, YouTube, etc.)
         #expect(TextBarConfig().preferredSearchEngine == .google)

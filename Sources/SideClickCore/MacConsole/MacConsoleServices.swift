@@ -247,7 +247,10 @@ public enum MacConsoleDisplayTogglesService: Sendable {
             } else {
                 let original = originals[mapKey] ?? missingSentinel
                 if original == missingSentinel {
-                    _ = runTool("/usr/bin/defaults", ["delete", pair.domain, pair.key])
+                    let res = runTool("/usr/bin/defaults", ["delete", pair.domain, pair.key])
+                    if res.exitCode != 0 && readDefault(domain: pair.domain, key: pair.key) != nil {
+                        ok = false
+                    }
                 } else {
                     ok = runTool("/usr/bin/defaults", ["write", pair.domain, pair.key, "-bool", original == "1" ? "true" : "false"]).exitCode == 0 && ok
                 }
@@ -789,7 +792,7 @@ public final class MacConsoleRuntime: ObservableObject {
 
     private func sampleActivity(computeCPU: Bool = true) {
         let prev = computeCPU ? previousTicks : nil
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
             let (mem, ticks, apps) = await Task.detached(priority: .utility) {
                 (
                     MacConsoleActivityService.memoryUsed(),
@@ -797,14 +800,15 @@ public final class MacConsoleRuntime: ObservableObject {
                     MacConsoleActivityService.topAppsByMemory(limit: 5)
                 )
             }.value
-            memoryUsed = mem
+            guard let self, self.observerCount > 0 else { return }
+            self.memoryUsed = mem
             if computeCPU, let prev, let ticks, let load = ticks.usage(since: prev) {
-                cpuLoad = load
+                self.cpuLoad = load
             }
             if let ticks {
-                previousTicks = ticks
+                self.previousTicks = ticks
             }
-            topApps = apps
+            self.topApps = apps
         }
     }
 }

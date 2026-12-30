@@ -79,12 +79,14 @@ struct MainSettingsView: View {
                 .padding(.top, 16)
                 .padding(.bottom, 18)
 
-            VStack(spacing: 3) {
-                ForEach(StudioWorkspace.allCases) { ws in
-                    workspaceNavRow(for: ws)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 3) {
+                    ForEach(StudioWorkspace.allCases) { ws in
+                        workspaceNavRow(for: ws)
+                    }
                 }
+                .padding(.horizontal, 10)
             }
-            .padding(.horizontal, 10)
 
             Spacer(minLength: 12)
 
@@ -342,7 +344,7 @@ struct MainSettingsView: View {
         if appState.tapState == .running {
             return (L10n.text(.active), tokens.statusPositive, tokens.statusPositiveText)
         }
-        return (L10n.text(.paused), tokens.statusDanger, tokens.statusDangerText)
+        return (L10n.text(.stopped), tokens.statusDanger, tokens.statusDangerText)
     }
 
     // MARK: - Detail Workspace Content

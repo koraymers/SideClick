@@ -155,24 +155,44 @@ struct FocusAndShieldWorkspaceView: View {
                                 .lineLimit(1)
                             Spacer()
                             Menu {
-                                Button(L10n.text(.exceptionsMiniSmooth)) {
-                                    var updated = app
-                                    updated.smoothScrollEnabled.toggle()
-                                    appState.upsertException(updated)
-                                }
-                                Button(L10n.text(.exceptionsMiniReverse)) {
-                                    var updated = app
-                                    updated.reverseScrollEnabled.toggle()
-                                    appState.upsertException(updated)
-                                }
-                                Button(L10n.text(.exceptionsMiniButtons)) {
-                                    var updated = app
-                                    updated.buttonRemappingEnabled.toggle()
-                                    appState.upsertException(updated)
-                                }
+                                Toggle(L10n.text(.exceptionsMiniSmooth), isOn: Binding(
+                                    get: { app.smoothScrollEnabled },
+                                    set: { val in
+                                        var updated = app
+                                        updated.smoothScrollEnabled = val
+                                        appState.upsertException(updated)
+                                    }
+                                ))
+                                Toggle(L10n.text(.exceptionsMiniReverse), isOn: Binding(
+                                    get: { app.reverseScrollEnabled },
+                                    set: { val in
+                                        var updated = app
+                                        updated.reverseScrollEnabled = val
+                                        appState.upsertException(updated)
+                                    }
+                                ))
+                                Toggle(L10n.text(.exceptionsMiniButtons), isOn: Binding(
+                                    get: { app.buttonRemappingEnabled },
+                                    set: { val in
+                                        var updated = app
+                                        updated.buttonRemappingEnabled = val
+                                        appState.upsertException(updated)
+                                    }
+                                ))
                             } label: {
+                                let activeCount = (app.smoothScrollEnabled ? 1 : 0)
+                                    + (app.reverseScrollEnabled ? 1 : 0)
+                                    + (app.buttonRemappingEnabled ? 1 : 0)
+                                let summary: String = {
+                                    if activeCount == 0 { return "0/3" }
+                                    var labels: [String] = []
+                                    if app.smoothScrollEnabled { labels.append(L10n.text(.exceptionsMiniSmooth)) }
+                                    if app.reverseScrollEnabled { labels.append(L10n.text(.exceptionsMiniReverse)) }
+                                    if app.buttonRemappingEnabled { labels.append(L10n.text(.exceptionsMiniButtons)) }
+                                    return labels.joined(separator: " · ")
+                                }()
                                 SCInlineDropdownLabel(
-                                    value: app.buttonRemappingEnabled ? L10n.text(.exceptionsMiniSmooth) : L10n.text(.exceptionsMiniButtons),
+                                    value: summary,
                                     tokens: tokens
                                 )
                             }

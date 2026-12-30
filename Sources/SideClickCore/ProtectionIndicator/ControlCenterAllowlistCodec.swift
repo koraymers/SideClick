@@ -316,7 +316,7 @@ public enum ControlCenterAllowlistCodec {
                 return true
             }
         }
-        return cfOK
+        return false
     }
 
     private static func writePreference(_ value: Any?, key: String, domain: String, host: CFString) -> Bool {

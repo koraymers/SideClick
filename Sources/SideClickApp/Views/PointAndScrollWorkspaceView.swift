@@ -23,7 +23,6 @@ struct PointAndScrollWorkspaceView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var isAdvancedExpanded: Bool = false
-    @State private var scrollTestPulse: Int = 0
 
     private var tokens: SideClickTokens {
         SideClickTokens.resolve(theme: appState.config.theme, colorScheme: colorScheme, contrast: contrast)
@@ -141,7 +140,12 @@ struct PointAndScrollWorkspaceView: View {
                 ) {
                     Toggle("", isOn: Binding(
                         get: { pointer.sniperModeEnabled },
-                        set: { on in appState.updatePointer { $0.sniperModeEnabled = on } }
+                        set: { on in
+                            appState.updatePointer {
+                                if on { $0.isEnabled = true }
+                                $0.sniperModeEnabled = on
+                            }
+                        }
                     ))
                     .toggleStyle(.switch)
                     .labelsHidden()

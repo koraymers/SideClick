@@ -26,27 +26,45 @@ public final class CmdTabRuntime: ObservableObject {
     private var mruBundleOrder: [String] = []
     private var previousFrontmostApp: NSRunningApplication?
     private var delayTask: Task<Void, Never>?
+    private var summonTask: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
     private var sessionGeneration: UInt64 = 0
 
-    private var appActivationObserver: NSObjectProtocol?
-    private var activeKeyMonitor: Any?
-    private var activeFlagsGlobalMonitor: Any?
-    private var activeFlagsLocalMonitor: Any?
-    private var activeScrollMonitor: Any?
-    private var activeOutsideClickMonitor: Any?
-    private var activeLocalClickMonitor: Any?
+    nonisolated(unsafe) private var appActivationObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var activeKeyMonitor: Any?
+    nonisolated(unsafe) private var activeFlagsGlobalMonitor: Any?
+    nonisolated(unsafe) private var activeFlagsLocalMonitor: Any?
+    nonisolated(unsafe) private var activeScrollMonitor: Any?
+    nonisolated(unsafe) private var activeOutsideClickMonitor: Any?
+    nonisolated(unsafe) private var activeLocalClickMonitor: Any?
     private var isPreviewDemoSession: Bool = false
     private var activeHoldModifiers: ModifierFlags = []
     private var isContextMenuOpen: Bool = false
-    private var menuBeginObserver: NSObjectProtocol?
-    private var menuEndObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var menuBeginObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var menuEndObserver: NSObjectProtocol?
 
     // Native Command+Tab Enhancement Strip state
     private let nativeSwitcherAX = DockAXObserverService()
     private var stripModels: [CmdTabOverlayItemModel] = []
     private var stripTask: Task<Void, Never>?
+
+    deinit {
+        summonTask?.cancel()
+        delayTask?.cancel()
+        thumbnailTask?.cancel()
+        previewTask?.cancel()
+        stripTask?.cancel()
+        if let appActivationObserver { NSWorkspace.shared.notificationCenter.removeObserver(appActivationObserver) }
+        if let menuBeginObserver { NotificationCenter.default.removeObserver(menuBeginObserver) }
+        if let menuEndObserver { NotificationCenter.default.removeObserver(menuEndObserver) }
+        if let activeKeyMonitor { NSEvent.removeMonitor(activeKeyMonitor) }
+        if let activeFlagsGlobalMonitor { NSEvent.removeMonitor(activeFlagsGlobalMonitor) }
+        if let activeFlagsLocalMonitor { NSEvent.removeMonitor(activeFlagsLocalMonitor) }
+        if let activeScrollMonitor { NSEvent.removeMonitor(activeScrollMonitor) }
+        if let activeOutsideClickMonitor { NSEvent.removeMonitor(activeOutsideClickMonitor) }
+        if let activeLocalClickMonitor { NSEvent.removeMonitor(activeLocalClickMonitor) }
+    }
 
     public init() {
         menuBeginObserver = NotificationCenter.default.addObserver(
@@ -239,7 +257,10 @@ public final class CmdTabRuntime: ObservableObject {
         let catalog = catalogService
 
         // Enumerate off-main so a slow third-party app cannot stall invocation
-        Task { @MainActor [weak self] in
+        summonTask?.cancel()
+        sessionGeneration &+= 1
+        let summonGen = sessionGeneration
+        summonTask = Task { @MainActor [weak self] in
             let snapshot = await Task.detached(priority: .userInitiated) {
                 catalog.fetchSnapshot(
                     mruBundleOrder: mruCopy,
@@ -247,7 +268,13 @@ public final class CmdTabRuntime: ObservableObject {
                     includeOwnWindow: includeOwnWindow
                 )
             }.value
-            guard let self, let currentCfg = self.configProvider?() else { return }
+            guard let self,
+                  !Task.isCancelled,
+                  self.sessionGeneration == summonGen,
+                  let currentCfg = self.configProvider?(),
+                  isPreviewDemo || (currentCfg.cmdTab.isEnabled && !currentCfg.isPaused) else {
+                return
+            }
 
             let filtered = CmdTabWindowFilterEngine.filterAndSort(
                 windows: snapshot.items,
@@ -529,7 +556,7 @@ public final class CmdTabRuntime: ObservableObject {
 
             let hasScreenRec = self.screenRecordingStatus == .granted
             let thumbService = CmdTabThumbnailCaptureService.shared
-            var models = appItems.map { item in
+            let models = appItems.map { item in
                 CmdTabOverlayItemModel(
                     item: item,
                     appIcon: self.resolvedIcon(for: item),
@@ -537,88 +564,70 @@ public final class CmdTabRuntime: ObservableObject {
                 )
             }
             self.stripModels = models
-            let stripView = CmdTabEnhancementStripView(
-                switcherHeight: switcherFrame.height,
-                cmdTabSize: liveCfg.cmdTab.appearance.size,
-                appName: state.appName,
-                appIcon: models.first?.appIcon,
-                items: models,
-                themeConfig: liveCfg.theme,
-                hasScreenRecording: hasScreenRec,
-                onActivate: { [weak self] item in
-                    self?.overlayController.dismissEnhancementStrip(animated: false)
-                    Task.detached(priority: .userInitiated) {
-                        CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: liveCfg.cmdTab.controls.cursorFollowFocus)
+
+            @MainActor func makeEnhancementStripView(items: [CmdTabOverlayItemModel]) -> CmdTabEnhancementStripView {
+                CmdTabEnhancementStripView(
+                    switcherHeight: switcherFrame.height,
+                    cmdTabSize: liveCfg.cmdTab.appearance.size,
+                    appName: state.appName,
+                    appIcon: items.first?.appIcon,
+                    items: items,
+                    themeConfig: liveCfg.theme,
+                    hasScreenRecording: hasScreenRec,
+                    onActivate: { [weak self] item in
+                        self?.overlayController.dismissEnhancementStrip(animated: false)
+                        Task.detached(priority: .userInitiated) {
+                            CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: liveCfg.cmdTab.controls.cursorFollowFocus)
+                        }
+                    },
+                    onClose: { [weak self] item in
+                        Task.detached(priority: .userInitiated) {
+                            _ = CmdTabWindowActionExecutor.close(item: item)
+                        }
+                        guard let self else { return }
+                        self.stripModels.removeAll { $0.item.id == item.id }
+                        if self.stripModels.isEmpty {
+                            self.overlayController.dismissEnhancementStrip(animated: false)
+                        } else {
+                            self.overlayController.showEnhancementStrip(
+                                content: AnyView(makeEnhancementStripView(items: self.stripModels)),
+                                switcherFrame: switcherFrame,
+                                position: liveCfg.cmdTab.enhancementStripPosition
+                            )
+                        }
+                    },
+                    onMinimize: { item in
+                        Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleMinimize(item: item) }
+                    },
+                    onFullscreen: { item in
+                        Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleFullscreen(item: item) }
+                    },
+                    onQuit: { [weak self] item in
+                        self?.overlayController.dismissEnhancementStrip(animated: false)
+                        Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.quitApp(item: item) }
                     }
-                },
-                onClose: { [weak self] item in
-                    Task.detached(priority: .userInitiated) {
-                        _ = CmdTabWindowActionExecutor.close(item: item)
-                    }
-                    self?.stripModels.removeAll { $0.item.id == item.id }
-                },
-                onMinimize: { item in
-                    Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleMinimize(item: item) }
-                },
-                onFullscreen: { item in
-                    Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleFullscreen(item: item) }
-                },
-                onQuit: { [weak self] item in
-                    self?.overlayController.dismissEnhancementStrip(animated: false)
-                    Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.quitApp(item: item) }
-                }
-            )
+                )
+            }
+
             self.overlayController.showEnhancementStrip(
-                content: AnyView(stripView),
+                content: AnyView(makeEnhancementStripView(items: self.stripModels)),
                 switcherFrame: switcherFrame,
                 position: liveCfg.cmdTab.enhancementStripPosition
             )
 
             // Fetch uncached thumbnails lazily
             guard hasScreenRec else { return }
-            for idx in models.indices {
-                let wid = models[idx].item.windowID
-                guard wid != 0, models[idx].thumbnail == nil else { continue }
+            for model in models {
+                let wid = model.item.windowID
+                guard wid != 0, model.thumbnail == nil else { continue }
                 if let img = await thumbService.captureThumbnail(windowID: wid, maxDimension: 300),
                    !Task.isCancelled,
                    self.overlayController.isStripVisible,
-                   idx < self.stripModels.count,
-                   self.stripModels[idx].item.windowID == wid {
-                    models[idx] = CmdTabOverlayItemModel(item: models[idx].item, appIcon: models[idx].appIcon, thumbnail: img)
-                    self.stripModels = models
-                    let updatedView = CmdTabEnhancementStripView(
-                        switcherHeight: switcherFrame.height,
-                        cmdTabSize: liveCfg.cmdTab.appearance.size,
-                        appName: state.appName,
-                        appIcon: models.first?.appIcon,
-                        items: models,
-                        themeConfig: liveCfg.theme,
-                        hasScreenRecording: true,
-                        onActivate: { [weak self] item in
-                            self?.overlayController.dismissEnhancementStrip(animated: false)
-                            Task.detached(priority: .userInitiated) {
-                                CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: liveCfg.cmdTab.controls.cursorFollowFocus)
-                            }
-                        },
-                        onClose: { [weak self] item in
-                            Task.detached(priority: .userInitiated) {
-                                _ = CmdTabWindowActionExecutor.close(item: item)
-                            }
-                            self?.stripModels.removeAll { $0.item.id == item.id }
-                        },
-                        onMinimize: { item in
-                            Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleMinimize(item: item) }
-                        },
-                        onFullscreen: { item in
-                            Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleFullscreen(item: item) }
-                        },
-                        onQuit: { [weak self] item in
-                            self?.overlayController.dismissEnhancementStrip(animated: false)
-                            Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.quitApp(item: item) }
-                        }
-                    )
+                   let liveIdx = self.stripModels.firstIndex(where: { $0.item.windowID == wid }) {
+                    let current = self.stripModels[liveIdx]
+                    self.stripModels[liveIdx] = CmdTabOverlayItemModel(item: current.item, appIcon: current.appIcon, thumbnail: img)
                     self.overlayController.showEnhancementStrip(
-                        content: AnyView(updatedView),
+                        content: AnyView(makeEnhancementStripView(items: self.stripModels)),
                         switcherFrame: switcherFrame,
                         position: liveCfg.cmdTab.enhancementStripPosition
                     )
@@ -753,8 +762,9 @@ public final class CmdTabRuntime: ObservableObject {
             return event
         }
 
+        let installGen = sessionGeneration
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.session.isActive else { return }
+            guard let self, self.session.isActive, self.sessionGeneration == installGen else { return }
             self.activeOutsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, self.isOverlayVisible, !self.isContextMenuOpen else { return }

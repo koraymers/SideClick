@@ -63,11 +63,6 @@ struct AutomationsWorkspaceView: View {
             .frame(maxWidth: 920)
             .frame(maxWidth: .infinity)
         }
-        .onChange(of: appState.automationsSubtab) { subtab in
-            if appState.selectedWorkspace == .automations {
-                appState.selectedTab = (subtab == .gestures ? .gestures : .macros)
-            }
-        }
     }
 
     // MARK: - Gestures (4-Direction Cross-Pad + Feedback Controls)

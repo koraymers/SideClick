@@ -995,11 +995,9 @@ public enum LayoutHelperRegionEngine {
             return [CGRect(x: bounds.minX + g, y: bounds.minY + g, width: bounds.width / 3.0 - 1.5 * g, height: fullH)]
         default:
             guard includeDenseGrids else { return [] }
-            let placed = WindowGeometryEngine.gridRect(col: 0, row: 0, cols: 2, rows: 2, in: bounds)
             switch action.group {
             case .eighths, .ninths, .twelfths, .sixteenths:
-                let other = CGRect(x: bounds.midX + g * 0.5, y: bounds.minY + g, width: max(120, bounds.width * 0.5 - 1.5 * g), height: fullH)
-                return action.previewNormalizedRect.minX < 0.5 ? [other] : [placed]
+                return action.previewNormalizedRect.minX < 0.5 ? [rightCol] : [leftCol]
             default:
                 return []
             }

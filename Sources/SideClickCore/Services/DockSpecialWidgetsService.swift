@@ -6,10 +6,6 @@ import Foundation
 // MARK: - 1. Folder Pop Scanner (iCloud Dataless Protection + Symlink Bounds)
 
 public enum DockFolderScanner: Sendable {
-    public static func scan(url: URL, config: DockFolderPopConfig) -> [DockFolderItem] {
-        scanWithSummary(url: url, rootBoundaryURL: url, config: config).items
-    }
-
     public static func scanWithSummary(
         url: URL,
         rootBoundaryURL: URL,
@@ -91,9 +87,6 @@ public enum DockFolderScanner: Sendable {
                     kind: kind
                 )
             )
-            if items.count >= config.maxItems * 2 {
-                break
-            }
         }
 
         let sorted = DockPreviewGeometryEngine.sortFolderItems(
@@ -211,10 +204,11 @@ public final class DockMediaService: ObservableObject {
     @Published public private(set) var isLoadingLyrics: Bool = false
     private var lastArtworkCacheKey: String?
 
-    private var musicObserver: NSObjectProtocol?
-    private var spotifyObserver: NSObjectProtocol?
-    private var livePollTimer: Timer?
+    nonisolated(unsafe) private var musicObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var spotifyObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var livePollTimer: Timer?
     private var pollingPlayer: DockMediaPlayerApp?
+    private var isRefreshingTrack: Bool = false
     nonisolated(unsafe) private var sleepObserver: NSObjectProtocol?
     nonisolated(unsafe) private var lockObserver: NSObjectProtocol?
     private static let scriptDelimiter = "〈♫SC♫〉"
@@ -255,10 +249,10 @@ public final class DockMediaService: ObservableObject {
     deinit {
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
         if let lockObserver { DistributedNotificationCenter.default().removeObserver(lockObserver) }
-        MainActor.assumeIsolated {
-            livePollTimer?.invalidate()
-            livePollTimer = nil
-        }
+        if let musicObserver { DistributedNotificationCenter.default().removeObserver(musicObserver) }
+        if let spotifyObserver { DistributedNotificationCenter.default().removeObserver(spotifyObserver) }
+        livePollTimer?.invalidate()
+        livePollTimer = nil
     }
 
     private func wipeRAMState() {
@@ -431,7 +425,10 @@ public final class DockMediaService: ObservableObject {
             end tell
             """
         }
+        guard !isRefreshingTrack else { return }
+        isRefreshingTrack = true
         Task { @MainActor [weak self] in
+            defer { self?.isRefreshingTrack = false }
             guard let output = await Self.runOSAScript(source), let self else { return }
             if output == "not_running" {
                 if self.currentTrack?.player == player { self.applyParsedTrackState(nil) }
@@ -447,7 +444,7 @@ public final class DockMediaService: ObservableObject {
             let state = parts[3].lowercased()
             let pos = Self.parseLocaleNumber(parts[4])
             let rawDuration = Self.parseLocaleNumber(parts[5])
-            let durationSeconds = (player == .spotify || rawDuration > 1000.0) ? rawDuration / 1000.0 : rawDuration
+            let durationSeconds = (player == .spotify) ? rawDuration / 1000.0 : rawDuration
             let next = DockMediaTrackState(
                 player: player,
                 title: title,
@@ -522,27 +519,6 @@ public final class DockMediaService: ObservableObject {
         ctx.interpolationQuality = .low
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         return (Double(pixel[0]) / 255.0, Double(pixel[1]) / 255.0, Double(pixel[2]) / 255.0)
-    }
-
-    public func refreshPosition(player: DockMediaPlayerApp) {
-        let source = "tell application \"\(player.scriptAppName)\" to if running then return player position"
-        Task.detached(priority: .userInitiated) { [weak self] in
-            var error: NSDictionary?
-            let output = NSAppleScript(source: source)?.executeAndReturnError(&error).doubleValue
-            guard let output, output.isFinite else { return }
-            await MainActor.run { [weak self] in
-                guard let self, let t = self.currentTrack, t.player == player else { return }
-                self.currentTrack = DockMediaTrackState(
-                    player: t.player,
-                    title: t.title,
-                    artist: t.artist,
-                    album: t.album,
-                    durationSeconds: t.durationSeconds,
-                    positionSeconds: max(0, output),
-                    isPlaying: t.isPlaying
-                )
-            }
-        }
     }
 
     /// Strictly opt-in HTTPS lookup against `lrclib.net/api/get` with redirect guard & RAM cache.
@@ -711,6 +687,13 @@ public final class DockMediaService: ObservableObject {
         }
     }
 
+    private final class DataBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+        func set(_ value: Data) { lock.lock(); data = value; lock.unlock() }
+        func get() -> Data { lock.lock(); let d = data; lock.unlock(); return d }
+    }
+
     nonisolated private static func runOSAScript(_ source: String) async -> String? {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -721,15 +704,32 @@ public final class DockMediaService: ObservableObject {
                 process.standardInput = inputPipe
                 process.standardOutput = outputPipe
                 process.standardError = FileHandle.nullDevice
+
+                let sem = DispatchSemaphore(value: 0)
+                process.terminationHandler = { _ in sem.signal() }
                 do {
                     try process.run()
                     if let data = source.data(using: .utf8) {
                         inputPipe.fileHandleForWriting.write(data)
                     }
                     inputPipe.fileHandleForWriting.closeFile()
-                    process.waitUntilExit()
-                    let outData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-                    let text = String(data: outData, encoding: .utf8)?
+
+                    let outBox = DataBox()
+                    let readGroup = DispatchGroup()
+                    readGroup.enter()
+                    DispatchQueue.global(qos: .utility).async {
+                        outBox.set(outputPipe.fileHandleForReading.readDataToEndOfFile())
+                        readGroup.leave()
+                    }
+
+                    if sem.wait(timeout: .now() + 3.0) == .timedOut {
+                        process.terminate()
+                        _ = readGroup.wait(timeout: .now() + 0.5)
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    _ = readGroup.wait(timeout: .now() + 1.0)
+                    let text = String(data: outBox.get(), encoding: .utf8)?
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     continuation.resume(returning: text)
                 } catch {

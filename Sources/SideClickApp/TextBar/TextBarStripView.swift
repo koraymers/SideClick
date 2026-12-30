@@ -79,7 +79,7 @@ struct TextBarStripView: View {
         .background {
             ZStack {
                 if bt.usesBlur {
-                    TextBarVisualEffectView(
+                    SCVisualEffectView(
                         material: bt.forcedColorScheme == .dark ? .hudWindow : .popover,
                         blendingMode: .behindWindow,
                         state: .active
@@ -676,7 +676,7 @@ private struct TextBarSubmenuHostView: View {
         .background {
             ZStack {
                 if bt.usesBlur {
-                    TextBarVisualEffectView(
+                    SCVisualEffectView(
                         material: bt.forcedColorScheme == .dark ? .hudWindow : .popover,
                         blendingMode: .behindWindow,
                         state: .active

@@ -191,6 +191,7 @@ public final class ConfigStore: @unchecked Sendable {
         decoded.cmdTab.isEnabled = false
         decoded.cmdTab.nativeMode = .off
         decoded.cmdTab.screenRecordingSkipped = false
+        decoded.protectionIndicator.isEnabled = false
         DockPreviewConfigSanitizer.resetUntrustedConsentFlags(&decoded.dockPreview)
         WindowManagerConfigSanitizer.resetUntrustedConsentFlags(&decoded.windowManager)
         return Self.sanitize(decoded)

@@ -103,16 +103,18 @@ public final class DockAXObserverService {
     private var dockElement: AXUIElement?
     private var dockListElement: AXUIElement?
     private var switcherListElement: AXUIElement?
-    private var observer: AXObserver?
-    private var healthTimer: Timer?
-    private var flagsGlobalMonitor: Any?
+    nonisolated(unsafe) private var observer: AXObserver?
+    nonisolated(unsafe) private var healthTimer: Timer?
+    nonisolated(unsafe) private var flagsGlobalMonitor: Any?
+    private var registeredCreatedNotif: Bool = false
+    private var registeredHoverNotif: Bool = false
 
     private var isHoverEnabled: Bool = false
     private var isSwitcherEnhanceEnabled: Bool = false
 
     // Dedicated mouse/scroll-only Dock gesture tap (NEVER subscribes to keyDown/keyUp!)
-    private var gestureTap: CFMachPort?
-    private var gestureRunLoopSource: CFRunLoopSource?
+    nonisolated(unsafe) private var gestureTap: CFMachPort?
+    nonisolated(unsafe) private var gestureRunLoopSource: CFRunLoopSource?
     private var scrollAction: DockScrollAction = .disabled
     private var quickQuitEnabled: Bool = false
     private var lastScrollActionTime: TimeInterval = 0
@@ -120,8 +122,17 @@ public final class DockAXObserverService {
     public init() {}
 
     deinit {
-        MainActor.assumeIsolated {
-            stopAll()
+        healthTimer?.invalidate()
+        if let flagsGlobalMonitor { NSEvent.removeMonitor(flagsGlobalMonitor) }
+        if let gestureRunLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), gestureRunLoopSource, .commonModes)
+        }
+        if let gestureTap {
+            CGEvent.tapEnable(tap: gestureTap, enable: false)
+            CFMachPortInvalidate(gestureTap)
+        }
+        if let observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
     }
 
@@ -291,7 +302,24 @@ public final class DockAXObserverService {
             return
         }
         let pid = dockApp.processIdentifier
-        if pid == dockPID && observer != nil {
+        if pid == dockPID, let obs = observer, let element = dockElement {
+            let refcon = Unmanaged.passUnretained(self).toOpaque()
+            if isSwitcherEnhanceEnabled && !registeredCreatedNotif {
+                if AXObserverAddNotification(obs, element, kAXCreatedNotification as CFString, refcon) == .success {
+                    registeredCreatedNotif = true
+                }
+            } else if !isSwitcherEnhanceEnabled && registeredCreatedNotif {
+                AXObserverRemoveNotification(obs, element, kAXCreatedNotification as CFString)
+                registeredCreatedNotif = false
+            }
+            if isHoverEnabled && !registeredHoverNotif, let list = ensureDockListElement() {
+                if AXObserverAddNotification(obs, list, kAXSelectedChildrenChangedNotification as CFString, refcon) == .success {
+                    registeredHoverNotif = true
+                }
+            } else if !isHoverEnabled && registeredHoverNotif, let list = dockListElement {
+                AXObserverRemoveNotification(obs, list, kAXSelectedChildrenChangedNotification as CFString)
+                registeredHoverNotif = false
+            }
             return
         }
         detachObserver()
@@ -318,15 +346,17 @@ public final class DockAXObserverService {
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
 
         if isSwitcherEnhanceEnabled {
-            AXObserverAddNotification(obs, element, kAXCreatedNotification as CFString, refcon)
+            registeredCreatedNotif = (AXObserverAddNotification(obs, element, kAXCreatedNotification as CFString, refcon) == .success)
         }
         if isHoverEnabled, let list = ensureDockListElement() {
-            AXObserverAddNotification(obs, list, kAXSelectedChildrenChangedNotification as CFString, refcon)
+            registeredHoverNotif = (AXObserverAddNotification(obs, list, kAXSelectedChildrenChangedNotification as CFString, refcon) == .success)
         }
         onDockEdgeOrLayoutChanged?()
     }
 
     private func detachObserver() {
+        registeredCreatedNotif = false
+        registeredHoverNotif = false
         if let obs = observer {
             if let dockElement {
                 AXObserverRemoveNotification(obs, dockElement, kAXCreatedNotification as CFString)

@@ -131,6 +131,16 @@ private struct ShortcutKeyCaptureRepresentable: NSViewRepresentable {
 
     func updateNSView(_ nsView: KeyCaptureNSView, context: Context) {
         nsView.currentComboTitle = currentComboTitle
+        nsView.onRecordingChanged = { active in
+            DispatchQueue.main.async {
+                isRecording = active
+            }
+        }
+        nsView.onShortcutCaptured = { captured in
+            DispatchQueue.main.async {
+                onCapture(captured)
+            }
+        }
         if !isRecording && nsView.isRecording {
             nsView.stopRecording()
         }
@@ -296,6 +306,7 @@ private final class KeyCaptureNSView: NSView {
         }
 
         captureSession.stop()
+        removeFocusObservers()
         isRecording = false
         onRecordingChanged?(false)
 

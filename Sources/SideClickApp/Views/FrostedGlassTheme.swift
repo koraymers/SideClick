@@ -36,31 +36,6 @@ public extension ThemeConfig {
     }
 }
 
-/// Gerçek macOS NSVisualEffectView arkasından bulanıklaştırma (behindWindow frosted glass).
-struct VisualEffectBlurView: NSViewRepresentable {
-    let material: NSVisualEffectView.Material
-    let blendingMode: NSVisualEffectView.BlendingMode
-    let isActive: Bool
-    let appearanceName: NSAppearance.Name?
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = blendingMode
-        view.state = isActive ? .active : .inactive
-        view.isEmphasized = false
-        view.appearance = appearanceName.flatMap { NSAppearance(named: $0) }
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = blendingMode
-        nsView.state = isActive ? .active : .inactive
-        nsView.appearance = appearanceName.flatMap { NSAppearance(named: $0) }
-    }
-}
-
 /// SideClick v2.0 Studio arka planı: Sakin, nötr ve Reduce Transparency uyumlu.
 /// Dekoratif parıltı veya radyal vurgu gradyanı içermez.
 struct FrostedWindowBackground: View {
@@ -99,10 +74,10 @@ struct FrostedWindowBackground: View {
         ZStack {
             if theme.surfaceStyle.usesFrostedBlur && !reduceTransparency && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
                 let intensity = ConfigStore.clampFinite(theme.glassIntensity, to: 0.2...1.0, default: 0.65)
-                VisualEffectBlurView(
+                SCVisualEffectView(
                     material: blurMaterial,
                     blendingMode: .behindWindow,
-                    isActive: true,
+                    state: .active,
                     appearanceName: blurAppearanceName
                 )
                 studioCanvas.opacity(0.68 + intensity * 0.26)
@@ -111,30 +86,5 @@ struct FrostedWindowBackground: View {
             }
         }
         .ignoresSafeArea()
-    }
-}
-
-/// Frosted/Studio kart kenarlığı ve sessiz yüzey katmanı için yardımcı düzenleyici.
-struct FrostedCardModifier: ViewModifier {
-    let theme: ThemeConfig
-    let isHighlighted: Bool
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    func body(content: Content) -> some View {
-        let tokens = SideClickTokens.resolve(theme: theme, colorScheme: colorScheme, contrast: contrast)
-        content
-            .background(isHighlighted ? tokens.accentSoft : tokens.surfaceCard)
-            .clipShape(RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: SideClickTokens.Radius.lg, style: .continuous)
-                    .strokeBorder(isHighlighted ? tokens.accentBorder : tokens.borderSubtle, lineWidth: isHighlighted ? 1.5 : 1)
-            }
-    }
-}
-
-extension View {
-    func frostedCard(theme: ThemeConfig, highlighted: Bool = false) -> some View {
-        modifier(FrostedCardModifier(theme: theme, isHighlighted: highlighted))
     }
 }

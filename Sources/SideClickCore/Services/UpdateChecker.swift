@@ -325,11 +325,33 @@ public enum UpdateChecker {
         }
     }
 
+    private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
+        }
+    }
+
+    private static let defaultSession: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 10
+        cfg.timeoutIntervalForResource = 15
+        cfg.httpShouldSetCookies = false
+        cfg.urlCache = nil
+        return URLSession(configuration: cfg, delegate: NoRedirectDelegate(), delegateQueue: nil)
+    }()
+
     /// GitHub Releases API'sini sorgulayarak güncelleme durumunu döndürür.
     public static func checkLatestRelease(
         currentVersion: String,
-        session: URLSession = .shared
+        session: URLSession? = nil
     ) async -> UpdateCheckResult {
+        let activeSession = session ?? defaultSession
         var request = URLRequest(url: latestReleaseAPIURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.httpMethod = "GET"
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -337,9 +359,20 @@ public enum UpdateChecker {
         request.setValue("SideClick/\(normalizeVersion(currentVersion))", forHTTPHeaderField: "User-Agent")
 
         do {
-            let (data, response) = try await session.data(for: request)
+            let (bytes, response) = try await activeSession.bytes(for: request)
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                 return .failed(L10n.text(.updateErrorNetwork))
+            }
+            if let expected = http.expectedContentLength as Int64?, expected > Int64(maxResponseBytes) {
+                return .failed(L10n.text(.updateErrorNetwork))
+            }
+            var data = Data()
+            data.reserveCapacity(min(Int(max(0, http.expectedContentLength)), maxResponseBytes))
+            for try await byte in bytes {
+                if data.count >= maxResponseBytes {
+                    return .failed(L10n.text(.updateErrorNetwork))
+                }
+                data.append(byte)
             }
             return evaluateReleaseData(data, currentVersion: currentVersion)
         } catch {

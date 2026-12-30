@@ -5,14 +5,13 @@ import SideClickCore
 /// and strict coordination with Preview > Gestures & Snap's Modifier+Drag controller.
 @MainActor
 public final class DragSnapMonitor {
-    private var downMonitor: Any?
-    private var dragMonitor: Any?
-    private var upMonitor: Any?
+    nonisolated(unsafe) private var downMonitor: Any?
+    nonisolated(unsafe) private var dragMonitor: Any?
+    nonisolated(unsafe) private var upMonitor: Any?
     private var isRunning: Bool = false
 
     private var activeWindow: WMWindowRef?
     private var startCursor: CGPoint = .zero
-    private var startFrame: CGRect = .zero
     private var hasDraggedEnough: Bool = false
     private var didUnsnapRestore: Bool = false
     private var currentMatch: SnapEdgeMatch?
@@ -48,9 +47,9 @@ public final class DragSnapMonitor {
     }
 
     deinit {
-        MainActor.assumeIsolated {
-            stop()
-        }
+        if let downMonitor { NSEvent.removeMonitor(downMonitor) }
+        if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }
+        if let upMonitor { NSEvent.removeMonitor(upMonitor) }
     }
 
     public func sync(shouldRun: Bool) {
@@ -100,7 +99,6 @@ public final class DragSnapMonitor {
         }
         activeWindow = win
         startCursor = cursor
-        startFrame = win.frameAppKit
         hasDraggedEnough = false
         didUnsnapRestore = false
     }

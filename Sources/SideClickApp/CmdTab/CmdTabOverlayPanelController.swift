@@ -279,13 +279,14 @@ public final class CmdTabOverlayPanelController {
             borderView = created
         }
 
-        imageView.frame = NSRect(origin: .zero, size: targetBounds.size)
-        imageView.image = NSImage(cgImage: image, size: targetBounds.size)
-        borderView.frame = NSRect(origin: .zero, size: targetBounds.size)
+        let targetBoundsAppKit = DockCoordinateSpace.quartzToAppKit(rect: targetBounds)
+        imageView.frame = NSRect(origin: .zero, size: targetBoundsAppKit.size)
+        imageView.image = NSImage(cgImage: image, size: targetBoundsAppKit.size)
+        borderView.frame = NSRect(origin: .zero, size: targetBoundsAppKit.size)
         borderView.borderColor = accentColor.withAlphaComponent(0.50)
 
         let wasVisible = panel.isVisible
-        panel.setFrame(targetBounds, display: true)
+        panel.setFrame(targetBoundsAppKit, display: true)
         if let hudPanel, hudPanel.isVisible {
             panel.order(.below, relativeTo: hudPanel.windowNumber)
         } else {
@@ -424,7 +425,8 @@ public final class CmdTabOverlayPanelController {
             return NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens.first
         case .active:
             if let anchorBounds, anchorBounds.width > 0 {
-                let center = CGPoint(x: anchorBounds.midX, y: anchorBounds.midY)
+                let appKitAnchor = DockCoordinateSpace.quartzToAppKit(rect: anchorBounds)
+                let center = CGPoint(x: appKitAnchor.midX, y: appKitAnchor.midY)
                 if let match = NSScreen.screens.first(where: { $0.frame.contains(center) }) {
                     return match
                 }

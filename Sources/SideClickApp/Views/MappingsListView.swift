@@ -131,6 +131,12 @@ struct MappingsListView: View {
             }
         }
         .clipped()
+        .onAppear {
+            appState.isButtonsWorkspaceVisible = true
+        }
+        .onDisappear {
+            appState.isButtonsWorkspaceVisible = false
+        }
         .task(id: isAppDrawerOpen) {
             guard isAppDrawerOpen else {
                 showColdLoadingIndicator = false

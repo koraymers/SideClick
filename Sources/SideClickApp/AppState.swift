@@ -85,111 +85,6 @@ public enum AutomationsSubtab: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-public enum PointAndScrollSubtab: String, CaseIterable, Identifiable, Sendable {
-    case scrolling
-    case pointer
-    public var id: String { rawValue }
-    public var title: String {
-        switch self {
-        case .scrolling: return StudioV2Strings.text(.scrollingSection)
-        case .pointer: return StudioV2Strings.text(.pointingSection)
-        }
-    }
-}
-
-public enum FocusAndShieldSubtab: String, CaseIterable, Identifiable, Sendable {
-    case hoverToFocus
-    case exceptions
-    case protectionIndicator
-    public var id: String { rawValue }
-    public var title: String {
-        switch self {
-        case .hoverToFocus: return L10n.text(.tabHoverToFocus)
-        case .exceptions: return L10n.text(.tabExceptions)
-        case .protectionIndicator: return ProtectionIndicatorStrings.text(.tabTitle)
-        }
-    }
-}
-
-public enum StudioSettingsSubtab: String, CaseIterable, Identifiable, Sendable {
-    case general
-    case devices
-    case permissions
-    public var id: String { rawValue }
-    public var title: String {
-        switch self {
-        case .general: return L10n.text(.tabGeneral)
-        case .devices: return DevicesStrings.text(.tabDevices)
-        case .permissions: return L10n.text(.tabPermissions)
-        }
-    }
-}
-
-public enum SettingsTab: String, CaseIterable, Identifiable {
-    case mappings
-    case gestures
-    case macros
-    case appWheel
-    case scroll
-    case pointer
-    case devices
-    case hoverToFocus
-    case exceptions
-    case protectionIndicator
-    case monitor
-    case permissions
-    case general
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .mappings: return L10n.text(.tabMappings)
-        case .gestures: return GesturesStrings.text(.tabTitle)
-        case .macros: return MacrosStrings.text(.tabMacros)
-        case .appWheel: return L10n.text(.tabAppWheel)
-        case .scroll: return L10n.text(.tabScroll)
-        case .pointer: return PointerStrings.text(.tabPointer)
-        case .devices: return DevicesStrings.text(.tabDevices)
-        case .hoverToFocus: return L10n.text(.tabHoverToFocus)
-        case .exceptions: return L10n.text(.tabExceptions)
-        case .protectionIndicator: return ProtectionIndicatorStrings.text(.tabTitle)
-        case .monitor: return L10n.text(.tabMonitor)
-        case .permissions: return L10n.text(.tabPermissions)
-        case .general: return L10n.text(.tabGeneral)
-        }
-    }
-
-    public var workspace: StudioWorkspace {
-        switch self {
-        case .mappings: return .buttons
-        case .scroll, .pointer, .monitor: return .pointAndScroll
-        case .appWheel: return .appWheel
-        case .gestures, .macros: return .automations
-        case .hoverToFocus, .exceptions, .protectionIndicator: return .focusAndShield
-        case .devices, .permissions, .general: return .settings
-        }
-    }
-
-    public var iconName: String {
-        switch self {
-        case .mappings: return "computermouse"
-        case .gestures: return "hand.draw"
-        case .macros: return "bolt.horizontal.circle"
-        case .appWheel: return "dial.medium.fill"
-        case .scroll: return "waveform.path"
-        case .pointer: return "cursorarrow.motionlines"
-        case .devices: return "computermouse.fill"
-        case .hoverToFocus: return "macwindow.on.rectangle"
-        case .exceptions: return "app.badge.checkmark"
-        case .protectionIndicator: return "eye.slash.circle"
-        case .monitor: return "waveform.path.ecg"
-        case .permissions: return "lock.shield"
-        case .general: return "gearshape"
-        }
-    }
-}
-
 /// Uygulamanın merkezi durumu; UI ile EventTapManager / ScrollEngine / ActiveAppObserver / ConfigStore köprüsü.
 @MainActor
 public final class AppState: ObservableObject {
@@ -197,64 +92,8 @@ public final class AppState: ObservableObject {
     @Published public var permissionStatus: PermissionStatus
     @Published public var tapState: EventTapState = .stopped
     @Published public var tapHealthStatus: TapHealthStatus = .stopped
-    @Published public var selectedTab: SettingsTab = .mappings {
-        didSet {
-            guard !isSyncingWorkspace else { return }
-            isSyncingWorkspace = true
-            selectedWorkspace = selectedTab.workspace
-            switch selectedTab {
-            case .gestures: automationsSubtab = .gestures
-            case .macros: automationsSubtab = .macros
-            case .scroll: pointAndScrollSubtab = .scrolling
-            case .pointer: pointAndScrollSubtab = .pointer
-            case .hoverToFocus: focusAndShieldSubtab = .hoverToFocus
-            case .exceptions: focusAndShieldSubtab = .exceptions
-            case .protectionIndicator: focusAndShieldSubtab = .protectionIndicator
-            case .general: settingsSubtab = .general
-            case .devices: settingsSubtab = .devices
-            case .permissions: settingsSubtab = .permissions
-            default: break
-            }
-            isSyncingWorkspace = false
-        }
-    }
-    @Published public var selectedWorkspace: StudioWorkspace = .buttons {
-        didSet {
-            guard !isSyncingWorkspace else { return }
-            isSyncingWorkspace = true
-            switch selectedWorkspace {
-            case .buttons: selectedTab = .mappings
-            case .pointAndScroll: selectedTab = (pointAndScrollSubtab == .scrolling ? .scroll : .pointer)
-            case .appWheel: selectedTab = .appWheel
-            case .windowManager: break
-            case .cmdTab: break
-            case .dockPreview: break
-            case .automations: selectedTab = (automationsSubtab == .gestures ? .gestures : .macros)
-            case .focusAndShield:
-                switch focusAndShieldSubtab {
-                case .hoverToFocus: selectedTab = .hoverToFocus
-                case .exceptions: selectedTab = .exceptions
-                case .protectionIndicator: selectedTab = .protectionIndicator
-                }
-            case .macConsole:
-                break
-            case .textBar:
-                break
-            case .settings:
-                switch settingsSubtab {
-                case .general: selectedTab = .general
-                case .devices: selectedTab = .devices
-                case .permissions: selectedTab = .permissions
-                }
-            }
-            isSyncingWorkspace = false
-        }
-    }
+    @Published public var selectedWorkspace: StudioWorkspace = .buttons
     @Published public var automationsSubtab: AutomationsSubtab = .gestures
-    @Published public var pointAndScrollSubtab: PointAndScrollSubtab = .scrolling
-    @Published public var focusAndShieldSubtab: FocusAndShieldSubtab = .hoverToFocus
-    @Published public var settingsSubtab: StudioSettingsSubtab = .general
-    private var isSyncingWorkspace: Bool = false
     @Published public var isCapturingButton: Bool = false
     @Published public var capturedTrigger: MouseTrigger?
     @Published public var lastTriggeredMapping: ButtonMapping?
@@ -266,6 +105,8 @@ public final class AppState: ObservableObject {
     }
     @Published public var showOnboarding: Bool
     @Published public var languageRenderToken: UUID = UUID()
+    public var didHandleInitialLaunchVisibility: Bool = false
+    public var isButtonsWorkspaceVisible: Bool = false
 
     // Canlı Monitör ve Ön Plan Uygulaması (Mos Monitor)
     @Published public var frontmostApp: FrontmostAppInfo
@@ -273,7 +114,6 @@ public final class AppState: ObservableObject {
     @Published public var monitorEntries: [MouseMonitorEntry] = []
     @Published public var isMonitorPaused: Bool = false
     @Published public var monitorOpenRequestCount: Int = 0
-    @Published public var scrollToAboutContactToken: Int = 0
     @Published public var livePressedButtons: Set<Int> = []
     @Published public var isCheckingForUpdates: Bool = false
     @Published public private(set) var installedApplications: [FrontmostAppInfo] = []
@@ -285,7 +125,6 @@ public final class AppState: ObservableObject {
     @Published public var detectedPrimaryMouse: DetectedMouseHardware?
     @Published public var sessionDiscoveredButtons: Set<Int> = []
     @Published public var selectedProfileBundleId: String? = nil
-    @Published public var watchedDevices: [DeviceIdentity] = []
 
     /// Bağlı tüm harici farelerin desteklediği birleşik 0-tabanlı buton kümesi (`nil` = şu an harici fare bağlı değil).
     public var combinedDetectedButtons: Set<Int>? {
@@ -311,7 +150,6 @@ public final class AppState: ObservableObject {
     public let pointerControlManager: PointerControlManager
     public let gestureCompassHUDController: GestureCompassHUDController
     public let macroExecutionEngine: MacroExecutionEngine
-    public let iohidDeviceWatcher: IOHIDDeviceWatcher
     public let logitechController: LogitechOptionalController
     public let protectionIndicatorRuntime: ProtectionOverrideRuntime
     public let menuBarHoverRuntime: MenuBarHoverRuntime
@@ -338,7 +176,7 @@ public final class AppState: ObservableObject {
     private let maxScrollSamples = 120
     private let maxMonitorEntries = 80
 
-    public init(configStore: ConfigStore = ConfigStore()) {
+    public init(configStore: ConfigStore = ConfigStore(), startLiveRuntimes: Bool = true) {
         self.configStore = configStore
         let loaded = configStore.load()
         AppLanguage.setOverride(loaded.theme.languageOverride)
@@ -367,7 +205,6 @@ public final class AppState: ObservableObject {
         self.pointerControlManager = PointerControlManager()
         self.gestureCompassHUDController = GestureCompassHUDController()
         self.macroExecutionEngine = MacroExecutionEngine()
-        self.iohidDeviceWatcher = IOHIDDeviceWatcher()
         self.logitechController = LogitechOptionalController(config: loaded.logitechOptional)
         self.protectionIndicatorRuntime = ProtectionOverrideRuntime()
         self.menuBarHoverRuntime = MenuBarHoverRuntime()
@@ -379,18 +216,13 @@ public final class AppState: ObservableObject {
         self.dockPreviewRuntime = DockPreviewRuntime()
         self.windowManagerRuntime = WindowManagerRuntime()
 
-        configureCallbacks()
-        self.mouseHardwareDetector.startMonitoring()
-        self.detectedMice = self.mouseHardwareDetector.detectedMice
-        self.detectedPrimaryMouse = self.mouseHardwareDetector.primaryMouse
-        self.iohidDeviceWatcher.onDevicesChanged = { [weak self] devices in
-            Task { @MainActor in
-                self?.watchedDevices = devices
-            }
+        if startLiveRuntimes {
+            configureCallbacks()
+            self.mouseHardwareDetector.startMonitoring()
+            self.detectedMice = self.mouseHardwareDetector.detectedMice
+            self.detectedPrimaryMouse = self.mouseHardwareDetector.primaryMouse
+            self.menuBarController.attach(to: self)
         }
-        self.iohidDeviceWatcher.start()
-        self.watchedDevices = self.iohidDeviceWatcher.detectedDevices
-        self.menuBarController.attach(to: self)
         self.textBarRuntime.attach(
             configProvider: { [weak self] in self?.config ?? AppConfig() },
             configUpdater: { [weak self] mutate in
@@ -474,26 +306,28 @@ public final class AppState: ObservableObject {
                 return CmdTabWindowActionExecutor.close(item: target)
             }
         )
-        _ = globalHotkeyManager.register(loaded.pauseHotkey)
-        syncAppWheelHotkey()
-        syncTextBarHotkeys()
-        syncCmdTabHotkeys()
-        syncDynamicWheelWatchers()
-        startEngineIfPermitted()
-        startPermissionPolling()
-        observeAppActivation()
+        if startLiveRuntimes {
+            _ = globalHotkeyManager.register(loaded.pauseHotkey)
+            syncAppWheelHotkey()
+            syncTextBarHotkeys()
+            syncCmdTabHotkeys()
+            syncDynamicWheelWatchers()
+            startEngineIfPermitted()
+            startPermissionPolling()
+            observeAppActivation()
 
-        // Soğuk açılışta TCC oturumu birkaç yüz milisaniye geç yanıt verirse izinleri hemen yeniden doğrula.
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(350))
-            self?.refreshPermissions()
-        }
-
-        // Kullanıcı ayarı açıksa her açılışta sessizce GitHub Releases güncelleme kontrolü yap.
-        if loaded.checkForUpdatesOnLaunch {
+            // Soğuk açılışta TCC oturumu birkaç yüz milisaniye geç yanıt verirse izinleri hemen yeniden doğrula.
             Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(1500))
-                self?.checkForUpdates(userInitiated: false)
+                try? await Task.sleep(for: .milliseconds(350))
+                self?.refreshPermissions()
+            }
+
+            // Kullanıcı ayarı açıksa her açılışta sessizce GitHub Releases güncelleme kontrolü yap.
+            if loaded.checkForUpdatesOnLaunch {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(1500))
+                    self?.checkForUpdates(userInitiated: false)
+                }
             }
         }
     }
@@ -513,14 +347,10 @@ public final class AppState: ObservableObject {
     public func completeOnboarding() {
         UserDefaults.standard.set(true, forKey: Self.onboardingCompletedKey)
         didStartInteractiveOnboarding = false
-        selectedTab = .mappings
+        selectedWorkspace = .buttons
         showOnboarding = false
         syncDynamicWheelWatchers()
         startEngineIfPermitted()
-    }
-
-    public func beginInteractiveOnboarding() {
-        didStartInteractiveOnboarding = true
     }
 
     public func reopenOnboarding() {
@@ -551,7 +381,6 @@ public final class AppState: ObservableObject {
         }
         globalHotkeyManager.unregisterAll()
         mouseHardwareDetector.stopMonitoring()
-        iohidDeviceWatcher.stop()
         clipboardHistoryManager.stopMonitoring()
         downloadsWatcher.stopWatching()
         radialLauncherController.cancelAndClose()
@@ -617,7 +446,9 @@ public final class AppState: ObservableObject {
     private func configureCallbacks() {
         eventTapManager.onStateChanged = { [weak self] newState in
             Task { @MainActor in
-                self?.tapState = newState
+                guard let self else { return }
+                self.tapState = newState
+                self.syncPermissionPollingState()
             }
         }
 
@@ -922,40 +753,60 @@ public final class AppState: ObservableObject {
             // Kullanıcı aktif olarak sihirbaza başlamadıysa ve izinler zaten verildiyse onboarding'i otomatik kapat.
             if showOnboarding && !didStartInteractiveOnboarding {
                 showOnboarding = false
-                selectedTab = .mappings
+                selectedWorkspace = .buttons
             }
             if tapState != .running {
                 startEngineIfPermitted()
             }
-            if !wasGranted && selectedTab == .permissions && selectedWorkspace == .settings {
-                selectedTab = .mappings
+            if !wasGranted && selectedWorkspace == .settings {
+                selectedWorkspace = .buttons
             }
         } else if tapState == .running {
             eventTapManager.stop()
         }
+        syncPermissionPollingState()
     }
 
     public func startEngineIfPermitted() {
         permissionStatus = PermissionManager.currentStatus()
         guard permissionStatus.minimumGranted else {
             eventTapManager.stop()
+            syncPermissionPollingState()
             return
         }
         eventTapManager.updateConfig(config)
         _ = eventTapManager.start()
+        syncPermissionPollingState()
+    }
+
+    private func syncPermissionPollingState() {
+        let needsPolling = showOnboarding || !permissionStatus.minimumGranted || tapState != .running
+        if needsPolling {
+            if permissionPollTask == nil {
+                startPermissionPolling()
+            }
+        } else {
+            permissionPollTask?.cancel()
+            permissionPollTask = nil
+        }
     }
 
     private func startPermissionPolling() {
         permissionPollTask?.cancel()
         permissionPollTask = Task { [weak self] in
             while !Task.isCancelled {
-                let intervalSeconds: Double = (self?.showOnboarding == true) ? 0.8 : 2.0
+                guard let self else { break }
+                if !self.showOnboarding && self.permissionStatus.minimumGranted && self.tapState == .running {
+                    break
+                }
+                let intervalSeconds: Double = self.showOnboarding ? 0.8 : 2.0
                 try? await Task.sleep(for: .seconds(intervalSeconds))
-                guard !Task.isCancelled, let self else { break }
+                guard !Task.isCancelled else { break }
                 if self.showOnboarding || !self.permissionStatus.minimumGranted || self.tapState != .running {
                     self.refreshPermissions()
                 }
             }
+            self?.permissionPollTask = nil
         }
     }
 
@@ -979,10 +830,6 @@ public final class AppState: ObservableObject {
             }
         }
 
-        if let observer = reopenSettingsObserver {
-            NotificationCenter.default.removeObserver(observer)
-            reopenSettingsObserver = nil
-        }
         reopenSettingsObserver = NotificationCenter.default.addObserver(
             forName: .sideClickReopenSettingsRequested,
             object: nil,
@@ -1008,12 +855,13 @@ public final class AppState: ObservableObject {
     }
 
     private func recordLiveMouseButtonActivity(buttonNumber: Int, isPressed: Bool) {
+        if isPressed && MouseButtonLabel.isRemappable(buttonNumber) {
+            sessionDiscoveredButtons.insert(buttonNumber)
+        }
+        guard isButtonsWorkspaceVisible else { return }
         livePulseTasks[buttonNumber]?.cancel()
         if isPressed {
             livePressedButtons.insert(buttonNumber)
-            if MouseButtonLabel.isRemappable(buttonNumber) {
-                sessionDiscoveredButtons.insert(buttonNumber)
-            }
             // Güvenlik zaman aşımı: mouseUp kaybolsa dahi parlama 1.5sn içinde temizlenir.
             livePulseTasks[buttonNumber] = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(1500))
@@ -1081,29 +929,11 @@ public final class AppState: ObservableObject {
         persistAndSync()
     }
 
-    public func setShowPreferencesOnLaunch(_ show: Bool) {
-        guard config.showPreferencesOnLaunch != show else { return }
-        config.showPreferencesOnLaunch = show
-        persistAndSync()
-    }
-
-    public func setCheckForUpdatesOnLaunch(_ enabled: Bool) {
-        guard config.checkForUpdatesOnLaunch != enabled else { return }
-        config.checkForUpdatesOnLaunch = enabled
-        persistAndSync()
-    }
-
-    public func setMenuBarRightClickAction(_ action: MenuBarRightClickAction) {
-        guard config.menuBarRightClickAction != action else { return }
-        config.menuBarRightClickAction = action
-        persistAndSync()
-    }
-
     public func openCustomizeForFrontmostApp() {
         let bundleId = (frontmostApp.bundleIdentifier ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !bundleId.isEmpty, bundleId != Bundle.main.bundleIdentifier else {
             selectedProfileBundleId = nil
-            selectedTab = .mappings
+            selectedWorkspace = .buttons
             openSettingsWindow()
             return
         }
@@ -1113,7 +943,7 @@ public final class AppState: ObservableObject {
             persistAndSync()
         }
         selectedProfileBundleId = bundleId
-        selectedTab = .mappings
+        selectedWorkspace = .buttons
         openSettingsWindow()
     }
 
@@ -1254,16 +1084,6 @@ public final class AppState: ObservableObject {
         }
     }
 
-    @discardableResult
-    public func setPauseHotkey(_ combo: KeyCombo?) -> Bool {
-        if let combo, !GlobalHotkeyManager.isValidGlobalHotkey(combo) {
-            return false
-        }
-        config.pauseHotkey = combo
-        persistAndSync()
-        return true
-    }
-
     // MARK: - Mapping Mutations
 
     public func togglePaused() {
@@ -1317,15 +1137,6 @@ public final class AppState: ObservableObject {
         persistAndSync()
     }
 
-    public func applyPreset(_ preset: MappingPreset) {
-        config.mappings = preset.mappings
-        config.isPaused = false
-        persistAndSync()
-        startEngineIfPermitted()
-        statusMessage = L10n.presetApplied(preset.title)
-        showHudIfEnabled(.mappingPresetApplied(preset))
-    }
-
     public func applyScrollPreset(_ preset: ScrollPreset) {
         updateScrollConfig { scroll in
             preset.apply(to: &scroll)
@@ -1345,12 +1156,6 @@ public final class AppState: ObservableObject {
         AppLanguage.setOverride(language)
         languageRenderToken = UUID()
         persistAndSync()
-    }
-
-    /// macOS'a tanımlı varsayılan Mail uygulamasını To: koray.mers@outlook.com ile açar.
-    public func openDirectEmailToDeveloper() {
-        guard let url = DeveloperContact.directEmailURL(subject: "SideClick Feedback") else { return }
-        NSWorkspace.shared.open(url)
     }
 
     /// Aynı tuş+modifiye kombinasyonunda etkin olan çakışan kuralın (veya Orta Tık App Wheel anahtarının) adını döndürür.
@@ -1637,38 +1442,8 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func addRunningAppToWheel(_ app: FrontmostAppInfo) {
-        let item = RadialWheelItem(
-            kind: .application,
-            displayName: app.appName,
-            bundleIdentifier: app.bundleIdentifier,
-            path: app.bundlePath
-        )
-        addRadialItem(item)
-    }
-
-    public func updateRadialItem(_ item: RadialWheelItem) {
-        guard let idx = config.radialLauncher.items.firstIndex(where: { $0.id == item.id }) else { return }
-        config.radialLauncher.items[idx] = item
-        persistAndSync()
-    }
-
     public func removeRadialItem(id: UUID) {
         config.radialLauncher.items.removeAll { $0.id == id }
-        persistAndSync()
-    }
-
-    public func moveRadialItem(id: UUID, offset: Int) {
-        guard let currentIndex = config.radialLauncher.items.firstIndex(where: { $0.id == id }) else { return }
-        let targetIndex = max(0, min(config.radialLauncher.items.count - 1, currentIndex + offset))
-        guard targetIndex != currentIndex else { return }
-        let item = config.radialLauncher.items.remove(at: currentIndex)
-        config.radialLauncher.items.insert(item, at: targetIndex)
-        persistAndSync()
-    }
-
-    public func resetRadialDefaults() {
-        config.radialLauncher.items = RadialLauncherConfig.defaultPoCItems()
         persistAndSync()
     }
 
@@ -1688,41 +1463,6 @@ public final class AppState: ObservableObject {
         } else {
             persistAndSync()
         }
-    }
-
-    public func addHoverExcludedApp(bundleIdentifier: String) {
-        let trimmed = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let exists = config.hoverToFocus.excludedBundleIds.contains {
-            $0.caseInsensitiveCompare(trimmed) == .orderedSame
-        }
-        guard !exists else { return }
-        config.hoverToFocus.excludedBundleIds.append(trimmed)
-        persistAndSync()
-    }
-
-    public func removeHoverExcludedApp(bundleIdentifier: String) {
-        config.hoverToFocus.excludedBundleIds.removeAll {
-            $0.caseInsensitiveCompare(bundleIdentifier) == .orderedSame
-        }
-        persistAndSync()
-    }
-
-    public func pickHoverExcludedAppWithPanel() {
-        let panel = NSOpenPanel()
-        panel.title = L10n.text(.statusPickAppTitle)
-        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-        panel.allowedContentTypes = [.application]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let bundle = Bundle(url: url), let bid = bundle.bundleIdentifier else {
-            statusMessage = L10n.text(.statusAppBundleError)
-            return
-        }
-        addHoverExcludedApp(bundleIdentifier: bid)
     }
 
     public func updateDynamicWheelModes(_ mutate: (inout AppWheelDynamicModesConfig) -> Void) {
@@ -1745,14 +1485,16 @@ public final class AppState: ObservableObject {
     private func syncDynamicWheelWatchers() {
         let dyn = config.appWheelDynamicModes
         let wheelActive = !config.isPaused && !showOnboarding && config.radialLauncher.isEnabled
+        let pasteWidgetNeedsClipboard = !config.isPaused && !showOnboarding && config.textBar.isEnabled
+        let clipboardNeeded = (wheelActive && dyn.clipboardRingEnabled) || pasteWidgetNeedsClipboard
 
         clipboardHistoryManager.maxItems = dyn.clipboardMaxItems
-        if wheelActive && dyn.clipboardRingEnabled {
+        if clipboardNeeded {
             clipboardHistoryManager.startMonitoring()
             clipboardEntries = clipboardHistoryManager.entries
         } else {
             clipboardHistoryManager.stopMonitoring()
-            if !dyn.clipboardRingEnabled {
+            if !dyn.clipboardRingEnabled && !pasteWidgetNeedsClipboard {
                 clipboardHistoryManager.clear()
                 clipboardEntries = []
             }
@@ -1854,10 +1596,15 @@ public final class AppState: ObservableObject {
         syncWindowManagerHotkeys()
     }
 
-    public func updateWindowManagerConfig(_ mutate: (inout WindowManagerConfig) -> Void) {
+    public func updateWindowManagerConfig(debounceSave: Bool = false, _ mutate: (inout WindowManagerConfig) -> Void) {
         mutate(&config.windowManager)
         config.windowManager = WindowManagerConfigSanitizer.sanitize(config.windowManager)
-        persistAndSync()
+        if debounceSave {
+            windowManagerRuntime.syncConfiguration()
+            scheduleDebouncedSave()
+        } else {
+            persistAndSync()
+        }
     }
 
     public func resetWindowManagerToDefaults() {
@@ -1891,10 +1638,15 @@ public final class AppState: ObservableObject {
         )
     }
 
-    public func updateDockPreviewConfig(_ mutate: (inout DockPreviewConfig) -> Void) {
+    public func updateDockPreviewConfig(debounceSave: Bool = false, _ mutate: (inout DockPreviewConfig) -> Void) {
         mutate(&config.dockPreview)
         config.dockPreview = DockPreviewConfigSanitizer.sanitize(config.dockPreview)
-        persistAndSync()
+        if debounceSave {
+            dockPreviewRuntime.syncConfiguration()
+            scheduleDebouncedSave()
+        } else {
+            persistAndSync()
+        }
     }
 
     public func resetDockPreviewToDefaults() {
@@ -1902,10 +1654,15 @@ public final class AppState: ObservableObject {
         persistAndSync()
     }
 
-    public func updateCmdTabConfig(_ mutate: (inout CmdTabConfig) -> Void) {
+    public func updateCmdTabConfig(debounceSave: Bool = false, _ mutate: (inout CmdTabConfig) -> Void) {
         mutate(&config.cmdTab)
         config.cmdTab = CmdTabConfigSanitizer.sanitize(config.cmdTab)
-        persistAndSync()
+        if debounceSave {
+            cmdTabRuntime.syncConfiguration()
+            scheduleDebouncedSave()
+        } else {
+            persistAndSync()
+        }
     }
 
     public func resetCmdTabToDefaults() {
@@ -1930,10 +1687,16 @@ public final class AppState: ObservableObject {
         globalHotkeyManager.registerCmdTabHotkeys(slots)
     }
 
-    public func updateTextBarConfig(_ mutate: (inout TextBarConfig) -> Void) {
+    public func updateTextBarConfig(debounceSave: Bool = false, _ mutate: (inout TextBarConfig) -> Void) {
         mutate(&config.textBar)
         config.textBar = TextBarSanitizer.sanitize(config.textBar)
-        persistAndSync()
+        if debounceSave {
+            textBarRuntime.syncConfiguration()
+            syncDynamicWheelWatchers()
+            scheduleDebouncedSave()
+        } else {
+            persistAndSync()
+        }
     }
 
     private func syncTextBarHotkeys() {
@@ -2004,18 +1767,6 @@ public final class AppState: ObservableObject {
         Task { await macroExecutionEngine.cancelActiveMacro() }
     }
 
-    public func resetMacrosToDefaults() {
-        config.macros = MacroConfig()
-        Task { await macroExecutionEngine.cancelActiveMacro() }
-        persistAndSync()
-    }
-
-    public func updateAppWheel2(_ mutate: (inout AppWheel2Config) -> Void) {
-        mutate(&config.appWheel2)
-        config.appWheel2 = config.appWheel2.sanitized()
-        persistAndSync()
-    }
-
     public func grantDownloadsPermissionInline() {
         let state = permissionCoordinator.requestDownloadsPermission()
         if state == .granted {
@@ -2026,58 +1777,15 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func updateDeviceProfiles(_ mutate: (inout DeviceProfilesConfig) -> Void) {
-        mutate(&config.deviceProfiles)
-        persistAndSync()
-    }
-
-    public func resetDeviceProfilesToDefaults() {
-        config.deviceProfiles = DeviceProfilesConfig()
-        persistAndSync()
-    }
-
-    public func updateAdvancedScroll(_ mutate: (inout AdvancedScrollConfig) -> Void) {
-        mutate(&config.advancedScroll)
-        config.advancedScroll = config.advancedScroll.sanitized()
-        persistAndSync()
-    }
-
-    public func updateHorizontalTilt(_ mutate: (inout HorizontalTiltConfig) -> Void) {
-        mutate(&config.horizontalTilt)
-        config.horizontalTilt = config.horizontalTilt.sanitized()
-        persistAndSync()
-    }
-
-    public func updateScreenEdgeScroll(_ mutate: (inout ScreenEdgeScrollConfig) -> Void) {
-        mutate(&config.screenEdgeScroll)
-        config.screenEdgeScroll = config.screenEdgeScroll.sanitized()
-        persistAndSync()
-    }
-
-    public func resetAdvancedScrollAndEdgeDefaults() {
-        config.advancedScroll = AdvancedScrollConfig()
-        config.horizontalTilt = HorizontalTiltConfig()
-        config.screenEdgeScroll = ScreenEdgeScrollConfig()
-        persistAndSync()
-    }
-
     public func rescanMouseHardware() {
         let scanned = mouseHardwareDetector.refreshNow()
         detectedMice = scanned
         detectedPrimaryMouse = scanned.first
-        iohidDeviceWatcher.stop()
-        iohidDeviceWatcher.start()
-        watchedDevices = iohidDeviceWatcher.detectedDevices
     }
 
     public func updateLogitechOptional(_ mutate: (inout LogitechOptionalConfig) -> Void) {
         mutate(&config.logitechOptional)
         config.logitechOptional = config.logitechOptional.sanitized()
-        persistAndSync()
-    }
-
-    public func resetLogitechOptionalToDefaults() {
-        config.logitechOptional = LogitechOptionalConfig()
         persistAndSync()
     }
 
@@ -2087,59 +1795,11 @@ public final class AppState: ObservableObject {
         persistAndSync()
     }
 
-    public func addTrustedProtectionAppWithPanel() {
-        let panel = NSOpenPanel()
-        panel.title = ProtectionIndicatorStrings.text(.addAppButton)
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-        guard panel.runModal() == .OK,
-              let url = panel.url,
-              let bundle = Bundle(url: url),
-              let bundleID = bundle.bundleIdentifier,
-              !bundleID.isEmpty else {
-            return
-        }
-        updateProtectionIndicator { cfg in
-            if !cfg.trustedClientIDs.contains(bundleID) {
-                cfg.trustedClientIDs.append(bundleID)
-            }
-        }
-        protectionIndicatorRuntime.setTrusted(true, for: bundleID, config: config.protectionIndicator)
-    }
-
-    public func setTrustedProtectionApp(_ isTrusted: Bool, id: String) {
-        updateProtectionIndicator { cfg in
-            if isTrusted {
-                if !cfg.trustedClientIDs.contains(id) {
-                    cfg.trustedClientIDs.append(id)
-                }
-            } else {
-                cfg.trustedClientIDs.removeAll { $0 == id }
-            }
-        }
-        protectionIndicatorRuntime.setTrusted(isTrusted, for: id, config: config.protectionIndicator)
-    }
-
-    public func removeTrustedProtectionApp(id: String) {
-        updateProtectionIndicator { cfg in
-            cfg.trustedClientIDs.removeAll { $0 == id }
-        }
-        protectionIndicatorRuntime.setTrusted(false, for: id, config: config.protectionIndicator)
-    }
-
     public func restoreProtectionIndicatorDefaults() {
         _ = protectionIndicatorRuntime.restoreMacOSDefaults()
         config.protectionIndicator = ProtectionIndicatorConfig()
         persistAndSync()
         statusMessage = ProtectionIndicatorStrings.text(.restoreSuccessNotice)
-    }
-
-    public func resetProtectionIndicatorToDefaults() {
-        _ = protectionIndicatorRuntime.restoreMacOSDefaults()
-        config.protectionIndicator = ProtectionIndicatorConfig()
-        persistAndSync()
     }
 
     public func refreshMenuBarHoverState() {
@@ -2195,65 +1855,6 @@ public final class AppState: ObservableObject {
 
     public func openMenuBarHoverPrivacySettings() {
         menuBarHoverRuntime.openPrivacySettings()
-    }
-
-    public func exportBackupWithPanel(scope: BackupExportScope) {
-        let panel = NSSavePanel()
-        panel.title = BackupStrings.text(.exportFullBackup)
-        panel.nameFieldStringValue = "sideclick-\(scope.rawValue).\(SideClickBackupEnvelope.fileExtension)"
-        panel.allowedContentTypes = [.json]
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let data = try SideClickBackupCodec.exportBackup(
-                from: config,
-                scope: scope,
-                appVersion: Self.currentAppVersion
-            )
-            try data.write(to: url, options: [.atomic])
-            statusMessage = L10n.exportedFile(url.lastPathComponent)
-        } catch {
-            statusMessage = error.localizedDescription
-        }
-    }
-
-    public func importBackupWithPanel() {
-        let panel = NSOpenPanel()
-        panel.title = BackupStrings.text(.importBackup)
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let data = try configStore.readBoundedData(from: url)
-            let inspection = try SideClickBackupCodec.inspectImport(from: data)
-            var confirmed = !inspection.requiresExplicitConfirmation
-            if inspection.requiresExplicitConfirmation {
-                let alert = NSAlert()
-                alert.alertStyle = .warning
-                alert.messageText = BackupStrings.text(.reviewSensitiveActionsTitle)
-                let details = inspection.dangerousFindings
-                    .prefix(8)
-                    .map { "• \($0.kind.title): \($0.sourceLabel)" }
-                    .joined(separator: "\n")
-                alert.informativeText = "\(BackupStrings.text(.reviewSensitiveActionsMessage))\n\n\(details)"
-                alert.addButton(withTitle: BackupStrings.text(.importAnyway))
-                alert.addButton(withTitle: BackupStrings.text(.cancelImport))
-                NSApp.activate(ignoringOtherApps: true)
-                confirmed = (alert.runModal() == .alertFirstButtonReturn)
-            }
-            guard confirmed else { return }
-            let merged = try SideClickBackupCodec.applyImport(
-                inspection,
-                onto: config,
-                userConfirmedDangerousActions: confirmed
-            )
-            config = merged
-            persistAndSync()
-            statusMessage = BackupStrings.text(.backupImportedSuccessfully)
-        } catch {
-            statusMessage = BackupStrings.text(.invalidBackupFile)
-        }
     }
 
     public func updateGestures(_ mutate: (inout GestureConfig) -> Void) {
@@ -2329,40 +1930,6 @@ public final class AppState: ObservableObject {
         syncRuntimeOnly()
         do {
             try configStore.save(config)
-        } catch {
-            statusMessage = error.localizedDescription
-        }
-    }
-
-    public func exportConfigWithPanel() {
-        let panel = NSSavePanel()
-        panel.title = L10n.text(.statusExportTitle)
-        panel.nameFieldStringValue = "sideclick-config.json"
-        panel.allowedContentTypes = [.json]
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let data = try configStore.exportData(for: config)
-            try data.write(to: url, options: [.atomic])
-            statusMessage = L10n.exportedFile(url.lastPathComponent)
-        } catch {
-            statusMessage = error.localizedDescription
-        }
-    }
-
-    public func importConfigWithPanel() {
-        let panel = NSOpenPanel()
-        panel.title = L10n.text(.statusImportTitle)
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let data = try configStore.readBoundedData(from: url)
-            let imported = try configStore.importConfig(from: data)
-            config = imported
-            persistAndSync()
-            statusMessage = L10n.importedSummary(mappings: imported.mappings.count, exceptions: imported.exceptions.apps.count)
         } catch {
             statusMessage = error.localizedDescription
         }

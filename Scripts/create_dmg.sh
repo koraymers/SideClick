@@ -59,6 +59,9 @@ tiffutil -cathidpicheck "${BG_1X}" "${BG_2X}" -out "${BG_TIFF}" >/dev/null
 
 if command -v create-dmg >/dev/null 2>&1; then
     echo "==> create-dmg ile surukle-birak DMG kurulum paketi olusturuluyor..."
+    rm -rf "${STAGING_DIR}"
+    mkdir -p "${STAGING_DIR}"
+    cp -R "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
     create-dmg \
         --volname "${VOL_NAME}" \
         --volicon "${APP_BUNDLE}/Contents/Resources/AppIcon.icns" \
@@ -72,7 +75,7 @@ if command -v create-dmg >/dev/null 2>&1; then
         --app-drop-link 486 192 \
         --no-internet-enable \
         "${DMG_PATH}" \
-        "${APP_BUNDLE}"
+        "${STAGING_DIR}"
 else
     echo "==> Yerel macOS Finder duzenli (surukle-birak) DMG kurulum paketi olusturuluyor..."
     rm -rf "${STAGING_DIR}" "${RW_DMG}"

@@ -170,6 +170,42 @@ public enum AIProviderService: Sendable {
         )
     }
 
+    /// Builds the target request endpoint URL for a provider (exposed for unit tests).
+    public static func endpointURL(for provider: TextBarAIProviderConfig) -> URL? {
+        let baseURL = (provider.customBaseURL.isEmpty ? provider.kind.defaultBaseURL : provider.customBaseURL)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !baseURL.isEmpty else { return nil }
+        switch provider.kind {
+        case .appleIntelligence:
+            return nil
+        case .ollamaLocal:
+            return URL(string: "\(baseURL)/api/chat")
+        case .claude:
+            return URL(string: "\(baseURL)/messages")
+        default:
+            return URL(string: "\(baseURL)/chat/completions")
+        }
+    }
+
+    private static let maxResponseBytes = 2 * 1024 * 1024
+
+    private static func readBoundedResponse(for request: URLRequest) async throws -> (Data, HTTPURLResponse?) {
+        let (bytes, response) = try await noRedirectSession.bytes(for: request)
+        let http = response as? HTTPURLResponse
+        if let expectedLength = http?.expectedContentLength, expectedLength > Int64(maxResponseBytes) {
+            throw TextBarAIError.requestFailed("response_too_large")
+        }
+        var data = Data()
+        data.reserveCapacity(min(Int(max(0, http?.expectedContentLength ?? 4096)), maxResponseBytes))
+        for try await byte in bytes {
+            if data.count >= maxResponseBytes {
+                throw TextBarAIError.requestFailed("response_too_large")
+            }
+            data.append(byte)
+        }
+        return (data, http)
+    }
+
     private static func callOpenAICompatible(
         baseURLString: String,
         model: String,
@@ -199,8 +235,8 @@ public enum AIProviderService: Sendable {
         req.httpBody = data
 
         do {
-            let (responseData, response) = try await noRedirectSession.data(for: req)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            let (responseData, http) = try await readBoundedResponse(for: req)
+            guard let http, (200...299).contains(http.statusCode) else {
                 return .failure(.requestFailed("status"))
             }
             if let json = try JSONSerialization.jsonObject(with: responseData) as? [String: Any] {
@@ -244,8 +280,8 @@ public enum AIProviderService: Sendable {
         req.httpBody = data
 
         do {
-            let (responseData, response) = try await noRedirectSession.data(for: req)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            let (responseData, http) = try await readBoundedResponse(for: req)
+            guard let http, (200...299).contains(http.statusCode) else {
                 return .failure(.requestFailed("status"))
             }
             if let json = try JSONSerialization.jsonObject(with: responseData) as? [String: Any],
@@ -257,36 +293,5 @@ public enum AIProviderService: Sendable {
         } catch {
             return .failure(.requestFailed(error.localizedDescription))
         }
-    }
-}
-
-/// Generates a safe `TextBarCustomAction` draft from a plain-language description (never creates shell commands).
-public enum TextBarActionBuilder: Sendable {
-    public static func draftFromDescription(_ description: String) -> TextBarCustomAction {
-        let trimmed = description.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lower = trimmed.lowercased()
-        if lower.contains("url") || lower.contains("link") || lower.contains("search") || lower.contains("https://") {
-            return TextBarCustomAction(
-                name: String(trimmed.prefix(24)).isEmpty ? "Open Link" : String(trimmed.prefix(24)),
-                icon: "link",
-                kind: .openURL,
-                payload: "https://www.google.com/search?q={{url_encoded__selected_text}}"
-            )
-        }
-        if lower.contains("javascript") || lower.contains("regex") || lower.contains("uppercase") || lower.contains("lowercase") {
-            return TextBarCustomAction(
-                name: String(trimmed.prefix(24)).isEmpty ? "Transform Text" : String(trimmed.prefix(24)),
-                icon: "curlybraces",
-                kind: .javaScript,
-                payload: "function run(selected_text) {\n  return selected_text.trim();\n}"
-            )
-        }
-        return TextBarCustomAction(
-            name: String(trimmed.prefix(24)).isEmpty ? "AI Action" : String(trimmed.prefix(24)),
-            icon: "sparkles",
-            kind: .aiPrompt,
-            payload: "\(trimmed):\n\n{{selected_text}}",
-            showAsCorrections: lower.contains("fix") || lower.contains("grammar") || lower.contains("proofread")
-        )
     }
 }
