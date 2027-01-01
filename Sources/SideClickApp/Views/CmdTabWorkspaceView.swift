@@ -35,6 +35,8 @@ struct CmdTabWorkspaceView: View {
     @State private var recordingSlotID: UUID?
     @State private var keyRecordMonitor: Any?
     @State private var deniedBrowserNames: [String] = []
+    @State private var customBrowsersDraft: String = ""
+    @State private var didLoadCustomBrowsersDraft: Bool = false
 
     private var tokens: SideClickTokens {
         SideClickTokens.resolve(
@@ -945,6 +947,35 @@ struct CmdTabWorkspaceView: View {
                     toggleRow(CmdTabStrings.text(.dockBadgesToggle), isOn: Binding(get: { cCfg.appearance.showDockBadges }, set: { v in appState.updateCmdTabConfig { $0.appearance.showDockBadges = v } }))
                     SCHairlineDivider(tokens: tokens)
                     toggleRow(CmdTabStrings.text(.liveRefreshToggle), isOn: Binding(get: { cCfg.appearance.liveThumbnailRefresh }, set: { v in appState.updateCmdTabConfig { $0.appearance.liveThumbnailRefresh = v } }))
+                    if cCfg.appearance.style == .list {
+                        SCHairlineDivider(tokens: tokens)
+                        SCThinSliderRow(
+                            title: CmdTabStrings.text(.listPanelWidthLabel),
+                            valueText: "\(Int((cCfg.appearance.listPanelWidthScale * 100).rounded()))%",
+                            value: Binding(
+                                get: { cCfg.appearance.listPanelWidthScale },
+                                set: { v in
+                                    let clamped = min(max(v, CmdTabAppearanceConfig.minListPanelWidthScale), CmdTabAppearanceConfig.maxListPanelWidthScale)
+                                    appState.updateCmdTabConfig { $0.appearance.listPanelWidthScale = clamped }
+                                }
+                            ),
+                            range: CmdTabAppearanceConfig.minListPanelWidthScale...CmdTabAppearanceConfig.maxListPanelWidthScale,
+                            step: 0.05,
+                            tokens: tokens
+                        )
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(
+                        title: CmdTabStrings.text(.backgroundPrewarmToggle),
+                        subtitle: CmdTabStrings.text(.backgroundPrewarmSubtitle),
+                        tokens: tokens
+                    ) {
+                        Toggle("", isOn: Binding(get: { cCfg.appearance.backgroundPrewarm }, set: { v in appState.updateCmdTabConfig { $0.appearance.backgroundPrewarm = v } }))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .accessibilityLabel(CmdTabStrings.text(.backgroundPrewarmToggle))
+                    }
                     SCHairlineDivider(tokens: tokens)
                     VStack(alignment: .leading, spacing: 6) {
                         SCSettingRow(
@@ -957,8 +988,9 @@ struct CmdTabWorkspaceView: View {
                                 set: { enabled in
                                     appState.updateCmdTabConfig { $0.appearance.searchBrowserTabs = enabled }
                                     if enabled {
+                                        let customIDs = cCfg.appearance.customChromiumBrowserBundleIDs
                                         Task { @MainActor in
-                                            deniedBrowserNames = await CmdTabBrowserTabsService.requestAutomationForRunningBrowsers()
+                                            deniedBrowserNames = await CmdTabBrowserTabsService.requestAutomationForRunningBrowsers(customChromiumBundleIDs: customIDs)
                                         }
                                     } else {
                                         deniedBrowserNames = []
@@ -969,6 +1001,36 @@ struct CmdTabWorkspaceView: View {
                             .toggleStyle(.switch)
                             .controlSize(.small)
                             .accessibilityLabel(CmdTabStrings.text(.browserTabsToggle))
+                        }
+                        if cCfg.appearance.searchBrowserTabs {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(CmdTabStrings.text(.customBrowsersLabel))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(tokens.textSecondary)
+                                HStack(spacing: 8) {
+                                    TextField("company.thebrowser.Browser, net.imput.helium", text: $customBrowsersDraft)
+                                        .textFieldStyle(.roundedBorder)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .onSubmit {
+                                            applyCustomBrowsersDraft()
+                                        }
+                                        .accessibilityLabel(CmdTabStrings.text(.customBrowsersLabel))
+                                    Button(CmdTabStrings.text(.customBrowsersApplyButton)) {
+                                        applyCustomBrowsersDraft()
+                                    }
+                                    .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                                }
+                                Text(CmdTabStrings.text(.customBrowsersHint))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(tokens.textMuted)
+                            }
+                            .padding(.top, 4)
+                            .onAppear {
+                                if !didLoadCustomBrowsersDraft {
+                                    customBrowsersDraft = cCfg.appearance.customChromiumBrowserBundleIDs.joined(separator: ", ")
+                                    didLoadCustomBrowsersDraft = true
+                                }
+                            }
                         }
                         if cCfg.appearance.searchBrowserTabs && !deniedBrowserNames.isEmpty {
                             HStack(spacing: 8) {
@@ -1180,6 +1242,17 @@ struct CmdTabWorkspaceView: View {
     }
 
     // MARK: - Helpers
+
+    private func applyCustomBrowsersDraft() {
+        let sanitized = CmdTabBrowserTabsService.parseCustomBundleIDsCSV(customBrowsersDraft)
+        appState.updateCmdTabConfig { $0.appearance.customChromiumBrowserBundleIDs = sanitized }
+        customBrowsersDraft = sanitized.joined(separator: ", ")
+        if cCfg.appearance.searchBrowserTabs && !sanitized.isEmpty {
+            Task { @MainActor in
+                deniedBrowserNames = await CmdTabBrowserTabsService.requestAutomationForRunningBrowsers(customChromiumBundleIDs: sanitized)
+            }
+        }
+    }
 
     private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
         SCSettingRow(title: title, subtitle: nil, tokens: tokens) {

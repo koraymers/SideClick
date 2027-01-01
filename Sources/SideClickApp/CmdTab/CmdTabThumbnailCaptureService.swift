@@ -20,8 +20,10 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
     private let contentCacheLock = NSLock()
     private var cachedShareableWindows: [AnyObject] = []
     private var cachedShareableFetchedAt: TimeInterval = 0
+    private let interactiveSessionLock = OSAllocatedUnfairLock<UInt64>(initialState: 0)
     private var sleepObserver: NSObjectProtocol?
     private var lockObserver: NSObjectProtocol?
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
 
     private init() {
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -38,6 +40,21 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
         ) { [weak self] _ in
             self?.clearCache()
         }
+        let source = DispatchSource.makeMemoryPressureSource(
+            eventMask: [.warning, .critical],
+            queue: .global(qos: .utility)
+        )
+        source.setEventHandler { [weak self, weak source] in
+            guard let self, let source else { return }
+            let event = source.data
+            if event.contains(.critical) {
+                self.clearCache()
+            } else if event.contains(.warning) {
+                self.evictColdHalf()
+            }
+        }
+        source.resume()
+        memoryPressureSource = source
     }
 
     deinit {
@@ -47,6 +64,25 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
         if let lockObserver {
             DistributedNotificationCenter.default().removeObserver(lockObserver)
         }
+        memoryPressureSource?.cancel()
+    }
+
+    public func beginInteractiveSession() -> UInt64 {
+        interactiveSessionLock.withLock { id in
+            id &+= 1
+            return id
+        }
+    }
+
+    public func cancelInteractiveCaptures() {
+        interactiveSessionLock.withLock { id in
+            id &+= 1
+        }
+    }
+
+    private func isInteractiveSessionValid(_ expected: UInt64?) -> Bool {
+        guard let expected else { return true }
+        return interactiveSessionLock.withLock { $0 == expected }
     }
 
     public func cachedThumbnail(for windowID: CGWindowID) -> CGImage? {
@@ -65,13 +101,96 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
             state.images.removeAll()
             state.order.removeAll()
         }
+        clearShareableWindowsCache()
+    }
+
+    public func evictColdHalf() {
+        cache.withLock { state in
+            let dropCount = max(1, state.order.count / 2)
+            guard !state.order.isEmpty else { return }
+            let toRemove = state.order.prefix(min(dropCount, state.order.count))
+            for wid in toRemove {
+                state.images.removeValue(forKey: wid)
+            }
+            state.order.removeFirst(min(dropCount, state.order.count))
+        }
+        clearShareableWindowsCache()
+    }
+
+    private func clearShareableWindowsCache() {
+        contentCacheLock.lock()
+        cachedShareableWindows.removeAll()
+        cachedShareableFetchedAt = 0
+        contentCacheLock.unlock()
+    }
+
+    /// Detects fully transparent or flat uniform single-color captured frames (e.g. purged background surfaces).
+    public static func isLikelyBlankFrame(_ image: CGImage) -> Bool {
+        let sampleSize = 16
+        let bytesPerPixel = 4
+        let bytesPerRow = sampleSize * bytesPerPixel
+        var pixels = [UInt8](repeating: 0, count: sampleSize * bytesPerRow)
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return false }
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        let drawn = pixels.withUnsafeMutableBytes { rawBuffer -> Bool in
+            guard let base = rawBuffer.baseAddress,
+                  let ctx = CGContext(
+                      data: base,
+                      width: sampleSize,
+                      height: sampleSize,
+                      bitsPerComponent: 8,
+                      bytesPerRow: bytesPerRow,
+                      space: colorSpace,
+                      bitmapInfo: bitmapInfo
+                  ) else {
+                return false
+            }
+            ctx.interpolationQuality = .low
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: sampleSize, height: sampleSize))
+            return true
+        }
+        guard drawn else { return false }
+
+        var maxAlpha: UInt8 = 0
+        var minR: UInt8 = 255, maxR: UInt8 = 0
+        var minG: UInt8 = 255, maxG: UInt8 = 0
+        var minB: UInt8 = 255, maxB: UInt8 = 0
+        var opaqueCount = 0
+
+        for i in stride(from: 0, to: pixels.count, by: bytesPerPixel) {
+            let r = pixels[i]
+            let g = pixels[i + 1]
+            let b = pixels[i + 2]
+            let a = pixels[i + 3]
+            if a > maxAlpha { maxAlpha = a }
+            if a >= 16 {
+                opaqueCount += 1
+                if r < minR { minR = r }
+                if r > maxR { maxR = r }
+                if g < minG { minG = g }
+                if g > maxG { maxG = g }
+                if b < minB { minB = b }
+                if b > maxB { maxB = b }
+            }
+        }
+
+        if maxAlpha < 12 || opaqueCount == 0 {
+            return true
+        }
+        return (Int(maxR) - Int(minR) <= 4)
+            && (Int(maxG) - Int(minG) <= 4)
+            && (Int(maxB) - Int(minB) <= 4)
     }
 
     public func captureThumbnail(
         windowID: CGWindowID,
-        maxDimension: Int = 420
+        maxDimension: Int = 420,
+        interactiveSession: UInt64? = nil,
+        priority: TaskPriority = .userInitiated
     ) async -> CGImage? {
-        guard windowID != 0, CmdTabScreenRecordingPermission.hasLiveGrant() else {
+        guard windowID != 0,
+              isInteractiveSessionValid(interactiveSession),
+              CmdTabScreenRecordingPermission.hasLiveGrant() else {
             return nil
         }
 
@@ -81,22 +200,30 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
             if let scImage = await captureWithScreenCaptureKitBounded(
                 windowID: windowID,
                 maxDimension: maxDimension,
-                timeoutSeconds: Self.captureTimeoutSeconds
+                timeoutSeconds: Self.captureTimeoutSeconds,
+                interactiveSession: interactiveSession,
+                priority: priority
             ) {
+                guard isInteractiveSessionValid(interactiveSession) else { return nil }
+                guard !Self.isLikelyBlankFrame(scImage) else { return nil }
                 store(scImage, for: windowID)
                 return scImage
             }
         }
 
+        guard isInteractiveSessionValid(interactiveSession) else { return nil }
+
         // Fallback via dynamic SkyLight bridge for minimized / inactive-Space / macOS 13 windows
-        let fallback = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+        let fallback = await Task.detached(priority: priority) { () -> CGImage? in
             guard let raw = CmdTabSkyLightBridge.shared.captureWindowThumbnailCGImage(windowID: windowID) else {
                 return nil
             }
             return Self.downscale(raw, maxDimension: maxDimension)
         }.value
 
+        guard isInteractiveSessionValid(interactiveSession) else { return nil }
         if let fallback {
+            guard !Self.isLikelyBlankFrame(fallback) else { return nil }
             store(fallback, for: windowID)
         }
         return fallback
@@ -117,10 +244,13 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
     private func captureWithScreenCaptureKitBounded(
         windowID: CGWindowID,
         maxDimension: Int,
-        timeoutSeconds: TimeInterval
+        timeoutSeconds: TimeInterval,
+        interactiveSession: UInt64?,
+        priority: TaskPriority
     ) async -> CGImage? {
         await withCheckedContinuation { continuation in
             let resumed = OSAllocatedUnfairLock<Bool>(initialState: false)
+            let captureTaskBox = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
             func finish(_ image: CGImage?) {
                 let shouldResume = resumed.withLock { done -> Bool in
                     if done { return false }
@@ -128,13 +258,21 @@ public final class CmdTabThumbnailCaptureService: @unchecked Sendable {
                     return true
                 }
                 if shouldResume {
+                    if image == nil {
+                        captureTaskBox.withLock { $0?.cancel() }
+                    }
                     continuation.resume(returning: image)
                 }
             }
-            Task.detached(priority: .userInitiated) { [self] in
+            let worker = Task.detached(priority: priority) { [self] in
+                guard !Task.isCancelled, self.isInteractiveSessionValid(interactiveSession) else {
+                    finish(nil)
+                    return
+                }
                 let img = await self.captureWithScreenCaptureKit(windowID: windowID, maxDimension: maxDimension)
-                finish(img)
+                finish(self.isInteractiveSessionValid(interactiveSession) ? img : nil)
             }
+            captureTaskBox.withLock { $0 = worker }
             Task.detached(priority: .userInitiated) {
                 try? await Task.sleep(for: .milliseconds(Int(timeoutSeconds * 1000)))
                 finish(nil)

@@ -215,6 +215,8 @@ public struct CmdTabShortcutSlot: Codable, Equatable, Identifiable, Sendable {
 public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
     public static let minAutoCompactThreshold = 3
     public static let maxAutoCompactThreshold = 12
+    public static let minListPanelWidthScale: Double = 0.75
+    public static let maxListPanelWidthScale: Double = 1.60
 
     public var style: CmdTabAppearanceStyle
     public var size: CmdTabAppearanceSize
@@ -231,6 +233,9 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
     public var showDockBadges: Bool
     public var liveThumbnailRefresh: Bool
     public var searchBrowserTabs: Bool
+    public var backgroundPrewarm: Bool
+    public var listPanelWidthScale: Double
+    public var customChromiumBrowserBundleIDs: [String]
     public var windowDisplayDelayMs: Int
     public var autoCompactThreshold: Int?
 
@@ -250,6 +255,9 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         showDockBadges: Bool = true,
         liveThumbnailRefresh: Bool = true,
         searchBrowserTabs: Bool = false,
+        backgroundPrewarm: Bool = true,
+        listPanelWidthScale: Double = 1.0,
+        customChromiumBrowserBundleIDs: [String] = [],
         windowDisplayDelayMs: Int = 100,
         autoCompactThreshold: Int? = nil
     ) {
@@ -268,6 +276,9 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         self.showDockBadges = showDockBadges
         self.liveThumbnailRefresh = liveThumbnailRefresh
         self.searchBrowserTabs = searchBrowserTabs
+        self.backgroundPrewarm = backgroundPrewarm
+        self.listPanelWidthScale = min(max(listPanelWidthScale, Self.minListPanelWidthScale), Self.maxListPanelWidthScale)
+        self.customChromiumBrowserBundleIDs = CmdTabBrowserTabsService.sanitizeCustomBundleIDs(customChromiumBrowserBundleIDs)
         self.windowDisplayDelayMs = windowDisplayDelayMs
         self.autoCompactThreshold = autoCompactThreshold
     }
@@ -277,6 +288,7 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         case showStatusIcons, showSpaceBadges, showTrafficLightsOnHover
         case previewSelectedWindow, fadeOutAnimation
         case panelAnimations, showDockBadges, liveThumbnailRefresh, searchBrowserTabs
+        case backgroundPrewarm, listPanelWidthScale, customChromiumBrowserBundleIDs
         case windowDisplayDelayMs, autoCompactThreshold
     }
 
@@ -297,6 +309,11 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         self.showDockBadges = try c.decodeIfPresent(Bool.self, forKey: .showDockBadges) ?? true
         self.liveThumbnailRefresh = try c.decodeIfPresent(Bool.self, forKey: .liveThumbnailRefresh) ?? true
         self.searchBrowserTabs = try c.decodeIfPresent(Bool.self, forKey: .searchBrowserTabs) ?? false
+        self.backgroundPrewarm = try c.decodeIfPresent(Bool.self, forKey: .backgroundPrewarm) ?? true
+        let rawScale = try c.decodeIfPresent(Double.self, forKey: .listPanelWidthScale) ?? 1.0
+        self.listPanelWidthScale = min(max(rawScale, Self.minListPanelWidthScale), Self.maxListPanelWidthScale)
+        let rawCustomIDs = try c.decodeIfPresent([String].self, forKey: .customChromiumBrowserBundleIDs) ?? []
+        self.customChromiumBrowserBundleIDs = CmdTabBrowserTabsService.sanitizeCustomBundleIDs(rawCustomIDs)
         self.windowDisplayDelayMs = try c.decodeIfPresent(Int.self, forKey: .windowDisplayDelayMs) ?? 100
         self.autoCompactThreshold = try c.decodeIfPresent(Int.self, forKey: .autoCompactThreshold)
     }

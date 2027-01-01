@@ -555,8 +555,15 @@ struct CmdTabOverlayView: View {
     // MARK: - Layout 3: List + Live Preview
 
     private var listWithPreviewLayout: some View {
-        let listW = min(max(viewportMaxWidth * 0.36, 300), 420)
-        let heroW = min(max(viewportMaxWidth - listW - 20, 340), 660)
+        let widthScale = CGFloat(
+            min(
+                max(appearance.listPanelWidthScale, CmdTabAppearanceConfig.minListPanelWidthScale),
+                CmdTabAppearanceConfig.maxListPanelWidthScale
+            )
+        )
+        let listW = min(max(viewportMaxWidth * 0.36 * widthScale, 260), min(viewportMaxWidth * 0.48, 560))
+        let remainingW = max(320, viewportMaxWidth - listW - 20)
+        let heroW = min(max(remainingW * min(widthScale, 1.25), 320), min(remainingW, 920))
         let rowH: CGFloat = resolvedSize == .small ? 36 : (resolvedSize == .medium ? 42 : 48)
         let iconSz: CGFloat = resolvedSize == .small ? 20 : (resolvedSize == .medium ? 24 : 28)
         let heroH = max(210, min(heroW * 0.56, viewportMaxHeight - 66))

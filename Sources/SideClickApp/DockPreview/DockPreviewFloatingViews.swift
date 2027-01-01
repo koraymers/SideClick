@@ -502,11 +502,14 @@ struct DockWindowPopoverView: View {
     var activeWindowID: CGWindowID? = nil
     var dockEdge: DockEdge = .bottom
     var reserveOuterShadowMargin: Bool = true
+    var isCapturingThumbnails: Bool = false
     let onHoverItem: (CmdTabWindowItem?) -> Void
     let onContextMenuOpenChanged: (Bool) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredID: String?
     @State private var isHeaderHovered = false
+    @State private var isCompactCardHovered = false
 
     private var resolvedMode: DockPreviewDisplayMode {
         let base = DockPreviewGeometryEngine.resolvedDisplayMode(
@@ -562,38 +565,134 @@ struct DockWindowPopoverView: View {
         return Color.accentColor
     }
 
+    private var shouldUseCompactOpenCard: Bool {
+        guard initialHoveredID == nil, !items.isEmpty else { return false }
+        let allWindowless = items.allSatisfy { $0.item.isWindowlessApp }
+        let allUncapturedAfterCapture = hasScreenRecording && !isCapturingThumbnails && items.allSatisfy { $0.thumbnail == nil }
+        return allWindowless || allUncapturedAfterCapture
+    }
+
     var body: some View {
-        let shellPad: CGFloat = hoverConfig.hideHoverContainerBackground ? 4 : max(8, 14 * CGFloat(min(1.3, max(0.7, hoverConfig.spacingScale))))
-        DockGlassShell(
-            themeConfig: themeConfig,
-            cornerRadius: containerCornerRadius,
-            padding: shellPad,
-            backgroundStyle: hoverConfig.backgroundStyle,
-            backgroundOpacity: hoverConfig.backgroundOpacity,
-            refractionEnabled: hoverConfig.refractionEnabled,
-            showShadow: hoverConfig.showShadowBeneathPreviews,
-            hideBackground: hoverConfig.hideHoverContainerBackground,
-            reserveOuterShadowMargin: reserveOuterShadowMargin
-        ) {
-            VStack(alignment: .leading, spacing: 10) {
-                if hoverConfig.appHeaderStyle == .iconAndName {
-                    appHeaderBar
+        if shouldUseCompactOpenCard, let first = items.first {
+            compactOpenAppCard(for: first, isWindowless: items.allSatisfy { $0.item.isWindowlessApp })
+        } else {
+            let shellPad: CGFloat = hoverConfig.hideHoverContainerBackground ? 4 : max(8, 14 * CGFloat(min(1.3, max(0.7, hoverConfig.spacingScale))))
+            DockGlassShell(
+                themeConfig: themeConfig,
+                cornerRadius: containerCornerRadius,
+                padding: shellPad,
+                backgroundStyle: hoverConfig.backgroundStyle,
+                backgroundOpacity: hoverConfig.backgroundOpacity,
+                refractionEnabled: hoverConfig.refractionEnabled,
+                showShadow: hoverConfig.showShadowBeneathPreviews,
+                hideBackground: hoverConfig.hideHoverContainerBackground,
+                reserveOuterShadowMargin: reserveOuterShadowMargin
+            ) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if hoverConfig.appHeaderStyle == .iconAndName {
+                        appHeaderBar
+                    }
+                    if items.isEmpty {
+                        Text(DockPreviewStrings.text(.noWindowsForApp))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 12)
+                    } else if resolvedMode == .compactList {
+                        compactList
+                    } else {
+                        windowCardsGrid
+                    }
                 }
-                if items.isEmpty {
-                    Text(DockPreviewStrings.text(.noWindowsForApp))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 12)
-                } else if resolvedMode == .compactList {
-                    compactList
-                } else {
-                    windowCardsGrid
+            }
+            .onAppear {
+                if hoveredID == nil, let initialHoveredID {
+                    hoveredID = initialHoveredID
                 }
             }
         }
-        .onAppear {
-            if hoveredID == nil, let initialHoveredID {
-                hoveredID = initialHoveredID
+    }
+
+    private func compactOpenAppCard(for model: CmdTabOverlayItemModel, isWindowless: Bool) -> some View {
+        let item = model.item
+        let cardShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let statusText = isWindowless
+            ? DockPreviewStrings.text(.emptyCardWindowlessStatus)
+            : DockPreviewStrings.text(.emptyCardBackgroundStatus)
+        let displayIcon = model.appIcon ?? appIcon
+
+        return DockGlassShell(
+            themeConfig: themeConfig,
+            cornerRadius: 18,
+            padding: 10,
+            backgroundStyle: .liquidGlass,
+            backgroundOpacity: 1.0,
+            refractionEnabled: true,
+            showShadow: true,
+            hideBackground: false,
+            reserveOuterShadowMargin: reserveOuterShadowMargin
+        ) {
+            HStack(spacing: 10) {
+                Group {
+                    if let displayIcon {
+                        Image(nsImage: displayIcon)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                    } else {
+                        Image(systemName: "app.dashed")
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .foregroundStyle(.secondary)
+                            .padding(4)
+                    }
+                }
+                .frame(width: 32, height: 32)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(appName.isEmpty ? item.appName : appName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(statusText)
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 6)
+
+                Image(systemName: "arrow.up.forward.app")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(isCompactCardHovered ? .primary : .secondary)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .frame(minWidth: 210, maxWidth: 300)
+            .background {
+                if isCompactCardHovered {
+                    cardShape.fill(Color.primary.opacity(0.06))
+                }
+            }
+            .contentShape(cardShape)
+            .onHover { inside in
+                if reduceMotion {
+                    isCompactCardHovered = inside
+                } else {
+                    withAnimation(.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.175)) {
+                        isCompactCardHovered = inside
+                    }
+                }
+            }
+            .onTapGesture {
+                onFocus(item)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(appName.isEmpty ? item.appName : appName), \(statusText)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                onFocus(item)
+            }
+            .contextMenu {
+                contextMenu(for: item)
             }
         }
     }

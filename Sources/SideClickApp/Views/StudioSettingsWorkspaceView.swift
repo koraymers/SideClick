@@ -274,6 +274,26 @@ struct StudioSettingsWorkspaceView: View {
                     .accessibilityLabel(L10n.text(.generalMenuBarIconLabel))
                 }
 
+                if appState.config.hideMenuBarIcon {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 12))
+                            .foregroundStyle(tokens.accentText)
+                            .accessibilityHidden(true)
+                        Text(L10n.text(.generalMenuBarHiddenHint))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(tokens.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                            .fill(tokens.accentSoft.opacity(0.6))
+                    )
+                }
+
                 SCHairlineDivider(tokens: tokens)
 
                 SCSettingRow(
