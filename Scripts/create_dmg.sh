@@ -25,9 +25,10 @@ VOL_NAME="${APP_NAME} ${VERSION} (${BUILD_NUMBER})"
 
 STAGING_DIR="${DIST_DIR}/dmg-staging"
 RW_DMG="${DIST_DIR}/${APP_NAME}-temp-rw.dmg"
-BG_1X="${DIST_DIR}/.dmg-background-1x.png"
-BG_2X="${DIST_DIR}/.dmg-background-2x.png"
-BG_TIFF="${DIST_DIR}/.dmg-background.tiff"
+BG_TMP_DIR="${DIST_DIR}/dmg-bg-tmp"
+BG_1X="${BG_TMP_DIR}/background-1x.png"
+BG_2X="${BG_TMP_DIR}/background-2x.png"
+BG_TIFF="${BG_TMP_DIR}/background.tiff"
 MOUNT_DIR=""
 DEVICE=""
 
@@ -35,7 +36,7 @@ cleanup() {
     if [[ -n "${MOUNT_DIR}" ]] && mount | grep -Fq "on ${MOUNT_DIR} "; then
         hdiutil detach "${DEVICE:-${MOUNT_DIR}}" -quiet || hdiutil detach "${MOUNT_DIR}" -force || true
     fi
-    rm -rf "${STAGING_DIR}" "${RW_DMG}" "${BG_1X}" "${BG_2X}" "${BG_TIFF}"
+    rm -rf "${STAGING_DIR}" "${RW_DMG}" "${BG_TMP_DIR}"
 }
 trap cleanup EXIT
 
@@ -49,7 +50,8 @@ if [[ ! -f "${BG_IMAGE}" ]]; then
     exit 1
 fi
 
-rm -f "${DMG_PATH}" "${SHA_PATH}" "${BG_1X}" "${BG_2X}" "${BG_TIFF}"
+rm -rf "${DMG_PATH}" "${SHA_PATH}" "${BG_TMP_DIR}"
+mkdir -p "${BG_TMP_DIR}"
 
 # Cok cozunurluklu HiDPI TIFF (660x412 @1x + 1320x824 @2x) olustur;
 # boylece Finder arka plani hem Retina hem standart ekranlarda tam pencereye oturtur.
