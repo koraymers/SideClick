@@ -8,6 +8,9 @@ public final class DragSnapMonitor {
     private var downMonitor: Any?
     private var dragMonitor: Any?
     private var upMonitor: Any?
+    private var downLocalMonitor: Any?
+    private var dragLocalMonitor: Any?
+    private var upLocalMonitor: Any?
     private var isRunning: Bool = false
 
     private var activeWindow: WMWindowRef?
@@ -66,6 +69,9 @@ public final class DragSnapMonitor {
         if let m = downMonitor { NSEvent.removeMonitor(m); downMonitor = nil }
         if let m = dragMonitor { NSEvent.removeMonitor(m); dragMonitor = nil }
         if let m = upMonitor { NSEvent.removeMonitor(m); upMonitor = nil }
+        if let m = downLocalMonitor { NSEvent.removeMonitor(m); downLocalMonitor = nil }
+        if let m = dragLocalMonitor { NSEvent.removeMonitor(m); dragLocalMonitor = nil }
+        if let m = upLocalMonitor { NSEvent.removeMonitor(m); upLocalMonitor = nil }
         resetDrag()
     }
 
@@ -82,6 +88,20 @@ public final class DragSnapMonitor {
         upMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
             Task { @MainActor [weak self] in self?.handleUp() }
         }
+        downLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+            let pt = NSEvent.mouseLocation
+            Task { @MainActor [weak self] in self?.handleDown(at: pt) }
+            return event
+        }
+        dragLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] event in
+            let pt = NSEvent.mouseLocation
+            Task { @MainActor [weak self] in self?.handleDrag(at: pt) }
+            return event
+        }
+        upLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
+            Task { @MainActor [weak self] in self?.handleUp() }
+            return event
+        }
     }
 
     private func handleDown(at cursor: CGPoint) {
@@ -94,7 +114,7 @@ public final class DragSnapMonitor {
             return
         }
         // Only activate drag-to-snap when grabbing the upper titlebar strip (avoids text-selection drags)
-        guard let titleBar = WindowAXBridge.titleBarFrameAppKit(of: win.element),
+        guard let titleBar = WindowAXBridge.titleBarFrameAppKit(of: win),
               titleBar.insetBy(dx: -2, dy: -6).contains(cursor) else {
             return
         }

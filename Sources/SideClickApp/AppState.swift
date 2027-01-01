@@ -702,6 +702,12 @@ public final class AppState: ObservableObject {
             }
         }
 
+        globalHotkeyManager.onCmdTabSlotReleased = { [weak self] in
+            Task { @MainActor in
+                self?.cmdTabRuntime.handleHotkeyReleased()
+            }
+        }
+
         globalHotkeyManager.onWindowManagerAction = { [weak self] action in
             Task { @MainActor in
                 self?.windowManagerRuntime.perform(action: action, useCursorWindow: false, fromKeyboard: true)
@@ -1903,7 +1909,11 @@ public final class AppState: ObservableObject {
     }
 
     public func updateCmdTabConfig(_ mutate: (inout CmdTabConfig) -> Void) {
+        let wasEnabled = config.cmdTab.isEnabled
         mutate(&config.cmdTab)
+        if !wasEnabled && config.cmdTab.isEnabled && config.cmdTab.nativeMode == .off {
+            config.cmdTab.nativeMode = cmdTabRuntime.canOverrideNativeCommandTab ? .replace : .enhance
+        }
         config.cmdTab = CmdTabConfigSanitizer.sanitize(config.cmdTab)
         persistAndSync()
     }

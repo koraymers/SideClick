@@ -293,6 +293,8 @@ public enum DockPreviewStringKey: String, CaseIterable, Sendable {
     case imageCacheLifespanLabel
     case closeAllAction
     case minimizeAllAction
+    case emptyCardWindowlessStatus
+    case emptyCardBackgroundStatus
 }
 
 /// 8-language (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`) strings for SideClick Preview (`Önizleme`).
@@ -588,6 +590,8 @@ public enum DockPreviewStrings: Sendable {
         case .imageCacheLifespanLabel: return "Window Image Cache Lifespan"
         case .closeAllAction: return "Close All"
         case .minimizeAllAction: return "Minimize All"
+        case .emptyCardWindowlessStatus: return "No open windows · Click to open"
+        case .emptyCardBackgroundStatus: return "Running in background · Click to bring forward"
         }
     }
 
@@ -865,6 +869,8 @@ public enum DockPreviewStrings: Sendable {
         case .imageCacheLifespanLabel: return "Görüntü Önbellek Süresi"
         case .closeAllAction: return "Tümünü Kapat"
         case .minimizeAllAction: return "Tümünü Küçült"
+        case .emptyCardWindowlessStatus: return "Açık pencere yok · Açmak için tıkla"
+        case .emptyCardBackgroundStatus: return "Arka planda çalışıyor · Öne getirmek için tıkla"
         }
     }
 
@@ -1128,6 +1134,8 @@ public enum DockPreviewStrings: Sendable {
         case .imageCacheLifespanLabel: return "Duración de caché"
         case .closeAllAction: return "Cerrar todo"
         case .minimizeAllAction: return "Minimizar todo"
+        case .emptyCardWindowlessStatus: return "Sin ventanas abiertas · Clic para abrir"
+        case .emptyCardBackgroundStatus: return "En segundo plano · Clic para traer al frente"
         }
     }
 
@@ -1391,6 +1399,8 @@ public enum DockPreviewStrings: Sendable {
         case .imageCacheLifespanLabel: return "缓存时长"
         case .closeAllAction: return "全部关闭"
         case .minimizeAllAction: return "全部最小化"
+        case .emptyCardWindowlessStatus: return "无打开窗口 · 点击打开"
+        case .emptyCardBackgroundStatus: return "后台运行中 · 点击切到前台"
         }
     }
 
@@ -1654,6 +1664,8 @@ public enum DockPreviewStrings: Sendable {
         case .imageCacheLifespanLabel: return "Cache-Lebensdauer"
         case .closeAllAction: return "Alle schließen"
         case .minimizeAllAction: return "Alle minimieren"
+        case .emptyCardWindowlessStatus: return "Keine offenen Fenster · Zum Öffnen klicken"
+        case .emptyCardBackgroundStatus: return "Läuft im Hintergrund · Zum Vorholen klicken"
         }
     }
 
@@ -1917,6 +1929,8 @@ public enum DockPreviewStrings: Sendable {
         case .imageCacheLifespanLabel: return "Durée du cache"
         case .closeAllAction: return "Tout fermer"
         case .minimizeAllAction: return "Tout réduire"
+        case .emptyCardWindowlessStatus: return "Aucune fenêtre ouverte · Cliquer pour ouvrir"
+        case .emptyCardBackgroundStatus: return "En arrière-plan · Cliquer pour afficher"
         }
     }
 
@@ -2180,6 +2194,8 @@ public enum DockPreviewStrings: Sendable {
         case .imageCacheLifespanLabel: return "Durata cache"
         case .closeAllAction: return "Chiudi tutte"
         case .minimizeAllAction: return "Riduci tutte"
+        case .emptyCardWindowlessStatus: return "Nessuna finestra aperta · Clic per aprire"
+        case .emptyCardBackgroundStatus: return "In background · Clic per portare in primo piano"
         }
     }
 
@@ -2443,6 +2459,8 @@ public enum DockPreviewStrings: Sendable {
         case .imageCacheLifespanLabel: return "Время жизни кэша"
         case .closeAllAction: return "Закрыть все"
         case .minimizeAllAction: return "Свернуть все"
+        case .emptyCardWindowlessStatus: return "Нет открытых окон · Нажмите, чтобы открыть"
+        case .emptyCardBackgroundStatus: return "Работает в фоне · Нажмите, чтобы показать"
         }
     }
 }

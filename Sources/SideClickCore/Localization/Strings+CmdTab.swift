@@ -199,6 +199,31 @@ public enum CmdTabStringKey: String, CaseIterable, Sendable {
     case ctxCloseWindow
     case ctxQuitApp
     case ctxForceQuitApp
+
+    // Layouts, motion, multi-display, badges, live refresh, browser tabs & native mode prompt
+    case styleStage
+    case styleStageSub
+    case styleList
+    case styleListSub
+    case screenEvery
+    case animationsToggle
+    case dockBadgesToggle
+    case liveRefreshToggle
+    case browserTabsToggle
+    case browserTabsSubtitle
+    case browserTabsDeniedNote
+    case openAutomationButton
+    case nativeOffBannerTitle
+    case nativeOffBannerBody
+    case nativeOffBannerAction
+    case tabBadgeLabel
+    case dropToOpenHint
+    case listPanelWidthLabel
+    case backgroundPrewarmToggle
+    case backgroundPrewarmSubtitle
+    case customBrowsersLabel
+    case customBrowsersHint
+    case customBrowsersApplyButton
 }
 
 /// 8-language (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`) strings for SideClick Cmd+Tab.
@@ -409,6 +434,30 @@ public enum CmdTabStrings: Sendable {
         case .ctxCloseWindow: return "Close Window"
         case .ctxQuitApp: return "Quit App"
         case .ctxForceQuitApp: return "Force Quit App"
+
+        case .styleStage: return "Stage"
+        case .styleStageSub: return "Live hero & filmstrip"
+        case .styleList: return "List + Preview"
+        case .styleListSub: return "Side list & live view"
+        case .screenEvery: return "Every display"
+        case .animationsToggle: return "Smooth transitions and motion"
+        case .dockBadgesToggle: return "Show Dock unread badges"
+        case .liveRefreshToggle: return "Refresh live previews while open"
+        case .browserTabsToggle: return "Include browser tabs in search"
+        case .browserTabsSubtitle: return "Only titles and addresses of background tabs are read locally when you search. macOS asks once per browser."
+        case .browserTabsDeniedNote: return "Allow Automation access in System Settings to include tabs from: %@"
+        case .openAutomationButton: return "Open Automation Settings"
+        case .nativeOffBannerTitle: return "macOS Command+Tab mode is currently Off"
+        case .nativeOffBannerBody: return "Turn on Command+Tab replacement so pressing Command+Tab opens SideClick previews right away. This choice is saved automatically."
+        case .nativeOffBannerAction: return "Enable ⌘Tab Mode"
+        case .tabBadgeLabel: return "Tab"
+        case .dropToOpenHint: return "Drop to open"
+        case .listPanelWidthLabel: return "List panel width"
+        case .backgroundPrewarmToggle: return "Background thumbnail pre-warm"
+        case .backgroundPrewarmSubtitle: return "Quietly refreshes the window you just left in Deck and Stage layouts. Automatically skipped in List, Titles, and App Icons."
+        case .customBrowsersLabel: return "Extra Chromium browsers"
+        case .customBrowsersHint: return "Arc, Dia, Helium, and Opera are already supported. Add comma-separated app identifiers if needed."
+        case .customBrowsersApplyButton: return "Apply"
         }
     }
 
@@ -600,6 +649,30 @@ public enum CmdTabStrings: Sendable {
         case .ctxCloseWindow: return "Pencereyi Kapat"
         case .ctxQuitApp: return "Uygulamadan Çık"
         case .ctxForceQuitApp: return "Zorla Kapat"
+
+        case .styleStage: return "Sahne"
+        case .styleStageSub: return "Büyük önizleme ve şerit"
+        case .styleList: return "Liste + Önizleme"
+        case .styleListSub: return "Sol liste ve canlı görsel"
+        case .screenEvery: return "Tüm ekranlar"
+        case .animationsToggle: return "Akıcı geçişler ve animasyonlar"
+        case .dockBadgesToggle: return "Dock okunmamış rozetlerini göster"
+        case .liveRefreshToggle: return "Açıkken canlı önizlemeyi yenile"
+        case .browserTabsToggle: return "Aramada tarayıcı sekmelerini bul"
+        case .browserTabsSubtitle: return "Yalnızca arama yaparken arka plan sekme başlıkları ve adresleri yerel olarak okunur. macOS her tarayıcı için bir kez izin ister."
+        case .browserTabsDeniedNote: return "Şu tarayıcılar için Sistem Ayarları → Otomasyon izni gerekli: %@"
+        case .openAutomationButton: return "Otomasyon Ayarlarını Aç"
+        case .nativeOffBannerTitle: return "macOS Command+Tab modu şu an Kapalı"
+        case .nativeOffBannerBody: return "Command+Tab tuşlarına bastığınızda doğrudan SideClick önizlemelerinin açılması için bu modu etkinleştirin. Seçiminiz otomatik olarak kaydedilir."
+        case .nativeOffBannerAction: return "⌘Tab Modunu Aç"
+        case .tabBadgeLabel: return "Sekme"
+        case .dropToOpenHint: return "Açmak için bırak"
+        case .listPanelWidthLabel: return "Liste paneli genişliği"
+        case .backgroundPrewarmToggle: return "Arka planda önizleme ön-ısıtma"
+        case .backgroundPrewarmSubtitle: return "Kart ve Sahne düzenlerinde yeni ayrıldığınız pencerenin önizlemesini sessizce hazırlar. Liste, Başlıklar ve Uygulama Simgeleri düzenlerinde otomatik olarak atlanır."
+        case .customBrowsersLabel: return "Ek Chromium tarayıcıları"
+        case .customBrowsersHint: return "Arc, Dia, Helium ve Opera varsayılan olarak desteklenir. Gerekirse virgülle ayrılmış uygulama tanımlayıcıları ekleyin."
+        case .customBrowsersApplyButton: return "Uygula"
         }
     }
 
@@ -782,6 +855,30 @@ public enum CmdTabStrings: Sendable {
         case .ctxCloseWindow: return "Cerrar ventana"
         case .ctxQuitApp: return "Salir de la app"
         case .ctxForceQuitApp: return "Forzar salida"
+
+        case .styleStage: return "Escenario"
+        case .styleStageSub: return "Vista grande y tira"
+        case .styleList: return "Lista + Vista"
+        case .styleListSub: return "Lista lateral y vista previa"
+        case .screenEvery: return "Todas las pantallas"
+        case .animationsToggle: return "Transiciones fluidas y movimiento"
+        case .dockBadgesToggle: return "Mostrar insignias del Dock"
+        case .liveRefreshToggle: return "Actualizar vistas en vivo"
+        case .browserTabsToggle: return "Incluir pestañas del navegador"
+        case .browserTabsSubtitle: return "Solo se leen localmente títulos y direcciones al buscar. macOS pide permiso una vez por navegador."
+        case .browserTabsDeniedNote: return "Permite Automatización en Ajustes del Sistema para: %@"
+        case .openAutomationButton: return "Abrir Automatización"
+        case .nativeOffBannerTitle: return "El modo Command+Tab de macOS está desactivado"
+        case .nativeOffBannerBody: return "Actívalo para abrir las vistas previas de SideClick al pulsar Command+Tab. Tu elección se guarda automáticamente."
+        case .nativeOffBannerAction: return "Activar modo ⌘Tab"
+        case .tabBadgeLabel: return "Pestaña"
+        case .dropToOpenHint: return "Soltar para abrir"
+        case .listPanelWidthLabel: return "Ancho del panel de lista"
+        case .backgroundPrewarmToggle: return "Precarga en segundo plano"
+        case .backgroundPrewarmSubtitle: return "Prepara silenciosamente la ventana que acabas de dejar en Mosaico y Escenario. Se omite en Lista, Títulos e Iconos."
+        case .customBrowsersLabel: return "Navegadores Chromium adicionales"
+        case .customBrowsersHint: return "Arc, Dia, Helium y Opera ya son compatibles. Añade identificadores de app separados por comas si hace falta."
+        case .customBrowsersApplyButton: return "Aplicar"
         }
     }
 
@@ -964,6 +1061,30 @@ public enum CmdTabStrings: Sendable {
         case .ctxCloseWindow: return "关闭窗口"
         case .ctxQuitApp: return "退出应用"
         case .ctxForceQuitApp: return "强制退出"
+
+        case .styleStage: return "舞台"
+        case .styleStageSub: return "大图预览与胶片条"
+        case .styleList: return "列表 + 预览"
+        case .styleListSub: return "左侧列表与右侧大图"
+        case .screenEvery: return "所有显示器"
+        case .animationsToggle: return "流畅过渡与动画"
+        case .dockBadgesToggle: return "显示程序坞未读角标"
+        case .liveRefreshToggle: return "打开时实时刷新预览"
+        case .browserTabsToggle: return "搜索时包含浏览器标签页"
+        case .browserTabsSubtitle: return "仅在搜索时于本地读取后台标签页标题和地址。macOS 会为每个浏览器询问一次。"
+        case .browserTabsDeniedNote: return "请在系统设置的自动化中允许访问：%@"
+        case .openAutomationButton: return "打开自动化设置"
+        case .nativeOffBannerTitle: return "macOS Command+Tab 模式当前已关闭"
+        case .nativeOffBannerBody: return "开启后按下 Command+Tab 将直接显示 SideClick 预览，并自动保存到配置。"
+        case .nativeOffBannerAction: return "开启 ⌘Tab 模式"
+        case .tabBadgeLabel: return "标签页"
+        case .dropToOpenHint: return "拖放以打开"
+        case .listPanelWidthLabel: return "列表面板宽度"
+        case .backgroundPrewarmToggle: return "后台缩略图预热"
+        case .backgroundPrewarmSubtitle: return "在卡片和舞台布局中静默预热刚离开的窗口缩略图。列表、标题和图标布局会自动跳过。"
+        case .customBrowsersLabel: return "额外 Chromium 浏览器"
+        case .customBrowsersHint: return "已内置支持 Arc、Dia、Helium 和 Opera。如有需要可输入逗号分隔的应用标识符。"
+        case .customBrowsersApplyButton: return "应用"
         }
     }
 
@@ -1146,6 +1267,30 @@ public enum CmdTabStrings: Sendable {
         case .ctxCloseWindow: return "Fenster schließen"
         case .ctxQuitApp: return "App beenden"
         case .ctxForceQuitApp: return "Sofort beenden"
+
+        case .styleStage: return "Bühne"
+        case .styleStageSub: return "Große Ansicht & Filmstreifen"
+        case .styleList: return "Liste + Vorschau"
+        case .styleListSub: return "Seitenliste & Live-Ansicht"
+        case .screenEvery: return "Alle Bildschirme"
+        case .animationsToggle: return "Flüssige Übergänge & Bewegung"
+        case .dockBadgesToggle: return "Dock-Hinweise anzeigen"
+        case .liveRefreshToggle: return "Live-Vorschauen aktualisieren"
+        case .browserTabsToggle: return "Browser-Tabs in Suche finden"
+        case .browserTabsSubtitle: return "Titel und Adressen von Hintergrund-Tabs werden nur lokal bei der Suche gelesen. macOS fragt einmal pro Browser."
+        case .browserTabsDeniedNote: return "Erlaube Automation in den Systemeinstellungen für: %@"
+        case .openAutomationButton: return "Automation öffnen"
+        case .nativeOffBannerTitle: return "macOS Command+Tab-Modus ist aus"
+        case .nativeOffBannerBody: return "Aktiviere den Modus, damit Command+Tab direkt SideClick-Vorschauen öffnet. Die Einstellung wird automatisch gespeichert."
+        case .nativeOffBannerAction: return "⌘Tab-Modus aktivieren"
+        case .tabBadgeLabel: return "Tab"
+        case .dropToOpenHint: return "Zum Öffnen ablegen"
+        case .listPanelWidthLabel: return "Breite der Listenansicht"
+        case .backgroundPrewarmToggle: return "Vorschauen im Hintergrund vorladen"
+        case .backgroundPrewarmSubtitle: return "Bereitet das zuletzt verlassene Fenster in Deck und Bühne leise vor. In Liste, Titel und App-Symbolen automatisch übersprungen."
+        case .customBrowsersLabel: return "Zusätzliche Chromium-Browser"
+        case .customBrowsersHint: return "Arc, Dia, Helium und Opera werden bereits unterstützt. Bei Bedarf kommagetrennte App-Kennungen hinzufügen."
+        case .customBrowsersApplyButton: return "Anwenden"
         }
     }
 
@@ -1328,6 +1473,30 @@ public enum CmdTabStrings: Sendable {
         case .ctxCloseWindow: return "Fermer la fenêtre"
         case .ctxQuitApp: return "Quitter l'app"
         case .ctxForceQuitApp: return "Forcer à quitter"
+
+        case .styleStage: return "Scène"
+        case .styleStageSub: return "Grand aperçu et pellicule"
+        case .styleList: return "Liste + Aperçu"
+        case .styleListSub: return "Liste latérale et aperçu"
+        case .screenEvery: return "Tous les écrans"
+        case .animationsToggle: return "Transitions fluides et animations"
+        case .dockBadgesToggle: return "Afficher les pastilles du Dock"
+        case .liveRefreshToggle: return "Actualiser les aperçus ouverts"
+        case .browserTabsToggle: return "Inclure les onglets navigateur"
+        case .browserTabsSubtitle: return "Seuls les titres et adresses sont lus localement lors d'une recherche. macOS demande une fois par navigateur."
+        case .browserTabsDeniedNote: return "Autorisez l'Automatisation dans Réglages Système pour : %@"
+        case .openAutomationButton: return "Ouvrir Automatisation"
+        case .nativeOffBannerTitle: return "Le mode Command+Tab macOS est désactivé"
+        case .nativeOffBannerBody: return "Activez-le pour ouvrir directement les aperçus SideClick avec Command+Tab. Ce choix est enregistré automatiquement."
+        case .nativeOffBannerAction: return "Activer le mode ⌘Tab"
+        case .tabBadgeLabel: return "Onglet"
+        case .dropToOpenHint: return "Déposer pour ouvrir"
+        case .listPanelWidthLabel: return "Largeur du panneau liste"
+        case .backgroundPrewarmToggle: return "Préchargement en arrière-plan"
+        case .backgroundPrewarmSubtitle: return "Prépare discrètement la fenêtre que vous venez de quitter dans Grille et Scène. Ignoré automatiquement en Liste, Titres et Icônes."
+        case .customBrowsersLabel: return "Navigateurs Chromium supplémentaires"
+        case .customBrowsersHint: return "Arc, Dia, Helium et Opera sont déjà pris en charge. Ajoutez des identifiants d'app séparés par des virgules si besoin."
+        case .customBrowsersApplyButton: return "Appliquer"
         }
     }
 
@@ -1510,6 +1679,30 @@ public enum CmdTabStrings: Sendable {
         case .ctxCloseWindow: return "Chiudi finestra"
         case .ctxQuitApp: return "Esci dall'app"
         case .ctxForceQuitApp: return "Uscita forzata"
+
+        case .styleStage: return "Palco"
+        case .styleStageSub: return "Anteprima ampia e pellicola"
+        case .styleList: return "Lista + Anteprima"
+        case .styleListSub: return "Elenco laterale e anteprima"
+        case .screenEvery: return "Tutti gli schermi"
+        case .animationsToggle: return "Transizioni fluide e movimento"
+        case .dockBadgesToggle: return "Mostra badge del Dock"
+        case .liveRefreshToggle: return "Aggiorna anteprime dal vivo"
+        case .browserTabsToggle: return "Includi schede browser in ricerca"
+        case .browserTabsSubtitle: return "Solo titoli e indirizzi vengono letti localmente durante la ricerca. macOS chiede una volta per browser."
+        case .browserTabsDeniedNote: return "Consenti Automazione in Impostazioni di Sistema per: %@"
+        case .openAutomationButton: return "Apri Automazione"
+        case .nativeOffBannerTitle: return "La modalità Command+Tab di macOS è spenta"
+        case .nativeOffBannerBody: return "Attivala per aprire subito le anteprime SideClick con Command+Tab. La scelta viene salvata automaticamente."
+        case .nativeOffBannerAction: return "Attiva modalità ⌘Tab"
+        case .tabBadgeLabel: return "Scheda"
+        case .dropToOpenHint: return "Rilascia per aprire"
+        case .listPanelWidthLabel: return "Larghezza pannello elenco"
+        case .backgroundPrewarmToggle: return "Pre-caricamento anteprime in background"
+        case .backgroundPrewarmSubtitle: return "Prepara silenziosamente la finestra appena lasciata in Griglia e Palco. Saltato automaticamente in Elenco, Titoli e Icone."
+        case .customBrowsersLabel: return "Browser Chromium aggiuntivi"
+        case .customBrowsersHint: return "Arc, Dia, Helium e Opera sono già supportati. Aggiungi identificativi app separati da virgole se necessario."
+        case .customBrowsersApplyButton: return "Applica"
         }
     }
 
@@ -1692,6 +1885,30 @@ public enum CmdTabStrings: Sendable {
         case .ctxCloseWindow: return "Закрыть окно"
         case .ctxQuitApp: return "Завершить"
         case .ctxForceQuitApp: return "Завершить принудительно"
+
+        case .styleStage: return "Сцена"
+        case .styleStageSub: return "Крупный просмотр и лента"
+        case .styleList: return "Список + Превью"
+        case .styleListSub: return "Список слева и превью"
+        case .screenEvery: return "Все экраны"
+        case .animationsToggle: return "Плавные переходы и анимации"
+        case .dockBadgesToggle: return "Показывать значки Dock"
+        case .liveRefreshToggle: return "Обновлять превью в реальном времени"
+        case .browserTabsToggle: return "Искать вкладки браузера"
+        case .browserTabsSubtitle: return "Только заголовки и адреса фоновых вкладок читаются локально при поиске. macOS спросит один раз для каждого браузера."
+        case .browserTabsDeniedNote: return "Разрешите Автоматизацию в Системных настройках для: %@"
+        case .openAutomationButton: return "Открыть Автоматизацию"
+        case .nativeOffBannerTitle: return "Режим Command+Tab macOS сейчас выключен"
+        case .nativeOffBannerBody: return "Включите его, чтобы нажатие Command+Tab сразу открывало превью SideClick. Настройка сохраняется автоматически."
+        case .nativeOffBannerAction: return "Включить режим ⌘Tab"
+        case .tabBadgeLabel: return "Вкладка"
+        case .dropToOpenHint: return "Перетащите для открытия"
+        case .listPanelWidthLabel: return "Ширина панели списка"
+        case .backgroundPrewarmToggle: return "Фоновая предзагрузка миниатюр"
+        case .backgroundPrewarmSubtitle: return "Тихо готовит миниатюру только что покинутого окна в режимах Карточки и Сцена. В Списке, Заголовках и Значках отключается автоматически."
+        case .customBrowsersLabel: return "Дополнительные браузеры Chromium"
+        case .customBrowsersHint: return "Arc, Dia, Helium и Opera уже поддерживаются. При необходимости добавьте идентификаторы приложений через запятую."
+        case .customBrowsersApplyButton: return "Применить"
         }
     }
 }

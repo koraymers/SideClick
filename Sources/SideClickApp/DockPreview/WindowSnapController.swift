@@ -13,6 +13,9 @@ public final class WindowSnapController {
     private var leftDownMonitor: Any?
     private var leftDragMonitor: Any?
     private var leftUpMonitor: Any?
+    private var leftDownLocalMonitor: Any?
+    private var leftDragLocalMonitor: Any?
+    private var leftUpLocalMonitor: Any?
 
     private enum DragMode {
         case move
@@ -83,12 +86,36 @@ public final class WindowSnapController {
                 self?.handleMouseUp()
             }
         }
+        leftDownLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+            let flags = ModifierFlags(nsEventFlags: event.modifierFlags).intersection(.allSupported)
+            let loc = NSEvent.mouseLocation
+            Task { @MainActor [weak self] in
+                self?.handleMouseDown(flags: flags, cursorAppKit: loc)
+            }
+            return event
+        }
+        leftDragLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] event in
+            let loc = NSEvent.mouseLocation
+            Task { @MainActor [weak self] in
+                self?.handleMouseDragged(cursorAppKit: loc)
+            }
+            return event
+        }
+        leftUpLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
+            Task { @MainActor [weak self] in
+                self?.handleMouseUp()
+            }
+            return event
+        }
     }
 
     private func removeMonitors() {
         if let leftDownMonitor { NSEvent.removeMonitor(leftDownMonitor); self.leftDownMonitor = nil }
         if let leftDragMonitor { NSEvent.removeMonitor(leftDragMonitor); self.leftDragMonitor = nil }
         if let leftUpMonitor { NSEvent.removeMonitor(leftUpMonitor); self.leftUpMonitor = nil }
+        if let leftDownLocalMonitor { NSEvent.removeMonitor(leftDownLocalMonitor); self.leftDownLocalMonitor = nil }
+        if let leftDragLocalMonitor { NSEvent.removeMonitor(leftDragLocalMonitor); self.leftDragLocalMonitor = nil }
+        if let leftUpLocalMonitor { NSEvent.removeMonitor(leftUpLocalMonitor); self.leftUpLocalMonitor = nil }
     }
 
     private func handleMouseDown(flags: ModifierFlags, cursorAppKit: CGPoint) {

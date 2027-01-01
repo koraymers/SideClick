@@ -208,6 +208,12 @@ struct GeneralSettingsView: View {
                         Text(L10n.text(.generalHideMenuBarIconDesc))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        if appState.config.hideMenuBarIcon {
+                            Label(L10n.text(.generalMenuBarHiddenHint), systemImage: "info.circle")
+                                .font(.caption)
+                                .foregroundStyle(tokens.accentText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 3) {
