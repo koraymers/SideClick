@@ -281,4 +281,74 @@ struct TextBarTests {
         }
         #expect(StudioV2Strings.text(.noDeviceConnected, language: .turkish) == "Aygıt bağlı değil")
     }
+
+    @Test("JS sanitizer handles regexes after operators/keywords, postfix ++/--, and nested loops inside arrow expressions")
+    func jsSanitizerRegexAndNestedArrowExpressions() {
+        let stripQuotes = #"function run(selected_text) { const f = s => s.replace(/"/g, ''); return f(selected_text); }"#
+        let stripped = TextTransformService.evaluateSandboxedJS(script: stripQuotes, selectedText: "\"hello\"")
+        #expect(stripped == .success("hello"))
+
+        let regexAfterReturn = #"function run(selected_text) { return /"/.test(selected_text) ? "y" : "n"; }"#
+        #expect(TextTransformService.evaluateSandboxedJS(script: regexAfterReturn, selectedText: "a\"b") == .success("y"))
+
+        let regexAfterPipe = #"function run(selected_text) { let f = 0 | (/"/.test(selected_text) ? 1 : 0); return String(f); }"#
+        #expect(TextTransformService.evaluateSandboxedJS(script: regexAfterPipe, selectedText: "\"") == .success("1"))
+
+        let regexAfterTypeof = #"function run(selected_text) { return (typeof selected_text === "string" && /"/.test(selected_text)) ? "y" : "n"; }"#
+        #expect(TextTransformService.evaluateSandboxedJS(script: regexAfterTypeof, selectedText: "x\"y") == .success("y"))
+
+        let postfixDiv = #"function run(selected_text) { let i = 10; return String(i++ / 2); }"#
+        #expect(TextTransformService.evaluateSandboxedJS(script: postfixDiv, selectedText: "") == .success("5"))
+
+        let nestedLoop = #"function run(selected_text) { const f = () => (function() { while (true) {} })(); return f(); }"#
+        if case .success = TextTransformService.evaluateSandboxedJS(script: nestedLoop, selectedText: "x") {
+            Issue.record("Nested infinite loop inside expression-bodied arrow must be terminated")
+        }
+
+        let nestedBraceless = #"function run(selected_text) { const f = () => (function() { while (true) ; })(); return f(); }"#
+        if case .success = TextTransformService.evaluateSandboxedJS(script: nestedBraceless, selectedText: "x") {
+            Issue.record("Nested braceless loop inside expression-bodied arrow must be rejected")
+        }
+    }
+
+    @Test("TextBarResultSession canRetry guards empty input and preserves baseOriginalText across follow-ups")
+    func resultSessionRetrySemantics() {
+        let empty = TextBarResultSession(
+            title: "Fix",
+            sourceBadge: "AI",
+            originalText: "",
+            sourceActionID: "ai.fixGrammar"
+        )
+        #expect(!empty.canRetry)
+
+        let ocrEmpty = TextBarResultSession(
+            title: "OCR",
+            sourceBadge: "Vision",
+            originalText: "",
+            sourceActionID: "tools.screenshotOCR"
+        )
+        #expect(ocrEmpty.canRetry)
+
+        let normal = TextBarResultSession(
+            title: "Fix",
+            sourceBadge: "AI",
+            originalText: "hello",
+            sourceActionID: "ai.fixGrammar"
+        )
+        #expect(normal.canRetry)
+        #expect(normal.baseOriginalText == "hello")
+
+        let followUp = TextBarResultSession(
+            title: "Fix",
+            sourceBadge: "AI",
+            originalText: "prior AI output",
+            sourceActionID: "ai.fixGrammar",
+            baseOriginalText: "original user selection",
+            followUpInstruction: "Make it shorter"
+        )
+        #expect(followUp.canRetry)
+        #expect(followUp.baseOriginalText == "original user selection")
+        #expect(followUp.originalText == "prior AI output")
+        #expect(followUp.followUpInstruction == "Make it shorter")
+    }
 }

@@ -142,7 +142,6 @@ struct PointAndScrollWorkspaceView: View {
                         get: { pointer.sniperModeEnabled },
                         set: { on in
                             appState.updatePointer {
-                                if on { $0.isEnabled = true }
                                 $0.sniperModeEnabled = on
                             }
                         }

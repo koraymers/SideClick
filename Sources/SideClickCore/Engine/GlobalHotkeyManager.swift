@@ -27,6 +27,8 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     private var textBarActionHotKeys: [UInt32: (ref: EventHotKeyRef, actionID: String, combo: KeyCombo)] = [:]
     private var cmdTabHotKeys: [UInt32: (ref: EventHotKeyRef, slotID: UUID, isReverse: Bool, combo: KeyCombo)] = [:]
     private var requestedCmdTabSlots: [(id: UUID, combo: KeyCombo)] = []
+    private var lastCmdTabSyncFullyRegistered: Bool = false
+    private var lastCmdTabUpstreamCombos: Set<KeyCombo> = []
     private var windowManagerTodoToggleRef: EventHotKeyRef?
     private var windowManagerTodoReflowRef: EventHotKeyRef?
     private var windowManagerStackBadgeToggleRef: EventHotKeyRef?
@@ -342,7 +344,7 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         for (_, entry) in textBarActionHotKeys { currentUpstream.insert(entry.combo) }
         let sameSlots = requestedCmdTabSlots.count == slots.count &&
             zip(requestedCmdTabSlots, slots).allSatisfy({ $0.id == $1.id && $0.combo == $1.combo })
-        if !slots.isEmpty && sameSlots {
+        if !slots.isEmpty && sameSlots && lastCmdTabSyncFullyRegistered && lastCmdTabUpstreamCombos == currentUpstream {
             return
         }
         unregisterCmdTabHotkeysOnly()
@@ -354,20 +356,18 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
             return
         }
 
-        var usedCombos = Set<KeyCombo>()
-        if let registeredCombo { usedCombos.insert(registeredCombo) }
-        if let registeredAppWheelCombo { usedCombos.insert(registeredAppWheelCombo) }
-        if let registeredTextBarShowCombo { usedCombos.insert(registeredTextBarShowCombo) }
-        if let registeredTextBarSearchCombo { usedCombos.insert(registeredTextBarSearchCombo) }
-        if let registeredTextBarReopenCombo { usedCombos.insert(registeredTextBarReopenCombo) }
-        for (_, entry) in textBarActionHotKeys { usedCombos.insert(entry.combo) }
+        var usedCombos = currentUpstream
 
         var nextForwardID = Self.cmdTabForwardBaseID
         var nextReverseID = Self.cmdTabReverseBaseID
+        var allRegistrationsSucceeded = true
 
         for slot in slots.prefix(10) {
             guard Self.isValidGlobalHotkey(slot.combo), !usedCombos.contains(slot.combo) else { continue }
-            guard ensureEventHandlerInstalled() else { break }
+            guard ensureEventHandlerInstalled() else {
+                allRegistrationsSucceeded = false
+                break
+            }
 
             let fwdID = EventHotKeyID(signature: Self.hotKeySignature, id: nextForwardID)
             let fwdMods = Self.carbonModifierMask(from: slot.combo.modifiers)
@@ -377,6 +377,8 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
                 cmdTabHotKeys[nextForwardID] = (fwdRef, slot.id, false, slot.combo)
                 usedCombos.insert(slot.combo)
                 nextForwardID += 1
+            } else {
+                allRegistrationsSucceeded = false
             }
 
             if !slot.combo.modifiers.contains(.shift) {
@@ -392,10 +394,14 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
                         cmdTabHotKeys[nextReverseID] = (revRef, slot.id, true, revCombo)
                         usedCombos.insert(revCombo)
                         nextReverseID += 1
+                    } else {
+                        allRegistrationsSucceeded = false
                     }
                 }
             }
         }
+        lastCmdTabSyncFullyRegistered = allRegistrationsSucceeded
+        lastCmdTabUpstreamCombos = currentUpstream
         cleanupHandlerIfIdle()
     }
 
@@ -519,6 +525,8 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         }
         cmdTabHotKeys.removeAll()
         requestedCmdTabSlots.removeAll()
+        lastCmdTabSyncFullyRegistered = false
+        lastCmdTabUpstreamCombos.removeAll()
     }
 
     private func unregisterTextBarHotkeysOnly() {
