@@ -17,14 +17,7 @@
 [![Languages](https://img.shields.io/badge/Languages-8%20(EN%20%7C%20TR%20%7C%20ES%20%7C%20%E7%AE%80%E4%B8%AD%20%7C%20DE%20%7C%20FR%20%7C%20IT%20%7C%20RU)-3B82F6)](#languages)
 [![Privacy](https://img.shields.io/badge/100%25%20Local-Zero%20Background%20AI-8B6EFF)](#privacy-first--least-privilege-architecture)
 
-</div>
 
-> [!TIP]
-> ### ⭐ Support SideClick with a GitHub Star
-> **If SideClick helps replace multiple separate utilities on your Mac, please consider giving it a ⭐ [Star on GitHub](https://github.com/koraymers/SideClick)!**
-> It keeps the project discoverable and motivates ongoing development.
-
-<div align="center">
 
 SideClick started as a mouse remapper and grew into **one calm, native Swift 6 desktop suite** that brings together **11 everyday macOS productivity tools** — Window Manager, multi-window Cmd+Tab Switcher, Dock Previews & Widgets, Mouse Button Remapping, 120 Hz Smooth Scrolling, Radial App Wheel, Gestures & Macros, Focus & Indicator Shield, Contextual Text Bar, System Tools, and Unified Settings.
 
@@ -38,7 +31,14 @@ SideClick started as a mouse remapper and grew into **one calm, native Swift 6 d
 <br><br>
 
 <img alt="SideClick v2.3.0 — All-in-One macOS Productivity Studio" src="docs/screenshots/01_buttons.png" width="880">
+</div>
 
+> [!TIP]
+> ### ⭐ Support SideClick with a GitHub Star
+> **If SideClick helps replace multiple separate utilities on your Mac, please consider giving it a ⭐ [Star on GitHub](https://github.com/koraymers/SideClick)!**
+> It keeps the project discoverable and motivates ongoing development.
+
+<div align="center">
 </div>
 
 ---
