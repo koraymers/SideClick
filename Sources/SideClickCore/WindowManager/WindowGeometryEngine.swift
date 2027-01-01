@@ -997,7 +997,20 @@ public enum LayoutHelperRegionEngine {
             guard includeDenseGrids else { return [] }
             switch action.group {
             case .eighths, .ninths, .twelfths, .sixteenths:
-                return action.previewNormalizedRect.minX < 0.5 ? [rightCol] : [leftCol]
+                let nr = action.previewNormalizedRect
+                if nr.maxX <= 0.501 {
+                    return [rightCol]
+                } else if nr.minX >= 0.499 {
+                    return [leftCol]
+                } else {
+                    let leftW = bounds.width * nr.minX - 1.5 * g
+                    let rightX = bounds.minX + bounds.width * nr.maxX + g * 0.5
+                    let rightW = bounds.maxX - g - rightX
+                    var out: [CGRect] = []
+                    if leftW >= 60 { out.append(CGRect(x: bounds.minX + g, y: bounds.minY + g, width: leftW, height: fullH)) }
+                    if rightW >= 60 { out.append(CGRect(x: rightX, y: bounds.minY + g, width: rightW, height: fullH)) }
+                    return out
+                }
             default:
                 return []
             }

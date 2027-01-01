@@ -366,6 +366,7 @@ extension L10n {
         case .wheelStatusInstalledMissing: return "Not installed"
 
         case .generalHideMenuBarIconDesc: return "Re-open SideClick from Applications or Spotlight anytime to show preferences."
+        case .generalMenuBarHiddenHint: return "You can reopen Settings anytime by launching SideClick.app or opening sideclick://settings."
         case .generalShowPreferencesOnLaunch: return "Show preferences"
         case .generalShowPreferencesOnLaunchDesc: return "Show preferences window every time when the app is launched."
         case .wheelHideOtherAppsGlobal: return "Hide all other applications"

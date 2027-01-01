@@ -240,6 +240,27 @@ struct DockPreviewTests {
         #expect(DockPreviewStrings.text(.workspaceTitle, language: .french) == "Aperçu")
         #expect(DockPreviewStrings.text(.workspaceTitle, language: .italian) == "Anteprima")
         #expect(DockPreviewStrings.text(.workspaceTitle, language: .russian) == "Предпросмотр")
+
+        // Ensure new Onboarding protection override strings and menu bar hidden hint are non-empty and jargon-free
+        let extraForbidden = ["axuielement", "cgwindowid", "skylight", "dlopen", "dlsym", "cgevent", "bundle id", "riffle", "rectangle", "disbar", "nspanel"]
+        for lang in AppLanguage.allCases {
+            for key in OnboardingStringKey.allCases {
+                let text = OnboardingStrings.text(key, language: lang)
+                #expect(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                let lower = text.lowercased()
+                for bad in extraForbidden {
+                    #expect(!lower.contains(bad))
+                }
+            }
+            for key in CmdTabStringKey.allCases {
+                let lower = CmdTabStrings.text(key, language: lang).lowercased()
+                for bad in extraForbidden {
+                    #expect(!lower.contains(bad))
+                }
+            }
+            let hint = L10n.text(.generalMenuBarHiddenHint, language: lang)
+            #expect(hint.contains("sideclick://settings"))
+        }
     }
 
     @Test("DockPreviewGeometryEngine.filterDockWindows compares Quartz bounds against AppKit screen frame")

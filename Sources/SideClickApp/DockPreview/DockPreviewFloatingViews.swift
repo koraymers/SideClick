@@ -484,6 +484,7 @@ struct DockWindowPopoverView: View {
     var activeWindowID: CGWindowID? = nil
     var dockEdge: DockEdge = .bottom
     var reserveOuterShadowMargin: Bool = true
+    var isCapturingThumbnails: Bool = false
     let onHoverItem: (CmdTabWindowItem?) -> Void
     let onContextMenuOpenChanged: (Bool) -> Void
 
@@ -835,12 +836,42 @@ struct DockWindowPopoverView: View {
                         .frame(maxWidth: size.width, maxHeight: size.height)
                         .clipShape(imgShape)
                         .opacity(isDimmedState ? 0.65 : 1.0)
-                } else if let icon = model.appIcon {
-                    Image(nsImage: icon)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .padding(24)
-                        .frame(maxWidth: size.width, maxHeight: size.height)
+                } else {
+                    let displayIcon = model.appIcon ?? appIcon
+                    let statusText: String? = {
+                        if item.isWindowlessApp {
+                            return DockPreviewStrings.text(.emptyCardWindowlessStatus)
+                        }
+                        if !isCapturingThumbnails {
+                            return DockPreviewStrings.text(.emptyCardBackgroundStatus)
+                        }
+                        return nil
+                    }()
+                    VStack(spacing: 8) {
+                        Group {
+                            if let displayIcon {
+                                Image(nsImage: displayIcon)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                            } else {
+                                Image(systemName: "app.dashed")
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(width: min(56, size.height * 0.40), height: min(56, size.height * 0.40))
+
+                        if let statusText {
+                            Text(statusText)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                                .padding(.horizontal, 10)
+                        }
+                    }
+                    .frame(maxWidth: size.width, maxHeight: size.height)
                 }
 
                 if isDimmedState {

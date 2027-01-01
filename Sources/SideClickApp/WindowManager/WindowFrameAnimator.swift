@@ -13,13 +13,17 @@ public final class WindowFrameAnimator {
 
     nonisolated(unsafe) private var timer: Timer?
     private var generation: UInt64 = 0
-    private var activeCompletion: (@MainActor @Sendable (CGRect?, Bool) -> Void)?
+    nonisolated(unsafe) private var activeCompletion: (@MainActor @Sendable (CGRect?, Bool) -> Void)?
     private var isAnimating: Bool = false
 
     public init() {}
 
     deinit {
         timer?.invalidate()
+        if let pending = activeCompletion {
+            activeCompletion = nil
+            Task { @MainActor in pending(nil, false) }
+        }
     }
 
     public func cancel() {

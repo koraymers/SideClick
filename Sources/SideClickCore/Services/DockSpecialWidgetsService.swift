@@ -209,6 +209,7 @@ public final class DockMediaService: ObservableObject {
     nonisolated(unsafe) private var livePollTimer: Timer?
     private var pollingPlayer: DockMediaPlayerApp?
     private var isRefreshingTrack: Bool = false
+    private var pendingRefreshPlayer: DockMediaPlayerApp?
     nonisolated(unsafe) private var sleepObserver: NSObjectProtocol?
     nonisolated(unsafe) private var lockObserver: NSObjectProtocol?
     private static let scriptDelimiter = "〈♫SC♫〉"
@@ -425,10 +426,21 @@ public final class DockMediaService: ObservableObject {
             end tell
             """
         }
-        guard !isRefreshingTrack else { return }
+        guard !isRefreshingTrack else {
+            pendingRefreshPlayer = player
+            return
+        }
         isRefreshingTrack = true
         Task { @MainActor [weak self] in
-            defer { self?.isRefreshingTrack = false }
+            defer {
+                if let self {
+                    self.isRefreshingTrack = false
+                    if let queued = self.pendingRefreshPlayer {
+                        self.pendingRefreshPlayer = nil
+                        self.refreshTrackState(player: queued)
+                    }
+                }
+            }
             guard let output = await Self.runOSAScript(source), let self else { return }
             if output == "not_running" {
                 if self.currentTrack?.player == player { self.applyParsedTrackState(nil) }

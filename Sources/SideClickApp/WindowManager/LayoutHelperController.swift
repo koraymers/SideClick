@@ -183,6 +183,10 @@ public final class LayoutHelperController {
         )
         if let hostingView {
             hostingView.rootView = view
+            if panel.contentView !== hostingView {
+                hostingView.frame = CGRect(origin: .zero, size: panel.frame.size)
+                panel.contentView = hostingView
+            }
         } else {
             let hosting = NSHostingView(rootView: view)
             hosting.frame = CGRect(origin: .zero, size: panel.frame.size)

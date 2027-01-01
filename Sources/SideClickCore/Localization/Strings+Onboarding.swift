@@ -35,6 +35,8 @@ public enum OnboardingStringKey: String, CaseIterable, Sendable {
     case presetSelectedAccessibilityValue
     case presetCardAccessibilityHint
     case mouseTestAreaAccessibilityLabel
+    case protectionOverrideNoticeTitle
+    case protectionOverrideNoticeBody
 }
 
 /// 8-language (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`) jargon-free copy
@@ -119,6 +121,10 @@ public enum OnboardingStrings: Sendable {
             return "Applies this style immediately so you can try it in the Mouse Test area below"
         case .mouseTestAreaAccessibilityLabel:
             return "Interactive Mouse Test area. Scroll or click your mouse side buttons to preview your selected style"
+        case .protectionOverrideNoticeTitle:
+            return "About macOS's Protection Override warning"
+        case .protectionOverrideNoticeBody:
+            return "Newer macOS versions show a red generic warning listing apps like Mail, Messages, or Photos when granting window control. SideClick stays 100% local and never reads personal data. Titles and App Icons switcher layouts also work without Screen Recording."
         }
     }
 
@@ -178,6 +184,10 @@ public enum OnboardingStrings: Sendable {
             return "Bu tarzı hemen uygular, böylece aşağıdaki Fare Testi alanında deneyebilirsin"
         case .mouseTestAreaAccessibilityLabel:
             return "Etkileşimli Fare Testi alanı. Seçtiğin tarzı önizlemek için kaydır veya yan tuşlara tıkla"
+        case .protectionOverrideNoticeTitle:
+            return "macOS Koruma Geçersiz Kılma uyarısı hakkında"
+        case .protectionOverrideNoticeBody:
+            return "Yeni macOS sürümleri pencere kontrolü izni verildiğinde Mail, Mesajlar veya Fotoğraflar gibi uygulamaları listeleyen genel bir kırmızı uyarı gösterir. SideClick %100 yerel çalışır ve kişisel verilerinizi asla okumaz. Başlıklar ve Uygulama Simgeleri düzenleri Ekran Kaydı izni olmadan da çalışır."
         }
     }
 
@@ -237,6 +247,10 @@ public enum OnboardingStrings: Sendable {
             return "Aplica este estilo al instante para probarlo en la Prueba del ratón de abajo"
         case .mouseTestAreaAccessibilityLabel:
             return "Área interactiva de prueba del ratón. Desplázate o pulsa los botones laterales para probar tu estilo"
+        case .protectionOverrideNoticeTitle:
+            return "Sobre el aviso de anulación de protección de macOS"
+        case .protectionOverrideNoticeBody:
+            return "Las versiones recientes de macOS muestran una advertencia roja genérica que enumera Mail, Mensajes o Fotos al conceder control de ventanas. SideClick funciona 100% en local y nunca lee tus datos personales. Los diseños Títulos e Iconos funcionan sin Grabación de pantalla."
         }
     }
 
@@ -296,6 +310,10 @@ public enum OnboardingStrings: Sendable {
             return "立即应用此手感，方便在下方鼠标测试区直接体验"
         case .mouseTestAreaAccessibilityLabel:
             return "交互式鼠标测试区。滚动或点击侧键以体验当前选择的手感"
+        case .protectionOverrideNoticeTitle:
+            return "关于 macOS 的保护覆盖警告"
+        case .protectionOverrideNoticeBody:
+            return "较新版本的 macOS 在授予窗口控制权限时，会显示列出邮件、信息或照片等应用的通用红色警告。SideClick 100% 在本地运行，绝不读取个人数据。标题和应用图标切换布局无需屏幕录制权限也可使用。"
         }
     }
 
@@ -355,6 +373,10 @@ public enum OnboardingStrings: Sendable {
             return "Wendet diesen Stil sofort an, damit du ihn unten im Maustest ausprobieren kannst"
         case .mouseTestAreaAccessibilityLabel:
             return "Interaktiver Maustestbereich. Scrolle oder klicke deine Seitentasten, um den gewählten Stil zu testen"
+        case .protectionOverrideNoticeTitle:
+            return "Hinweis zur macOS-Warnung zur Schutzaufhebung"
+        case .protectionOverrideNoticeBody:
+            return "Neuere macOS-Versionen zeigen beim Erteilen der Fenstersteuerung eine allgemeine rote Warnung mit Apps wie Mail, Nachrichten oder Fotos. SideClick arbeitet zu 100 % lokal und liest niemals persönliche Daten. Die Layouts Titel und App-Symbole funktionieren auch ohne Bildschirmaufnahme."
         }
     }
 
@@ -414,6 +436,10 @@ public enum OnboardingStrings: Sendable {
             return "Applique ce style immédiatement pour l’essayer dans le test de souris ci-dessous"
         case .mouseTestAreaAccessibilityLabel:
             return "Zone interactive de test de souris. Faites défiler ou cliquez sur vos boutons latéraux pour tester le style choisi"
+        case .protectionOverrideNoticeTitle:
+            return "À propos de l'alerte de contournement de protection macOS"
+        case .protectionOverrideNoticeBody:
+            return "Les versions récentes de macOS affichent un avertissement rouge générique listant Mail, Messages ou Photos lors de l'autorisation du contrôle des fenêtres. SideClick fonctionne à 100 % en local et ne lit jamais vos données personnelles. Les dispositions Titres et Icônes fonctionnent sans enregistrement d'écran."
         }
     }
 
@@ -473,6 +499,10 @@ public enum OnboardingStrings: Sendable {
             return "Applica subito questo stile così puoi provarlo nel Test del mouse qui sotto"
         case .mouseTestAreaAccessibilityLabel:
             return "Area interattiva di test del mouse. Scorri o clicca i tasti laterali per provare lo stile scelto"
+        case .protectionOverrideNoticeTitle:
+            return "Informazioni sull'avviso di override della protezione di macOS"
+        case .protectionOverrideNoticeBody:
+            return "Le versioni più recenti di macOS mostrano un avviso rosso generico con Mail, Messaggi o Foto quando si concede il controllo delle finestre. SideClick funziona al 100% in locale e non legge mai i dati personali. I layout Titoli e Icone funzionano anche senza Registrazione schermo."
         }
     }
 
@@ -532,6 +562,10 @@ public enum OnboardingStrings: Sendable {
             return "Сразу применяет этот стиль, чтобы проверить его в области проверки мыши ниже"
         case .mouseTestAreaAccessibilityLabel:
             return "Интерактивная область проверки мыши. Покрутите колёсико или нажмите боковые кнопки, чтобы проверить выбранный стиль"
+        case .protectionOverrideNoticeTitle:
+            return "О предупреждении macOS о переопределении защиты"
+        case .protectionOverrideNoticeBody:
+            return "Новые версии macOS показывают общее красное предупреждение с Mail, Сообщениями и Фото при выдаче доступа к управлению окнами. SideClick работает на 100% локально и не читает личные данные. Режимы Заголовки и Значки работают и без записи экрана."
         }
     }
 }

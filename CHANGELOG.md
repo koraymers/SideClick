@@ -13,6 +13,17 @@ All notable changes to **SideClick** are documented in this file.
   - **Interactive Live Simulators:** Built-in **Live Layout Simulator** inside **Shortcuts** (visualizing gaps, split ratios, Todo lane, and repeat-size cycling) plus an **Interactive Drag-to-Snap Simulator** inside **Snap Areas** and a live desktop **Simulate Preview** button.
   - **Advanced Behavior Suite:** Repeat-command cycling with cooperative corner resize, window gaps with `skipTopGap`, fitted placement beside snapped anchor windows, double-click titlebar & green zoom button maximize, Todo Mode pinned sidebar, Layout Helper neighbor chooser (Accessibility icon + title always; optional live thumbnails only when Screen Recording is already granted), Stack Badge hover list, Stage Manager clearance, per-app ignore list, standalone JSON import/export (consent reset on import), and `SideClick` menu bar submenu + 12 mouse-assignable `SystemAction` presets.
   - **Schema v17 & 8-Language Localization:** Full localization across `tr`, `en`, `es`, `zh-Hans`, `de`, `fr`, `it`, and `ru`.
+- **Cmd+Tab Switcher Enhancements & Defaults:**
+  - 5 switcher layouts (**Thumbnails / Previews**, **Stage**, **List + Preview**, **App Icons**, **Titles**) with smooth Reduce-Motion-aware transitions, multi-display mirrors, Dock unread badges, file drag-and-drop to open, live thumbnail refresh, and opt-in local browser tab search (built-in Safari, Chrome, Brave, Edge, Vivaldi, Arc, Dia, Helium, Opera + validated custom Chromium identifiers).
+  - Appearance subtab placed first with a compact miniature preview stage matching Window Manager; enabling the master **Cmd+Tab** switch automatically selects macOS Command+Tab mode when previously Off.
+  - Updated out-of-the-box appearance defaults (Medium card size, App name labels, Truncate middle, 80 ms display delay, hover controls off, auto-compact off, Dock badges / live refresh / background pre-warm on, browser tab search off).
+  - Scoped List-mode thumbnail capture (selected + ±2 neighbors), immediate cancellation on session dismiss, memory-pressure cache eviction, and sleep/lock cache wipe.
+  - Pinyin & Pinyin-initials search for CJK titles via `CFStringTransform`, adjustable List panel width (`75%–160%`), macOS 27.3 Protection Override reassurance notice in Onboarding, and `sideclick://settings` URL scheme with hidden menu-bar icon hint.
+
+### Fixed
+- **SideClick Self-Window Support:** **Cmd+Tab**, **Preview**, and **Window Manager** (drag-to-snap, titlebar double-click, green zoom button, Modifier+Drag, and keyboard actions) now recognize and control SideClick's own standard main window safely on the main thread while continuing to ignore floating overlays.
+- **Chrome Find-in-Page (`⌘F`) Duplicate Window:** Auxiliary Find bars and attached child dialogs are filtered out with minimum size checks and per-app window deduplication.
+- **Dock Preview Reopen Action:** Clicking a windowless or uncaptured background preview performs a true macOS Dock-style reopen (`NSWorkspace.shared.openApplication` + `unhide()`, with optional `⌘N` fallback), filters blank uniform frames, and falls back to `NSWorkspace.icon(forFile:)` icons.
 
 ## [2.2.0] - 2026-12-26
 

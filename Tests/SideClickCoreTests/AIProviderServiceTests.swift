@@ -21,6 +21,15 @@ struct AIProviderServiceTests {
 
         let apple = TextBarAIProviderConfig(id: "a", kind: .appleIntelligence, model: "on-device")
         #expect(AIProviderService.endpointURL(for: apple) == nil)
+
+        // Legacy persisted Gemini base URL without /openai is normalized automatically
+        let legacyGemini = TextBarAIProviderConfig(
+            id: "g-legacy",
+            kind: .gemini,
+            model: "gemini-2.0-flash",
+            customBaseURL: "https://generativelanguage.googleapis.com/v1beta"
+        )
+        #expect(AIProviderService.endpointURL(for: legacyGemini)?.absoluteString == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
     }
 
     @Test("Remote providers respect allowOnlineActions == false offline gate")

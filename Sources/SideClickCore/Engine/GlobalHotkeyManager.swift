@@ -57,6 +57,8 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     public var onTextBarIndividualAction: (@Sendable (String) -> Void)?
     /// Cmd+Tab kısayol slotu tetiklendiğinde `(slotID, isReverse)` ile çağrılır.
     public var onCmdTabSlotTriggered: (@Sendable (UUID, Bool) -> Void)?
+    /// Cmd+Tab kısayol slotu bırakıldığında çağrılır (tekrarlı gezinme zamanlayıcısını durdurmak için).
+    public var onCmdTabSlotReleased: (@Sendable () -> Void)?
     /// Window Manager action hotkey triggered.
     public var onWindowManagerAction: (@Sendable (WindowManagerAction) -> Void)?
     /// Window Manager Todo toggle hotkey triggered.
@@ -193,6 +195,7 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         requestedTextBarActionCombos = [:]
         requestedCmdTabSlots = []
         requestedWindowManagerSignature = ""
+        unregisterCmdTabHotkeysOnly()
     }
 
     /// Global duraklatma kısayolunun kaydını kaldırır (geriye dönük API uyumluluğu).
@@ -224,7 +227,7 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         if let show { upstreamForTB.insert(show) }
         if let search { upstreamForTB.insert(search) }
         if let reopen { upstreamForTB.insert(reopen) }
-        let actionsChanged = (requestedTextBarActionCombos != individualActions) || (registeredTextBarActionCombos.count < individualActions.count && !upstreamForTB.isSuperset(of: individualActions.values))
+        let actionsChanged = (requestedTextBarActionCombos != individualActions)
 
         if singlesChanged || actionsChanged {
             // Unregister individual hotkeys first so newly assigned single hotkeys never collide with stale ones.
@@ -339,7 +342,7 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         for (_, entry) in textBarActionHotKeys { currentUpstream.insert(entry.combo) }
         let sameSlots = requestedCmdTabSlots.count == slots.count &&
             zip(requestedCmdTabSlots, slots).allSatisfy({ $0.id == $1.id && $0.combo == $1.combo })
-        if sameSlots && cmdTabHotKeys.count >= min(slots.count, 10) {
+        if !slots.isEmpty && sameSlots {
             return
         }
         unregisterCmdTabHotkeysOnly()
@@ -729,6 +732,14 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
                 let isReverse = entry.isReverse
                 DispatchQueue.main.async {
                     callback(slotID, isReverse)
+                }
+                return noErr
+            }
+            if eventKind == UInt32(kEventHotKeyReleased),
+               manager.cmdTabHotKeys[hotKeyID.id] != nil,
+               let callback = manager.onCmdTabSlotReleased {
+                DispatchQueue.main.async {
+                    callback()
                 }
                 return noErr
             }

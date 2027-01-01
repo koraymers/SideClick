@@ -800,7 +800,7 @@ public final class MacConsoleRuntime: ObservableObject {
                     MacConsoleActivityService.topAppsByMemory(limit: 5)
                 )
             }.value
-            guard let self, self.observerCount > 0 else { return }
+            guard let self else { return }
             self.memoryUsed = mem
             if computeCPU, let prev, let ticks, let load = ticks.usage(since: prev) {
                 self.cpuLoad = load

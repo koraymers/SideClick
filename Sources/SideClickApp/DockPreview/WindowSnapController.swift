@@ -13,9 +13,12 @@ public final class WindowSnapController {
     nonisolated(unsafe) private var leftDownMonitor: Any?
     nonisolated(unsafe) private var leftDragMonitor: Any?
     nonisolated(unsafe) private var leftUpMonitor: Any?
+    nonisolated(unsafe) private var leftDownLocalMonitor: Any?
+    nonisolated(unsafe) private var leftDragLocalMonitor: Any?
+    nonisolated(unsafe) private var leftUpLocalMonitor: Any?
     private let axWriteQueue = DispatchQueue(label: "com.sideclick.window-snap-ax", qos: .userInitiated)
-    private var pendingDragFrame: CGRect?
-    private var isAXWriteScheduled: Bool = false
+    private var pendingDragWrite: (frame: CGRect, target: DockWindowSnapExecutor.WindowTarget)?
+    private var isAXWriteInFlight: Bool = false
 
     private enum DragMode {
         case move
@@ -45,6 +48,9 @@ public final class WindowSnapController {
         if let leftDownMonitor { NSEvent.removeMonitor(leftDownMonitor) }
         if let leftDragMonitor { NSEvent.removeMonitor(leftDragMonitor) }
         if let leftUpMonitor { NSEvent.removeMonitor(leftUpMonitor) }
+        if let leftDownLocalMonitor { NSEvent.removeMonitor(leftDownLocalMonitor) }
+        if let leftDragLocalMonitor { NSEvent.removeMonitor(leftDragLocalMonitor) }
+        if let leftUpLocalMonitor { NSEvent.removeMonitor(leftUpLocalMonitor) }
     }
 
     public func sync(parentEnabled: Bool, config: WindowSnapConfig, accentColor: NSColor) {
@@ -85,12 +91,36 @@ public final class WindowSnapController {
                 self?.handleMouseUp()
             }
         }
+        leftDownLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+            let flags = ModifierFlags(nsEventFlags: event.modifierFlags).intersection(.allSupported)
+            let loc = NSEvent.mouseLocation
+            Task { @MainActor [weak self] in
+                self?.handleMouseDown(flags: flags, cursorAppKit: loc)
+            }
+            return event
+        }
+        leftDragLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] event in
+            let loc = NSEvent.mouseLocation
+            Task { @MainActor [weak self] in
+                self?.handleMouseDragged(cursorAppKit: loc)
+            }
+            return event
+        }
+        leftUpLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
+            Task { @MainActor [weak self] in
+                self?.handleMouseUp()
+            }
+            return event
+        }
     }
 
     private func removeMonitors() {
         if let leftDownMonitor { NSEvent.removeMonitor(leftDownMonitor); self.leftDownMonitor = nil }
         if let leftDragMonitor { NSEvent.removeMonitor(leftDragMonitor); self.leftDragMonitor = nil }
         if let leftUpMonitor { NSEvent.removeMonitor(leftUpMonitor); self.leftUpMonitor = nil }
+        if let leftDownLocalMonitor { NSEvent.removeMonitor(leftDownLocalMonitor); self.leftDownLocalMonitor = nil }
+        if let leftDragLocalMonitor { NSEvent.removeMonitor(leftDragLocalMonitor); self.leftDragLocalMonitor = nil }
+        if let leftUpLocalMonitor { NSEvent.removeMonitor(leftUpLocalMonitor); self.leftUpLocalMonitor = nil }
     }
 
     private func handleMouseDown(flags: ModifierFlags, cursorAppKit: CGPoint) {
@@ -178,19 +208,28 @@ public final class WindowSnapController {
     }
 
     private func enqueueAXFrameWrite(_ frame: CGRect, to target: DockWindowSnapExecutor.WindowTarget) {
-        pendingDragFrame = frame
-        guard !isAXWriteScheduled else { return }
-        isAXWriteScheduled = true
+        pendingDragWrite = (frame: frame, target: target)
+        guard !isAXWriteInFlight else { return }
+        drainNextAXFrameWrite()
+    }
+
+    private func drainNextAXFrameWrite() {
+        guard let next = pendingDragWrite else {
+            isAXWriteInFlight = false
+            return
+        }
+        pendingDragWrite = nil
+        isAXWriteInFlight = true
         axWriteQueue.async { [weak self] in
+            DockWindowSnapExecutor.applyFrameAppKit(next.frame, to: next.target)
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let latest = self.pendingDragFrame
-                self.pendingDragFrame = nil
-                self.isAXWriteScheduled = false
-                if let latest {
-                    self.axWriteQueue.async {
-                        DockWindowSnapExecutor.applyFrameAppKit(latest, to: target)
-                    }
+                self.isAXWriteInFlight = false
+                if let queued = self.pendingDragWrite,
+                   queued.target.pid == self.activeTarget?.pid {
+                    self.drainNextAXFrameWrite()
+                } else {
+                    self.pendingDragWrite = nil
                 }
             }
         }
@@ -199,7 +238,7 @@ public final class WindowSnapController {
     private func handleMouseUp() {
         defer { cancelDrag() }
         guard let target = activeTarget, let snapRect = currentSnapRect else { return }
-        pendingDragFrame = nil
+        pendingDragWrite = nil
         axWriteQueue.async {
             DockWindowSnapExecutor.applyFrameAppKit(snapRect, to: target)
         }

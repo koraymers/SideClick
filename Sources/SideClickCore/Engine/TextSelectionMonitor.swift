@@ -67,7 +67,6 @@ public final class TextSelectionMonitor {
         guard AXIsProcessTrusted() else { return nil }
 
         let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.15)
         var focusedRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
               let focusedElement = focusedRef,

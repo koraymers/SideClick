@@ -533,6 +533,12 @@ public final class AppState: ObservableObject {
             }
         }
 
+        globalHotkeyManager.onCmdTabSlotReleased = { [weak self] in
+            Task { @MainActor in
+                self?.cmdTabRuntime.handleHotkeyReleased()
+            }
+        }
+
         globalHotkeyManager.onWindowManagerAction = { [weak self] action in
             Task { @MainActor in
                 self?.windowManagerRuntime.perform(action: action, useCursorWindow: false, fromKeyboard: true)
@@ -795,13 +801,17 @@ public final class AppState: ObservableObject {
         permissionPollTask?.cancel()
         permissionPollTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self else { break }
-                if !self.showOnboarding && self.permissionStatus.minimumGranted && self.tapState == .running {
+                let intervalSeconds: Double
+                if let self {
+                    if !self.showOnboarding && self.permissionStatus.minimumGranted && self.tapState == .running {
+                        break
+                    }
+                    intervalSeconds = self.showOnboarding ? 0.8 : 2.0
+                } else {
                     break
                 }
-                let intervalSeconds: Double = self.showOnboarding ? 0.8 : 2.0
                 try? await Task.sleep(for: .seconds(intervalSeconds))
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled, let self else { break }
                 if self.showOnboarding || !self.permissionStatus.minimumGranted || self.tapState != .running {
                     self.refreshPermissions()
                 }
@@ -1485,7 +1495,8 @@ public final class AppState: ObservableObject {
     private func syncDynamicWheelWatchers() {
         let dyn = config.appWheelDynamicModes
         let wheelActive = !config.isPaused && !showOnboarding && config.radialLauncher.isEnabled
-        let pasteWidgetNeedsClipboard = !config.isPaused && !showOnboarding && config.textBar.isEnabled
+        let pasteWidgetEnabled = !config.textBar.disabledActionIDs.contains("save.sequencePaste")
+        let pasteWidgetNeedsClipboard = !config.isPaused && !showOnboarding && config.textBar.isEnabled && pasteWidgetEnabled
         let clipboardNeeded = (wheelActive && dyn.clipboardRingEnabled) || pasteWidgetNeedsClipboard
 
         clipboardHistoryManager.maxItems = dyn.clipboardMaxItems
@@ -1655,7 +1666,11 @@ public final class AppState: ObservableObject {
     }
 
     public func updateCmdTabConfig(debounceSave: Bool = false, _ mutate: (inout CmdTabConfig) -> Void) {
+        let wasEnabled = config.cmdTab.isEnabled
         mutate(&config.cmdTab)
+        if !wasEnabled && config.cmdTab.isEnabled && config.cmdTab.nativeMode == .off {
+            config.cmdTab.nativeMode = cmdTabRuntime.canOverrideNativeCommandTab ? .replace : .enhance
+        }
         config.cmdTab = CmdTabConfigSanitizer.sanitize(config.cmdTab)
         if debounceSave {
             cmdTabRuntime.syncConfiguration()

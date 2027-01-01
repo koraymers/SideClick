@@ -366,6 +366,7 @@ extension L10n {
         case .wheelStatusInstalledMissing: return "未安装"
 
         case .generalHideMenuBarIconDesc: return "随时可通过应用程序文件夹或聚焦搜索重新打开 SideClick 设置。"
+        case .generalMenuBarHiddenHint: return "您可以随时通过启动 SideClick.app 或打开 sideclick://settings 重新打开设置。"
         case .generalShowPreferencesOnLaunch: return "启动时显示偏好设置"
         case .generalShowPreferencesOnLaunchDesc: return "每次启动应用时自动显示设置窗口。"
         case .wheelHideOtherAppsGlobal: return "隐藏其他所有应用"

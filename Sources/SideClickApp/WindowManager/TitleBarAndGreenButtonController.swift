@@ -6,6 +6,7 @@ import SideClickCore
 @MainActor
 public final class TitleBarAndGreenButtonController {
     nonisolated(unsafe) private var monitor: Any?
+    nonisolated(unsafe) private var localMonitor: Any?
     private var lastEventNumber: Int = -1
     private var configProvider: () -> WindowManagerConfig
     private var isAppIgnored: (String?) -> Bool
@@ -23,6 +24,7 @@ public final class TitleBarAndGreenButtonController {
 
     deinit {
         if let monitor { NSEvent.removeMonitor(monitor) }
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
     }
 
     public func sync(shouldRun: Bool) {
@@ -38,6 +40,18 @@ public final class TitleBarAndGreenButtonController {
                     }
                 }
             }
+            if localMonitor == nil {
+                localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
+                    let clickCount = event.clickCount
+                    let eventNum = event.eventNumber
+                    let mods = event.modifierFlags
+                    let pt = NSEvent.mouseLocation
+                    Task { @MainActor [weak self] in
+                        self?.handleClick(clickCount: clickCount, eventNumber: eventNum, modifiers: mods, appKitPoint: pt)
+                    }
+                    return event
+                }
+            }
         } else {
             stop()
         }
@@ -47,6 +61,10 @@ public final class TitleBarAndGreenButtonController {
         if let m = monitor {
             NSEvent.removeMonitor(m)
             monitor = nil
+        }
+        if let m = localMonitor {
+            NSEvent.removeMonitor(m)
+            localMonitor = nil
         }
     }
 
@@ -66,7 +84,7 @@ public final class TitleBarAndGreenButtonController {
         if cfg.greenButtonMaximizes,
            clickCount == 1,
            modifiers.intersection([.command, .option, .control, .shift]).isEmpty,
-           WindowAXBridge.isZoomButtonHit(on: win.element, quartzPoint: quartzPt) {
+           WindowAXBridge.isZoomButtonHit(on: win, quartzPoint: quartzPt) {
             lastEventNumber = eventNumber
             onMaximizeOrRestore(win)
             return
@@ -75,9 +93,9 @@ public final class TitleBarAndGreenButtonController {
         // Double-click title bar maximize / restore
         if cfg.doubleClickTitleBar,
            clickCount == 2,
-           let titleBar = WindowAXBridge.titleBarFrameAppKit(of: win.element),
+           let titleBar = WindowAXBridge.titleBarFrameAppKit(of: win),
            titleBar.contains(appKitPoint),
-           !WindowAXBridge.isZoomButtonHit(on: win.element, quartzPoint: quartzPt) {
+           !WindowAXBridge.isZoomButtonHit(on: win, quartzPoint: quartzPt) {
             lastEventNumber = eventNumber
             onMaximizeOrRestore(win)
         }

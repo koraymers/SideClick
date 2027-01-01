@@ -557,16 +557,17 @@ public final class TextBarRuntime: ObservableObject {
     }
 
     public func retryCurrentResultAction() {
-        guard let session = resultSession else { return }
-        let sourceText = session.originalText
-        if session.sourceActionID == "language.translate" {
-            runTranslateAction(
-                actionID: session.sourceActionID,
-                text: sourceText,
-                canReplace: session.canReplaceInSource
-            )
-        } else {
-            runAction(id: session.sourceActionID, overrideText: sourceText)
+        if let session = resultSession, !session.sourceActionID.isEmpty {
+            let sourceText = (session.originalText.isEmpty ? (activeContext?.selectedText ?? "") : session.originalText)
+            if session.sourceActionID == "language.translate" {
+                runTranslateAction(
+                    actionID: session.sourceActionID,
+                    text: sourceText,
+                    canReplace: session.canReplaceInSource
+                )
+            } else {
+                runAction(id: session.sourceActionID, overrideText: sourceText)
+            }
         }
     }
 

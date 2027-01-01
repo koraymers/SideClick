@@ -82,6 +82,34 @@ struct OnboardingView: View {
                             SideClickPermissionFlowBridge.shared.requestInputMonitoring()
                         }
                     )
+
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "checkmark.shield.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(tokens.statusPositiveText)
+                            .padding(.top, 1)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(OnboardingStrings.text(.protectionOverrideNoticeTitle))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(tokens.textPrimary)
+                            Text(OnboardingStrings.text(.protectionOverrideNoticeBody))
+                                .font(.system(size: 11))
+                                .foregroundStyle(tokens.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(
+                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                            .fill(tokens.accentSoft.opacity(0.65))
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: SideClickTokens.Radius.md, style: .continuous)
+                            .stroke(tokens.borderSubtle, lineWidth: 1)
+                    }
                 }
 
                 Spacer(minLength: 0)

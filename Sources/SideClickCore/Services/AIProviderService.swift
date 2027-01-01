@@ -172,8 +172,11 @@ public enum AIProviderService: Sendable {
 
     /// Builds the target request endpoint URL for a provider (exposed for unit tests).
     public static func endpointURL(for provider: TextBarAIProviderConfig) -> URL? {
-        let baseURL = (provider.customBaseURL.isEmpty ? provider.kind.defaultBaseURL : provider.customBaseURL)
+        var baseURL = (provider.customBaseURL.isEmpty ? provider.kind.defaultBaseURL : provider.customBaseURL)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if provider.kind == .gemini, baseURL.lowercased().hasSuffix("/v1beta") {
+            baseURL += "/openai"
+        }
         guard !baseURL.isEmpty else { return nil }
         switch provider.kind {
         case .appleIntelligence:
@@ -190,18 +193,10 @@ public enum AIProviderService: Sendable {
     private static let maxResponseBytes = 2 * 1024 * 1024
 
     private static func readBoundedResponse(for request: URLRequest) async throws -> (Data, HTTPURLResponse?) {
-        let (bytes, response) = try await noRedirectSession.bytes(for: request)
+        let (data, response) = try await noRedirectSession.data(for: request)
         let http = response as? HTTPURLResponse
-        if let expectedLength = http?.expectedContentLength, expectedLength > Int64(maxResponseBytes) {
+        if data.count > maxResponseBytes {
             throw TextBarAIError.requestFailed("response_too_large")
-        }
-        var data = Data()
-        data.reserveCapacity(min(Int(max(0, http?.expectedContentLength ?? 4096)), maxResponseBytes))
-        for try await byte in bytes {
-            if data.count >= maxResponseBytes {
-                throw TextBarAIError.requestFailed("response_too_large")
-            }
-            data.append(byte)
         }
         return (data, http)
     }
@@ -213,7 +208,10 @@ public enum AIProviderService: Sendable {
         prompt: String,
         isLocalOllama: Bool
     ) async -> Result<String, TextBarAIError> {
-        let trimmedBase = baseURLString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        var trimmedBase = baseURLString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if trimmedBase.lowercased().hasSuffix("generativelanguage.googleapis.com/v1beta") {
+            trimmedBase += "/openai"
+        }
         let endpointPath = isLocalOllama ? "\(trimmedBase)/api/chat" : "\(trimmedBase)/chat/completions"
         guard let url = URL(string: endpointPath) else { return .failure(.invalidEndpoint) }
 

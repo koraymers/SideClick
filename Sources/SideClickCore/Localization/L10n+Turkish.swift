@@ -366,6 +366,7 @@ extension L10n {
         case .wheelStatusInstalledMissing: return "Kurulu değil"
 
         case .generalHideMenuBarIconDesc: return "Tercihlere dönmek için Uygulamalar veya Spotlight üzerinden SideClick'i tekrar açabilirsiniz."
+        case .generalMenuBarHiddenHint: return "Ayarları dilediğiniz zaman SideClick.app uygulamasını açarak veya sideclick://settings bağlantısıyla yeniden açabilirsiniz."
         case .generalShowPreferencesOnLaunch: return "Başlangıçta tercihleri göster"
         case .generalShowPreferencesOnLaunchDesc: return "Uygulama her başlatıldığında ayarlar penceresini otomatik aç."
         case .wheelHideOtherAppsGlobal: return "Diğer tüm uygulamaları gizle"

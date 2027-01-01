@@ -37,6 +37,7 @@ public final class DockPreviewRuntime: ObservableObject {
     private var activeFolderAscending: Bool = false
     private var activeFolderShowHidden: Bool = false
     private var activeItems: [CmdTabOverlayItemModel] = []
+    private var isCapturingThumbnails: Bool = false
     private var iconCache: [String: NSImage] = [:]
     nonisolated(unsafe) private var sleepObserver: NSObjectProtocol?
     nonisolated(unsafe) private var lockObserver: NSObjectProtocol?
@@ -64,6 +65,7 @@ public final class DockPreviewRuntime: ObservableObject {
         }
         panelController.onDismissed = { [weak self] in
             self?.isPopoverVisible = false
+            self?.isCapturingThumbnails = false
             self?.activeHoverBundleID = nil
             self?.activeFolderURL = nil
             self?.folderNavStack.removeAll()
@@ -129,6 +131,9 @@ public final class DockPreviewRuntime: ObservableObject {
         if !active {
             hoverDelayTask?.cancel()
             hoverDelayTask = nil
+            previewFetchTask?.cancel()
+            previewFetchTask = nil
+            previewFetchGeneration &+= 1
             panelController.dismiss(animated: false)
             isPopoverVisible = false
         }
@@ -146,6 +151,9 @@ public final class DockPreviewRuntime: ObservableObject {
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver); self.sleepObserver = nil }
         if let lockObserver { DistributedNotificationCenter.default().removeObserver(lockObserver); self.lockObserver = nil }
         hoverDelayTask?.cancel()
+        previewFetchTask?.cancel()
+        previewFetchTask = nil
+        previewFetchGeneration &+= 1
         thumbnailTask?.cancel()
         peekTask?.cancel()
         axService.stopAll()
@@ -326,6 +334,9 @@ public final class DockPreviewRuntime: ObservableObject {
         let isMusic = (bundleID == DockMediaPlayerApp.appleMusic.rawValue && dCfg.mediaWidget.showAppleMusic)
         let isSpotify = (bundleID == DockMediaPlayerApp.spotify.rawValue && dCfg.mediaWidget.showSpotify)
         if dCfg.mediaWidget.isEnabled && (isMusic || isSpotify) {
+            previewFetchTask?.cancel()
+            previewFetchTask = nil
+            previewFetchGeneration &+= 1
             let player: DockMediaPlayerApp = isMusic ? .appleMusic : .spotify
             mediaService.startLivePolling(player: player)
             mediaService.refreshArtwork(player: player)
@@ -368,6 +379,9 @@ public final class DockPreviewRuntime: ObservableObject {
 
         // Special Widget: Calendar Agenda for Apple Calendar
         if dCfg.calendarWidget.isEnabled && bundleID == "com.apple.iCal" {
+            previewFetchTask?.cancel()
+            previewFetchTask = nil
+            previewFetchGeneration &+= 1
             calendarService.fetchTodayEvents(config: dCfg.calendarWidget)
             calendarAuthStatus = calendarService.authStatus
             let calView = DockCalendarPopoverView(
@@ -407,7 +421,7 @@ public final class DockPreviewRuntime: ObservableObject {
         let fetchGen = previewFetchGeneration
         previewFetchTask = Task { @MainActor [weak self] in
             let snapshot = await Task.detached(priority: .userInitiated) {
-                catalog.fetchSnapshot(mruBundleOrder: [bundleID], activeBundleID: bundleID, includeOwnWindow: false)
+                catalog.fetchSnapshot(mruBundleOrder: [bundleID], activeBundleID: bundleID, includeOwnWindow: true)
             }.value
             guard let self,
                   !Task.isCancelled,
@@ -433,11 +447,22 @@ public final class DockPreviewRuntime: ObservableObject {
                     thumbnail: hasRec ? CmdTabThumbnailCaptureService.shared.cachedThumbnail(for: item.windowID) : nil
                 )
             }
+            let needsCapture = hasRec && models.contains(where: { !$0.item.isWindowlessApp && $0.item.windowID != 0 && $0.thumbnail == nil })
+
             self.activeHoverBundleID = bundleID
             self.activeItems = models
+            self.isCapturingThumbnails = needsCapture
             self.isPopoverVisible = true
 
-            let content = self.makeWindowPopoverView(appName: appName, appIcon: icon, models: models, config: liveCfg, hasRec: hasRec, dockEdge: dockEdge)
+            let content = self.makeWindowPopoverView(
+                appName: appName,
+                appIcon: icon,
+                models: models,
+                config: liveCfg,
+                hasRec: hasRec,
+                isCapturingThumbnails: needsCapture,
+                dockEdge: dockEdge
+            )
             self.panelController.show(
                 content: AnyView(content),
                 anchorRect: iconFrame,
@@ -449,7 +474,7 @@ public final class DockPreviewRuntime: ObservableObject {
             )
 
             // Lazily capture uncached thumbnails when Screen Recording is granted
-            guard hasRec else { return }
+            guard hasRec, needsCapture else { return }
             self.thumbnailTask?.cancel()
             self.thumbnailTask = Task { @MainActor [weak self] in
                 for model in models {
@@ -461,10 +486,31 @@ public final class DockPreviewRuntime: ObservableObject {
                        let liveIdx = self.activeItems.firstIndex(where: { $0.item.windowID == wid }) {
                         let current = self.activeItems[liveIdx]
                         self.activeItems[liveIdx] = CmdTabOverlayItemModel(item: current.item, appIcon: icon, thumbnail: img)
-                        let updated = self.makeWindowPopoverView(appName: appName, appIcon: icon, models: self.activeItems, config: liveCfg, hasRec: true, dockEdge: dockEdge)
+                        let updated = self.makeWindowPopoverView(
+                            appName: appName,
+                            appIcon: icon,
+                            models: self.activeItems,
+                            config: liveCfg,
+                            hasRec: true,
+                            isCapturingThumbnails: true,
+                            dockEdge: dockEdge
+                        )
                         self.panelController.updateContentOnly(AnyView(updated))
                     }
                 }
+                guard !Task.isCancelled, let self, self.activeHoverBundleID == bundleID else { return }
+                self.isCapturingThumbnails = false
+                let latestCfg = self.configProvider?() ?? liveCfg
+                let finalView = self.makeWindowPopoverView(
+                    appName: appName,
+                    appIcon: icon,
+                    models: self.activeItems,
+                    config: latestCfg,
+                    hasRec: true,
+                    isCapturingThumbnails: false,
+                    dockEdge: dockEdge
+                )
+                self.panelController.updateContentOnly(AnyView(finalView))
             }
         }
     }
@@ -646,6 +692,7 @@ public final class DockPreviewRuntime: ObservableObject {
         models: [CmdTabOverlayItemModel],
         config: AppConfig,
         hasRec: Bool,
+        isCapturingThumbnails: Bool = false,
         dockEdge: DockEdge = .bottom
     ) -> DockWindowPopoverView {
         DockWindowPopoverView(
@@ -657,9 +704,11 @@ public final class DockPreviewRuntime: ObservableObject {
             hasScreenRecording: hasRec,
             onFocus: { [weak self] item in
                 self?.panelController.dismiss(animated: false)
-                if item.isWindowlessApp && config.dockPreview.hover.openNewWindowOnWindowlessClick {
+                let lacksPreview = models.first(where: { $0.item.id == item.id })?.thumbnail == nil
+                if item.isWindowlessApp || (hasRec && lacksPreview) {
+                    let openNewFallback = config.dockPreview.hover.openNewWindowOnWindowlessClick
                     Task.detached(priority: .userInitiated) {
-                        _ = CmdTabWindowActionExecutor.openNewWindow(item: item)
+                        CmdTabWindowActionExecutor.reopenApp(item: item, openNewWindowFallback: openNewFallback)
                     }
                 } else {
                     Task.detached(priority: .userInitiated) {
@@ -716,6 +765,7 @@ public final class DockPreviewRuntime: ObservableObject {
                 }
             },
             dockEdge: dockEdge,
+            isCapturingThumbnails: isCapturingThumbnails,
             onHoverItem: { [weak self] item in
                 self?.handleHoverPeek(item: item)
             },
@@ -758,7 +808,11 @@ public final class DockPreviewRuntime: ObservableObject {
         if let cached = iconCache[key] { return cached }
         let app = pid.flatMap { NSRunningApplication(processIdentifier: $0) }
             ?? NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
-        if let icon = app?.icon {
+        let fallbackIcon: NSImage? = app?.icon
+            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map {
+                NSWorkspace.shared.icon(forFile: $0.path)
+            }
+        if let icon = fallbackIcon {
             if iconCache.count > 96 { iconCache.removeAll() }
             iconCache[key] = icon
             return icon
