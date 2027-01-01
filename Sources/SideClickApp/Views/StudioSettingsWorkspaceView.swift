@@ -69,6 +69,7 @@ struct StudioSettingsWorkspaceView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
                 startupAndDiagnosticsCard
+                UpdateSettingsCard(updates: appState.updates, tokens: tokens)
             }
             .padding(.horizontal, 42)
             .padding(.top, 16)
@@ -339,7 +340,7 @@ struct StudioSettingsWorkspaceView: View {
 
                 SCSettingRow(
                     title: StudioV2Strings.text(.toolsAndAbout),
-                    subtitle: "SideClick \(SideClickTokens.formattedAppVersion) · \(StudioV2Strings.text(.localOnlyBadge))",
+                    subtitle: "SideClick \(SideClickTokens.formattedAppVersion)",
                     tokens: tokens
                 ) {
                     HStack(spacing: 8) {
@@ -354,11 +355,6 @@ struct StudioSettingsWorkspaceView: View {
 
                         Button(StudioV2Strings.text(.replaySetup)) {
                             appState.reopenOnboarding()
-                        }
-                        .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
-
-                        Button(StudioV2Strings.text(.checkUpdates)) {
-                            appState.checkForUpdates(userInitiated: true)
                         }
                         .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
                     }
@@ -384,6 +380,61 @@ private struct LaunchAtLoginSettingRow: View {
             ))
             .toggleStyle(.switch).labelsHidden().controlSize(.small)
             .accessibilityLabel(L10n.text(.generalLaunchAtLogin))
+        }
+    }
+}
+
+private struct UpdateSettingsCard: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject var updates: UpdateCoordinator
+    let tokens: SideClickTokens
+
+    var body: some View {
+        SCSectionCard(tokens: tokens, padding: 18) {
+            VStack(alignment: .leading, spacing: 6) {
+                SCSectionOverline(title: L10n.text(.updateSectionTitle), tokens: tokens)
+                if updates.mode == .homebrew {
+                    Text(PlatformStrings.text(.updateViaHomebrewMessage))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    SCSettingRow(title: L10n.text(.updateCheckOnLaunchToggle), tokens: tokens) {
+                        Toggle(L10n.text(.updateCheckOnLaunchToggle), isOn: Binding(
+                            get: { appState.config.checkForUpdatesOnLaunch },
+                            set: appState.setCheckForUpdatesOnLaunch
+                        ))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    }
+                    if updates.supportsInApp {
+                        SCHairlineDivider(tokens: tokens)
+                        SCSettingRow(
+                            title: UpdateStrings.text(.inApp),
+                            subtitle: UpdateStrings.text(.confirmation),
+                            tokens: tokens
+                        ) {
+                            Toggle(UpdateStrings.text(.inApp), isOn: Binding(
+                                get: { updates.mode == .inApp },
+                                set: updates.setInAppEnabled
+                            ))
+                            .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                            .disabled(updates.isChecking)
+                        }
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    HStack {
+                        Button(updates.isChecking ? L10n.text(.updateChecking) : L10n.text(.updateCheckButton)) {
+                            updates.checkManually()
+                        }
+                        .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                        Spacer()
+                        Button(L10n.text(.generalResetAll)) {
+                            updates.resetConsent()
+                            appState.setCheckForUpdatesOnLaunch(AppConfig().checkForUpdatesOnLaunch)
+                        }
+                    }
+                    .disabled(updates.isChecking)
+                }
+            }
         }
     }
 }

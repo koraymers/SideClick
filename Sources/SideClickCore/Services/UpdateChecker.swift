@@ -1,3 +1,5 @@
+import CoreFoundation
+import CryptoKit
 import Foundation
 
 /// GitHub Releases üzerinden yeni sürüm bilgisini temsil eder.
@@ -67,6 +69,30 @@ public enum UpdateChecker {
     public static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/koraymers/SideClick/releases/latest")!
     public static let fallbackReleasesPageURL = URL(string: "https://github.com/koraymers/SideClick/releases/latest")!
     public static let maxResponseBytes = 512 * 1024
+
+    package static let approvedFeedURL = "https://github.com/koraymers/SideClick/releases/latest/download/appcast.xml"
+
+    /// Only offer installation for the signed, confirmation-only release configuration.
+    package static func supportsInAppUpdates(info: [String: Any]) -> Bool {
+        // NSNumber(0/1) also bridges to Bool. Require actual property-list booleans.
+        func flag(_ name: String, equals expected: Bool) -> Bool {
+            guard let value = info[name] as? NSNumber,
+                  CFGetTypeID(value) == CFBooleanGetTypeID() else { return false }
+            return value.boolValue == expected
+        }
+
+        guard info["SUFeedURL"] as? String == approvedFeedURL,
+              flag("SURequireSignedFeed", equals: true),
+              flag("SUVerifyUpdateBeforeExtraction", equals: true),
+              flag("SURequireFeedBundleIdentifier", equals: true),
+              flag("SUEnableAutomaticChecks", equals: false),
+              flag("SUAllowsAutomaticUpdates", equals: false),
+              let key = info["SUPublicEDKey"] as? String,
+              let bytes = Data(base64Encoded: key), bytes.count == 32,
+              bytes.base64EncodedString() == key, bytes.contains(where: { $0 != 0 }),
+              (try? Curve25519.Signing.PublicKey(rawRepresentation: bytes)) != nil else { return false }
+        return true
+    }
 
     public static let homebrewAppleSiliconCaskroomPath = "/opt/homebrew/Caskroom/sideclick"
     public static let homebrewIntelCaskroomPath = "/usr/local/Caskroom/sideclick"
@@ -180,7 +206,7 @@ public enum UpdateChecker {
         autoCheckEnabled: Bool,
         bundlePath: String = Bundle.main.bundlePath,
         caskroomRoots: [String] = defaultHomebrewCaskroomRoots,
-        session: URLSession = .shared,
+        session: URLSession? = nil,
         language: AppLanguage = .current
     ) async -> UpdateEvaluationOutcome {
         let channel = distributionChannel(
