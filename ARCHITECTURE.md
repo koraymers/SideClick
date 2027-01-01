@@ -16,6 +16,14 @@ SideClick is built as a single Swift Package (`Package.swift`, `swift-tools-vers
 | `SideClickVerify` | `Tests/SideClickVerify/` | Executable | Zero-XCTest standalone deterministic verification harness (`swift run --disable-sandbox SideClickVerify`) covering 12 test suites. |
 | `SideClickCoreTests` | `Tests/SideClickCoreTests/` | Test Target | Swift Testing (`@Test`) unit suite covering `SideClickCore`. |
 
+### 1.1 Optional Sparkle Dependency (In-App Updates)
+
+Sparkle 2.11.2 is built from pinned, unmodified source and linked **statically** into `SideClickApp` only when `SIDECLICK_SPARKLE=1`. Without it, a fresh checkout builds and tests with no Sparkle code. `SideClickCore` never depends on Sparkle.
+
+- **Hardened Runtime everywhere**: the app, `Contents/MacOS/Autoupdate` and `Contents/MacOS/Updater.app` are all hardened and carry no entitlements. Sparkle is never loaded as a dynamic framework.
+- **Fail closed**: an enabled build stops if Sparkle is not prepared, and `Scripts/verify_sparkle_bundle.sh` rejects an incomplete bundle.
+- **Contracts**: import, packaging, integrity, licensing and upgrades are defined in [`docs/SPARKLE_DEPENDENCY.md`](docs/SPARKLE_DEPENDENCY.md).
+
 ---
 
 ## 2. Core Event Pipeline
