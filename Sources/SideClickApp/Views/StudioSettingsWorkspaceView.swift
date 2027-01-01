@@ -308,6 +308,36 @@ struct StudioSettingsWorkspaceView: View {
                 SCHairlineDivider(tokens: tokens)
 
                 SCSettingRow(
+                    title: BackupStrings.text(.scopeFullSettingsBackup),
+                    subtitle: BackupStrings.text(.privacyHistoryExcludedNote),
+                    tokens: tokens
+                ) {
+                    HStack(spacing: 8) {
+                        Menu {
+                            ForEach(BackupExportScope.allCases) { scope in
+                                Button(scope.title) {
+                                    appState.exportBackupWithPanel(scope: scope)
+                                }
+                            }
+                        } label: {
+                            SCInlineDropdownLabel(
+                                value: BackupStrings.text(.exportFullBackup),
+                                tokens: tokens
+                            )
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+
+                        Button(BackupStrings.text(.importBackup)) {
+                            appState.importBackupWithPanel()
+                        }
+                        .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                    }
+                }
+
+                SCHairlineDivider(tokens: tokens)
+
+                SCSettingRow(
                     title: StudioV2Strings.text(.toolsAndAbout),
                     subtitle: "SideClick \(SideClickTokens.formattedAppVersion) · \(StudioV2Strings.text(.localOnlyBadge))",
                     tokens: tokens

@@ -196,7 +196,7 @@ private struct TextBarResultPopupView: View {
                                 runtime.enableOnlineActionsAndRetryCurrentAction()
                             }
                             .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
-                        } else {
+                        } else if session.canRetry {
                             Button(TextBarStrings.retryActionLabel()) {
                                 runtime.retryCurrentResultAction()
                             }
@@ -245,7 +245,7 @@ private struct TextBarResultPopupView: View {
 
             Spacer()
 
-            if let session, !session.isLoading, !session.originalText.isEmpty {
+            if let session, !session.isLoading, session.canRetry {
                 Button {
                     runtime.retryCurrentResultAction()
                 } label: {

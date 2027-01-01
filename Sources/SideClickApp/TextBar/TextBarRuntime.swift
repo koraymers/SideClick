@@ -262,8 +262,27 @@ public final class TextBarRuntime: ObservableObject {
 
     public func runAction(id actionID: String, suggestionMatch: TextBarSuggestionMatch? = nil, overrideText: String? = nil) {
         syncSnapshot()
-        let context = activeContext ?? TextBarSelectionContext(selectedText: overrideText ?? "")
-        let text = overrideText ?? context.selectedText
+        let baseContext = activeContext
+        let resolvedText = overrideText ?? baseContext?.selectedText ?? ""
+        let context: TextBarSelectionContext
+        if let baseContext {
+            if let overrideText {
+                context = TextBarSelectionContext(
+                    selectedText: overrideText,
+                    selectionRect: baseContext.selectionRect,
+                    mouseLocation: baseContext.mouseLocation,
+                    sourceAppName: baseContext.sourceAppName,
+                    sourceBundleID: baseContext.sourceBundleID,
+                    sourcePID: baseContext.sourcePID,
+                    sourceWindowID: baseContext.sourceWindowID
+                )
+            } else {
+                context = baseContext
+            }
+        } else {
+            context = TextBarSelectionContext(selectedText: resolvedText)
+        }
+        let text = context.selectedText
 
         // Close bar & search before performing action (except for inline UI launches that open their own panel)
         if actionID != "save.sequencePaste" {
@@ -542,8 +561,32 @@ public final class TextBarRuntime: ObservableObject {
             cfg.textBar.allowOnlineActions = true
         }
         syncSnapshot()
-        guard let session = resultSession else { return }
-        let sourceText = session.originalText
+        retryCurrentResultAction()
+    }
+
+    public func retryCurrentResultAction() {
+        guard let session = resultSession, session.canRetry else { return }
+        if let instruction = session.followUpInstruction {
+            guard !session.originalText.isEmpty else { return }
+            runAIAction(
+                actionID: session.sourceActionID,
+                title: session.title,
+                prompt: "\(instruction)\n\n{{selected_text}}",
+                selectedText: session.originalText,
+                showCorrections: session.showCorrections,
+                canReplace: session.canReplaceInSource,
+                preferredProviderID: session.preferredProviderID,
+                clearDraftOnSuccess: true,
+                baseOriginalText: session.baseOriginalText,
+                followUpInstruction: instruction
+            )
+            return
+        }
+        if session.sourceActionID == "tools.screenshotOCR" {
+            runAction(id: session.sourceActionID)
+            return
+        }
+        let sourceText = session.baseOriginalText
         guard !sourceText.isEmpty else { return }
         if session.sourceActionID == "language.translate" {
             runTranslateAction(
@@ -553,21 +596,6 @@ public final class TextBarRuntime: ObservableObject {
             )
         } else {
             runAction(id: session.sourceActionID, overrideText: sourceText)
-        }
-    }
-
-    public func retryCurrentResultAction() {
-        if let session = resultSession, !session.sourceActionID.isEmpty {
-            let sourceText = (session.originalText.isEmpty ? (activeContext?.selectedText ?? "") : session.originalText)
-            if session.sourceActionID == "language.translate" {
-                runTranslateAction(
-                    actionID: session.sourceActionID,
-                    text: sourceText,
-                    canReplace: session.canReplaceInSource
-                )
-            } else {
-                runAction(id: session.sourceActionID, overrideText: sourceText)
-            }
         }
     }
 
@@ -657,6 +685,8 @@ public final class TextBarRuntime: ObservableObject {
         guard var session = resultSession else { return }
         let trimmed = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        let inputText = session.resultText.isEmpty ? session.originalText : session.resultText
+        guard !inputText.isEmpty else { return }
         // Preserve draft only on failure; clear immediately when dispatched
         session.followUpDraft = trimmed
         resultSession = session
@@ -664,10 +694,13 @@ public final class TextBarRuntime: ObservableObject {
             actionID: session.sourceActionID,
             title: session.title,
             prompt: "\(trimmed)\n\n{{selected_text}}",
-            selectedText: session.resultText.isEmpty ? session.originalText : session.resultText,
+            selectedText: inputText,
             showCorrections: true,
             canReplace: session.canReplaceInSource,
-            clearDraftOnSuccess: true
+            preferredProviderID: session.preferredProviderID,
+            clearDraftOnSuccess: true,
+            baseOriginalText: session.baseOriginalText,
+            followUpInstruction: trimmed
         )
     }
 
@@ -820,10 +853,20 @@ public final class TextBarRuntime: ObservableObject {
         showCorrections: Bool,
         canReplace: Bool,
         preferredProviderID: String? = nil,
-        clearDraftOnSuccess: Bool = false
+        clearDraftOnSuccess: Bool = false,
+        baseOriginalText: String? = nil,
+        followUpInstruction: String? = nil
     ) {
         guard let provider = resolveAIProvider(preferredID: preferredProviderID) else {
-            presentError(title: title, message: TextBarStrings.text(.aiMissingKeyError), original: selectedText, sourceActionID: actionID)
+            presentError(
+                title: title,
+                message: TextBarStrings.text(.aiMissingKeyError),
+                original: selectedText,
+                sourceActionID: actionID,
+                baseOriginalText: baseOriginalText,
+                followUpInstruction: followUpInstruction,
+                preferredProviderID: preferredProviderID
+            )
             return
         }
         let existingDraft = resultSession?.followUpDraft ?? ""
@@ -835,7 +878,10 @@ public final class TextBarRuntime: ObservableObject {
             canReplace: canReplace,
             isAI: true,
             sourceActionID: actionID,
-            preservedDraft: existingDraft
+            preservedDraft: existingDraft,
+            baseOriginalText: baseOriginalText,
+            followUpInstruction: followUpInstruction,
+            preferredProviderID: preferredProviderID
         )
 
         let allowOnline = liveTextBarConfig.allowOnlineActions
@@ -882,7 +928,10 @@ public final class TextBarRuntime: ObservableObject {
         canReplace: Bool,
         isAI: Bool,
         sourceActionID: String,
-        preservedDraft: String = ""
+        preservedDraft: String = "",
+        baseOriginalText: String? = nil,
+        followUpInstruction: String? = nil,
+        preferredProviderID: String? = nil
     ) {
         resultGeneration &+= 1
         activeAsyncTask?.cancel()
@@ -898,7 +947,10 @@ public final class TextBarRuntime: ObservableObject {
             canReplaceInSource: canReplace,
             followUpDraft: preservedDraft,
             isAIAction: isAI,
-            sourceActionID: sourceActionID
+            sourceActionID: sourceActionID,
+            baseOriginalText: baseOriginalText,
+            followUpInstruction: followUpInstruction,
+            preferredProviderID: preferredProviderID
         )
         resultController.show(near: activeContext?.mouseLocation ?? NSEvent.mouseLocation)
     }
@@ -911,7 +963,10 @@ public final class TextBarRuntime: ObservableObject {
         showCorrections: Bool = false,
         canReplace: Bool,
         isAIAction: Bool = false,
-        sourceActionID: String
+        sourceActionID: String,
+        baseOriginalText: String? = nil,
+        followUpInstruction: String? = nil,
+        preferredProviderID: String? = nil
     ) {
         resultGeneration &+= 1
         activeAsyncTask?.cancel()
@@ -927,14 +982,25 @@ public final class TextBarRuntime: ObservableObject {
             canReplaceInSource: canReplace,
             followUpDraft: "",
             isAIAction: isAIAction,
-            sourceActionID: sourceActionID
+            sourceActionID: sourceActionID,
+            baseOriginalText: baseOriginalText,
+            followUpInstruction: followUpInstruction,
+            preferredProviderID: preferredProviderID
         )
         resultSession = session
         lastCompletedResult = session
         resultController.show(near: activeContext?.mouseLocation ?? NSEvent.mouseLocation)
     }
 
-    private func presentError(title: String, message: String, original: String, sourceActionID: String) {
+    private func presentError(
+        title: String,
+        message: String,
+        original: String,
+        sourceActionID: String,
+        baseOriginalText: String? = nil,
+        followUpInstruction: String? = nil,
+        preferredProviderID: String? = nil
+    ) {
         resultGeneration &+= 1
         activeAsyncTask?.cancel()
         activeAsyncTask = nil
@@ -949,7 +1015,10 @@ public final class TextBarRuntime: ObservableObject {
             canReplaceInSource: false,
             followUpDraft: resultSession?.followUpDraft ?? "",
             isAIAction: false,
-            sourceActionID: sourceActionID
+            sourceActionID: sourceActionID,
+            baseOriginalText: baseOriginalText,
+            followUpInstruction: followUpInstruction,
+            preferredProviderID: preferredProviderID
         )
         resultSession = session
         resultController.show(near: activeContext?.mouseLocation ?? NSEvent.mouseLocation)
@@ -975,7 +1044,10 @@ public final class TextBarRuntime: ObservableObject {
                 followUpDraft: session.followUpDraft,
                 isAIAction: session.isAIAction,
                 sourceActionID: session.sourceActionID,
-                needsOnlinePermission: false
+                needsOnlinePermission: false,
+                baseOriginalText: session.baseOriginalText,
+                followUpInstruction: session.followUpInstruction,
+                preferredProviderID: session.preferredProviderID
             )
         }
         resultSession = session

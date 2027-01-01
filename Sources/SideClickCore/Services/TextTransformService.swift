@@ -174,19 +174,154 @@ public enum TextTransformService: Sendable {
 
     public static let maxJSOutputChars = 65_536
 
-    /// Character-aware JS instrumentation that skips strings/comments, handles nested parentheses
-    /// in `while(...)`/`for(...)`, injects `__sc_tick();` into loop/do/function/arrow bodies, and
-    /// returns `nil` for braceless `while`/`for` loops so no loop can bypass active termination.
-    private static func instrumentJSScript(_ script: String) -> String? {
+    private enum JSLexTokenKind {
+        case none
+        case operatorOrPunct
+        case regexPrefixKeyword
+        case value
+    }
+
+    private static let jsRegexPrefixKeywords: Set<String> = [
+        "return", "typeof", "case", "throw", "in", "of",
+        "delete", "void", "new", "yield", "await", "else", "do", "instanceof"
+    ]
+
+    private static let jsRegexPrefixOperators = "=(,[!&|:?;{}+-*%^~<>"
+
+    private static func isJSIdentChar(_ c: Character) -> Bool {
+        c.isLetter || c.isNumber || c == "_" || c == "$"
+    }
+
+    private static func canStartJSRegexLiteral(after token: JSLexTokenKind) -> Bool {
+        switch token {
+        case .none, .operatorOrPunct, .regexPrefixKeyword:
+            return true
+        case .value:
+            return false
+        }
+    }
+
+    /// Scans an expression-bodied arrow body starting at `start`, respecting strings, template literals,
+    /// line/block comments, regex literals (including `|`, regex-prefix keywords, and postfix `++`/`--`),
+    /// and balanced `()`, `[]`, `{}` delimiters.
+    private static func scanExpressionArrowEnd(chars: [Character], from start: Int) -> Int {
+        var i = start
+        let n = chars.count
+        var paren = 0
+        var bracket = 0
+        var brace = 0
+        var lastToken: JSLexTokenKind = .none
+
+        while i < n {
+            let ec = chars[i]
+            // Strings & template literals
+            if ec == "\"" || ec == "'" || ec == "`" {
+                let q = ec
+                i += 1
+                while i < n {
+                    if chars[i] == "\\" && i + 1 < n {
+                        i += 2
+                    } else if chars[i] == q {
+                        i += 1
+                        break
+                    } else {
+                        i += 1
+                    }
+                }
+                lastToken = .value
+                continue
+            }
+            // Line comment
+            if ec == "/" && i + 1 < n && chars[i + 1] == "/" {
+                while i < n && chars[i] != "\n" {
+                    i += 1
+                }
+                continue
+            }
+            // Block comment
+            if ec == "/" && i + 1 < n && chars[i + 1] == "*" {
+                i += 2
+                while i + 1 < n && !(chars[i] == "*" && chars[i + 1] == "/") {
+                    i += 1
+                }
+                if i + 1 < n { i += 2 }
+                continue
+            }
+            // Regex literal
+            if ec == "/" && canStartJSRegexLiteral(after: lastToken) {
+                i += 1
+                var inCharClass = false
+                while i < n {
+                    let rc = chars[i]
+                    if rc == "\\" && i + 1 < n {
+                        i += 2
+                    } else if rc == "[" {
+                        inCharClass = true
+                        i += 1
+                    } else if rc == "]" {
+                        inCharClass = false
+                        i += 1
+                    } else if rc == "/" && !inCharClass {
+                        i += 1
+                        break
+                    } else if rc == "\n" {
+                        i += 1
+                        break
+                    } else {
+                        i += 1
+                    }
+                }
+                while i < n && chars[i].isLetter {
+                    i += 1
+                }
+                lastToken = .value
+                continue
+            }
+            if paren == 0 && bracket == 0 && brace == 0 && (ec == ";" || ec == "," || ec == ")" || ec == "]" || ec == "}" || ec == "\n") {
+                break
+            }
+            // Identifiers & keywords
+            let prevIsDot = (i > 0 && chars[i - 1] == ".")
+            if !prevIsDot && isJSIdentChar(ec) && (i == 0 || !isJSIdentChar(chars[i - 1])) {
+                var end = i
+                while end < n && isJSIdentChar(chars[end]) { end += 1 }
+                let word = String(chars[i..<end])
+                lastToken = jsRegexPrefixKeywords.contains(word) ? .regexPrefixKeyword : .value
+                i = end
+                continue
+            }
+            // Increment / decrement operators (preserve postfix .value so `i++ / 2` stays division)
+            if (ec == "+" && i + 1 < n && chars[i + 1] == "+") ||
+                (ec == "-" && i + 1 < n && chars[i + 1] == "-") {
+                i += 2
+                lastToken = (lastToken == .value) ? .value : .operatorOrPunct
+                continue
+            }
+            if ec == "(" { paren += 1; lastToken = .operatorOrPunct }
+            else if ec == ")" { paren -= 1; lastToken = .value }
+            else if ec == "[" { bracket += 1; lastToken = .operatorOrPunct }
+            else if ec == "]" { bracket -= 1; lastToken = .value }
+            else if ec == "{" { brace += 1; lastToken = .operatorOrPunct }
+            else if ec == "}" { brace -= 1; lastToken = .value }
+            else if !ec.isWhitespace {
+                lastToken = jsRegexPrefixOperators.contains(ec) ? .operatorOrPunct : .value
+            }
+            i += 1
+        }
+        return i
+    }
+
+    /// Character-aware JS instrumentation that skips strings/comments/regex literals, handles nested parentheses
+    /// in `while(...)`/`for(...)`, injects `__sc_tick();` into loop/do/function/arrow bodies (including nested
+    /// functions & loops inside expression-bodied arrows), and returns `nil` for braceless `while`/`for` loops
+    /// so no loop can bypass active termination.
+    private static func instrumentJSScript(_ script: String, depth: Int = 0) -> String? {
+        guard depth < 32 else { return nil }
         let chars = Array(script)
         var out = ""
         out.reserveCapacity(chars.count + 64)
         var i = 0
         let n = chars.count
-
-        func isIdentChar(_ c: Character) -> Bool {
-            c.isLetter || c.isNumber || c == "_" || c == "$"
-        }
 
         func skipWhitespace(from start: Int) -> Int {
             var k = start
@@ -215,12 +350,7 @@ public enum TextTransformService: Sendable {
         var braceDepth = 0
         var pendingDoBraceDepths: [Int] = []
         var expectDoWhile = false
-        var lastSignificantChar: Character?
-
-        func canStartRegexLiteral() -> Bool {
-            guard let prev = lastSignificantChar else { return true }
-            return "=(,[!&:?;{}+-*%^~<>".contains(prev)
-        }
+        var lastToken: JSLexTokenKind = .none
 
         while i < n {
             let c = chars[i]
@@ -239,7 +369,7 @@ public enum TextTransformService: Sendable {
                     }
                     i += 1
                 }
-                lastSignificantChar = quote
+                lastToken = .value
                 continue
             }
             // Line comments
@@ -259,7 +389,7 @@ public enum TextTransformService: Sendable {
                 continue
             }
             // JS regex literal `/.../`
-            if c == "/" && canStartRegexLiteral() {
+            if c == "/" && canStartJSRegexLiteral(after: lastToken) {
                 out.append(c); i += 1
                 var inCharClass = false
                 while i < n {
@@ -284,7 +414,7 @@ public enum TextTransformService: Sendable {
                 while i < n && chars[i].isLetter {
                     out.append(chars[i]); i += 1
                 }
-                lastSignificantChar = "/"
+                lastToken = .value
                 continue
             }
             // Arrow function `=> {` or expression-bodied `=> expr`
@@ -294,51 +424,35 @@ public enum TextTransformService: Sendable {
                 if i < n && chars[i] == "{" {
                     out.append("{ __sc_tick();")
                     braceDepth += 1
-                    lastSignificantChar = "{"
+                    lastToken = .operatorOrPunct
                     i += 1
                 } else if i < n {
-                    out.append("(__sc_tick(), ")
-                    var paren = 0
-                    var bracket = 0
-                    var brace = 0
-                    while i < n {
-                        let ec = chars[i]
-                        if ec == "\"" || ec == "'" || ec == "`" {
-                            let q = ec
-                            out.append(ec); i += 1
-                            while i < n {
-                                out.append(chars[i])
-                                if chars[i] == "\\" && i + 1 < n {
-                                    i += 1; out.append(chars[i])
-                                } else if chars[i] == q {
-                                    i += 1; break
-                                }
-                                i += 1
-                            }
-                            continue
-                        }
-                        if paren == 0 && bracket == 0 && brace == 0 && (ec == ";" || ec == "," || ec == ")" || ec == "]" || ec == "}" || ec == "\n") {
-                            break
-                        }
-                        out.append(ec)
-                        if ec == "(" { paren += 1 }
-                        else if ec == ")" { paren -= 1 }
-                        else if ec == "[" { bracket += 1 }
-                        else if ec == "]" { bracket -= 1 }
-                        else if ec == "{" { brace += 1 }
-                        else if ec == "}" { brace -= 1 }
-                        i += 1
+                    let exprStart = i
+                    let exprEnd = scanExpressionArrowEnd(chars: chars, from: exprStart)
+                    let exprSlice = String(chars[exprStart..<exprEnd])
+                    guard let instrumentedExpr = instrumentJSScript(exprSlice, depth: depth + 1) else {
+                        return nil
                     }
+                    out.append("(__sc_tick(), ")
+                    out.append(instrumentedExpr)
                     out.append(")")
-                    lastSignificantChar = ")"
+                    lastToken = .value
+                    i = exprEnd
                 }
+                continue
+            }
+            // Increment / decrement operators (preserve postfix .value so `i++ / 2` stays division)
+            if (c == "+" && i + 1 < n && chars[i + 1] == "+") ||
+                (c == "-" && i + 1 < n && chars[i + 1] == "-") {
+                out.append(c); out.append(chars[i + 1]); i += 2
+                lastToken = (lastToken == .value) ? .value : .operatorOrPunct
                 continue
             }
             // Keywords (ignore property names after `.`)
             let prevIsDot = (i > 0 && chars[i - 1] == ".")
-            if !prevIsDot && isIdentChar(c) && (i == 0 || !isIdentChar(chars[i - 1])) {
+            if !prevIsDot && isJSIdentChar(c) && (i == 0 || !isJSIdentChar(chars[i - 1])) {
                 var end = i
-                while end < n && isIdentChar(chars[end]) { end += 1 }
+                while end < n && isJSIdentChar(chars[end]) { end += 1 }
                 let word = String(chars[i..<end])
                 out.append(word)
                 i = end
@@ -381,7 +495,7 @@ public enum TextTransformService: Sendable {
                     }
                     guard depth == 0 else { return nil }
                     if isDoWhileTail {
-                        lastSignificantChar = ")"
+                        lastToken = .value
                         i = k
                         continue
                     }
@@ -392,7 +506,7 @@ public enum TextTransformService: Sendable {
                     }
                     out.append("{ __sc_tick();")
                     braceDepth += 1
-                    lastSignificantChar = "{"
+                    lastToken = .operatorOrPunct
                     i = k + 1
                     continue
                 } else if word == "do" {
@@ -401,7 +515,7 @@ public enum TextTransformService: Sendable {
                         out.append("{ __sc_tick();")
                         pendingDoBraceDepths.append(braceDepth)
                         braceDepth += 1
-                        lastSignificantChar = "{"
+                        lastToken = .operatorOrPunct
                         i = afterDo + 1
                     } else {
                         return nil
@@ -415,14 +529,15 @@ public enum TextTransformService: Sendable {
                     if k < n && chars[k] == "{" {
                         out.append("{ __sc_tick();")
                         braceDepth += 1
-                        lastSignificantChar = "{"
+                        lastToken = .operatorOrPunct
                         i = k + 1
                     } else {
+                        lastToken = .value
                         i = k
                     }
                     continue
                 }
-                lastSignificantChar = word.last
+                lastToken = jsRegexPrefixKeywords.contains(word) ? .regexPrefixKeyword : .value
                 continue
             }
 
@@ -437,7 +552,13 @@ public enum TextTransformService: Sendable {
                 }
             }
             if !c.isWhitespace {
-                lastSignificantChar = c
+                if c == ")" || c == "]" || c == "}" {
+                    lastToken = .value
+                } else if jsRegexPrefixOperators.contains(c) {
+                    lastToken = .operatorOrPunct
+                } else {
+                    lastToken = .value
+                }
             }
             i += 1
         }

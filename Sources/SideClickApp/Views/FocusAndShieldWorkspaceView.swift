@@ -1,3 +1,4 @@
+import AppKit
 import SideClickCore
 import SwiftUI
 
@@ -513,6 +514,94 @@ private struct ProtectionShieldStudioCard: View {
                     previewTile(choice: .liveActivity, subtitle: "Compact pill")
                 }
 
+                if pCfg.isEnabled && pCfg.indicator != .none {
+                    SCHairlineDivider(tokens: tokens)
+
+                    SCSettingRow(
+                        title: ProtectionIndicatorStrings.text(.showForLabel),
+                        subtitle: pCfg.audience == .untrustedApps ? ProtectionIndicatorStrings.text(.audienceUntrustedSubtitle) : nil,
+                        tokens: tokens
+                    ) {
+                        SCSegmentedPillSwitch(
+                            options: ProtectionIndicatorAudience.allCases,
+                            selection: Binding(
+                                get: { pCfg.audience },
+                                set: { val in appState.updateProtectionIndicator { $0.audience = val } }
+                            ),
+                            tokens: tokens,
+                            titleProvider: { $0.localizedTitle() }
+                        )
+                    }
+
+                    if pCfg.audience == .untrustedApps {
+                        SCHairlineDivider(tokens: tokens)
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(alignment: .top, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ProtectionIndicatorStrings.text(.trustedAppsHeader))
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(tokens.textPrimary)
+                                    Text(ProtectionIndicatorStrings.text(.trustedAppsFooter))
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(tokens.textMuted)
+                                }
+                                Spacer()
+                                Button {
+                                    appState.addTrustedProtectionAppWithPanel()
+                                } label: {
+                                    Label(ProtectionIndicatorStrings.text(.addAppButton), systemImage: "plus")
+                                }
+                                .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                            }
+
+                            if pCfg.trustedClientIDs.isEmpty {
+                                Text(ProtectionIndicatorStrings.text(.trustedAppsEmpty))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(tokens.textMuted)
+                                    .padding(.vertical, 4)
+                            } else {
+                                ForEach(pCfg.trustedClientIDs, id: \.self) { clientID in
+                                    let resolvedName = Self.displayName(for: clientID)
+                                    HStack(spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(resolvedName)
+                                                .font(.system(size: 12.5, weight: .medium))
+                                                .foregroundStyle(tokens.textPrimary)
+                                                .lineLimit(1)
+                                            if resolvedName != clientID {
+                                                Text(clientID)
+                                                    .font(.system(size: 10.5))
+                                                    .foregroundStyle(tokens.textMuted)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                        Spacer()
+                                        Button {
+                                            appState.removeTrustedProtectionApp(id: clientID)
+                                        } label: {
+                                            Image(systemName: "xmark")
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .foregroundStyle(tokens.textMuted)
+                                                .frame(width: 24, height: 24)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(ProtectionIndicatorStrings.text(.removeFromList))
+                                        .accessibilityLabel("\(ProtectionIndicatorStrings.text(.removeFromList)) \(resolvedName)")
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(tokens.surfaceControl)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Optional access details disclosure
                 SCAdvancedDisclosure(
                     title: ProtectionIndicatorStrings.text(.accessSectionTitle),
@@ -553,6 +642,13 @@ private struct ProtectionShieldStudioCard: View {
         .onAppear {
             runtime.refreshStatus(config: pCfg)
         }
+    }
+
+    private static func displayName(for bundleID: String) -> String {
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            return FileManager.default.displayName(atPath: appURL.path)
+        }
+        return bundleID
     }
 
     private func previewTile(choice: ProtectionIndicatorChoice, subtitle: String) -> some View {

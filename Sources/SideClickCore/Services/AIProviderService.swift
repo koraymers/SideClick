@@ -193,10 +193,20 @@ public enum AIProviderService: Sendable {
     private static let maxResponseBytes = 2 * 1024 * 1024
 
     private static func readBoundedResponse(for request: URLRequest) async throws -> (Data, HTTPURLResponse?) {
-        let (data, response) = try await noRedirectSession.data(for: request)
+        let (bytes, response) = try await noRedirectSession.bytes(for: request)
         let http = response as? HTTPURLResponse
-        if data.count > maxResponseBytes {
+        if let expectedLength = http?.expectedContentLength, expectedLength > Int64(maxResponseBytes) {
             throw TextBarAIError.requestFailed("response_too_large")
+        }
+        var data = Data()
+        if let expectedLength = http?.expectedContentLength, expectedLength > 0 {
+            data.reserveCapacity(min(Int(expectedLength), maxResponseBytes))
+        }
+        for try await byte in bytes {
+            if data.count >= maxResponseBytes {
+                throw TextBarAIError.requestFailed("response_too_large")
+            }
+            data.append(byte)
         }
         return (data, http)
     }

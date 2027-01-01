@@ -1810,6 +1810,53 @@ public final class AppState: ObservableObject {
         persistAndSync()
     }
 
+    public func addTrustedProtectionAppWithPanel() {
+        let panel = NSOpenPanel()
+        panel.title = ProtectionIndicatorStrings.text(.addAppButton)
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        guard panel.runModal() == .OK,
+              let url = panel.url,
+              let bundle = Bundle(url: url),
+              let rawBundleID = bundle.bundleIdentifier,
+              !rawBundleID.isEmpty else {
+            return
+        }
+        let bundleID = ProtectionTrustEvaluator.normalizeIdentityKey(rawBundleID)
+        guard !bundleID.isEmpty else { return }
+        updateProtectionIndicator { cfg in
+            if !cfg.trustedClientIDs.contains(bundleID) {
+                cfg.trustedClientIDs.append(bundleID)
+            }
+        }
+        protectionIndicatorRuntime.setTrusted(true, for: bundleID, config: config.protectionIndicator)
+    }
+
+    public func setTrustedProtectionApp(_ isTrusted: Bool, id: String) {
+        let normalized = ProtectionTrustEvaluator.normalizeIdentityKey(id)
+        guard !normalized.isEmpty else { return }
+        updateProtectionIndicator { cfg in
+            if isTrusted {
+                if !cfg.trustedClientIDs.contains(normalized) {
+                    cfg.trustedClientIDs.append(normalized)
+                }
+            } else {
+                cfg.trustedClientIDs.removeAll { $0 == normalized }
+            }
+        }
+        protectionIndicatorRuntime.setTrusted(isTrusted, for: normalized, config: config.protectionIndicator)
+    }
+
+    public func removeTrustedProtectionApp(id: String) {
+        let normalized = ProtectionTrustEvaluator.normalizeIdentityKey(id)
+        updateProtectionIndicator { cfg in
+            cfg.trustedClientIDs.removeAll { $0 == normalized }
+        }
+        protectionIndicatorRuntime.setTrusted(false, for: normalized, config: config.protectionIndicator)
+    }
+
     public func restoreProtectionIndicatorDefaults() {
         _ = protectionIndicatorRuntime.restoreMacOSDefaults()
         config.protectionIndicator = ProtectionIndicatorConfig()
@@ -1870,6 +1917,65 @@ public final class AppState: ObservableObject {
 
     public func openMenuBarHoverPrivacySettings() {
         menuBarHoverRuntime.openPrivacySettings()
+    }
+
+    public func exportBackupWithPanel(scope: BackupExportScope) {
+        let panel = NSSavePanel()
+        panel.title = BackupStrings.text(.exportFullBackup)
+        panel.nameFieldStringValue = "sideclick-\(scope.rawValue).\(SideClickBackupEnvelope.fileExtension)"
+        panel.allowedContentTypes = [.json]
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try SideClickBackupCodec.exportBackup(
+                from: config,
+                scope: scope,
+                appVersion: Self.currentAppVersion
+            )
+            try data.write(to: url, options: [.atomic])
+            statusMessage = L10n.exportedFile(url.lastPathComponent)
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    public func importBackupWithPanel() {
+        let panel = NSOpenPanel()
+        panel.title = BackupStrings.text(.importBackup)
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try configStore.readBoundedData(from: url)
+            let inspection = try SideClickBackupCodec.inspectImport(from: data)
+            var confirmed = !inspection.requiresExplicitConfirmation
+            if inspection.requiresExplicitConfirmation {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = BackupStrings.text(.reviewSensitiveActionsTitle)
+                let details = inspection.dangerousFindings
+                    .prefix(8)
+                    .map { "• \($0.kind.title): \($0.sourceLabel)" }
+                    .joined(separator: "\n")
+                alert.informativeText = "\(BackupStrings.text(.reviewSensitiveActionsMessage))\n\n\(details)"
+                alert.addButton(withTitle: BackupStrings.text(.importAnyway))
+                alert.addButton(withTitle: BackupStrings.text(.cancelImport))
+                NSApp.activate(ignoringOtherApps: true)
+                confirmed = (alert.runModal() == .alertFirstButtonReturn)
+            }
+            guard confirmed else { return }
+            let merged = try SideClickBackupCodec.applyImport(
+                inspection,
+                onto: config,
+                userConfirmedDangerousActions: confirmed
+            )
+            config = merged
+            persistAndSync()
+            statusMessage = BackupStrings.text(.backupImportedSuccessfully)
+        } catch {
+            statusMessage = BackupStrings.text(.invalidBackupFile)
+        }
     }
 
     public func updateGestures(_ mutate: (inout GestureConfig) -> Void) {

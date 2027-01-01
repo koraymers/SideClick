@@ -272,6 +272,7 @@ public struct TextBarResultSession: Equatable, Sendable {
     public let title: String
     public let sourceBadge: String
     public let originalText: String
+    public let baseOriginalText: String
     public var resultText: String
     public var isLoading: Bool
     public var errorMessage: String?
@@ -281,6 +282,15 @@ public struct TextBarResultSession: Equatable, Sendable {
     public let isAIAction: Bool
     public let sourceActionID: String
     public var needsOnlinePermission: Bool
+    public let followUpInstruction: String?
+    public let preferredProviderID: String?
+
+    public var canRetry: Bool {
+        guard !sourceActionID.isEmpty else { return false }
+        if sourceActionID == "tools.screenshotOCR" { return true }
+        if followUpInstruction != nil { return !originalText.isEmpty }
+        return !baseOriginalText.isEmpty
+    }
 
     public init(
         title: String,
@@ -294,11 +304,15 @@ public struct TextBarResultSession: Equatable, Sendable {
         followUpDraft: String = "",
         isAIAction: Bool = false,
         sourceActionID: String = "",
-        needsOnlinePermission: Bool = false
+        needsOnlinePermission: Bool = false,
+        baseOriginalText: String? = nil,
+        followUpInstruction: String? = nil,
+        preferredProviderID: String? = nil
     ) {
         self.title = title
         self.sourceBadge = sourceBadge
         self.originalText = originalText
+        self.baseOriginalText = baseOriginalText ?? originalText
         self.resultText = resultText
         self.isLoading = isLoading
         self.errorMessage = errorMessage
@@ -308,5 +322,7 @@ public struct TextBarResultSession: Equatable, Sendable {
         self.isAIAction = isAIAction
         self.sourceActionID = sourceActionID
         self.needsOnlinePermission = needsOnlinePermission
+        self.followUpInstruction = followUpInstruction
+        self.preferredProviderID = preferredProviderID
     }
 }
