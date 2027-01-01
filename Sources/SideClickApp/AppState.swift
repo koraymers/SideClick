@@ -1831,7 +1831,6 @@ public final class AppState: ObservableObject {
                 cfg.trustedClientIDs.append(bundleID)
             }
         }
-        protectionIndicatorRuntime.setTrusted(true, for: bundleID, config: config.protectionIndicator)
     }
 
     public func setTrustedProtectionApp(_ isTrusted: Bool, id: String) {
@@ -1846,7 +1845,6 @@ public final class AppState: ObservableObject {
                 cfg.trustedClientIDs.removeAll { $0 == normalized }
             }
         }
-        protectionIndicatorRuntime.setTrusted(isTrusted, for: normalized, config: config.protectionIndicator)
     }
 
     public func removeTrustedProtectionApp(id: String) {
@@ -1854,7 +1852,6 @@ public final class AppState: ObservableObject {
         updateProtectionIndicator { cfg in
             cfg.trustedClientIDs.removeAll { $0 == normalized }
         }
-        protectionIndicatorRuntime.setTrusted(false, for: normalized, config: config.protectionIndicator)
     }
 
     public func restoreProtectionIndicatorDefaults() {
