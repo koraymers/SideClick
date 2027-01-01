@@ -62,31 +62,12 @@ cp "${BG_IMAGE}" "${BG_1X}"
 sips -z 412 660 -s dpiWidth 72 -s dpiHeight 72 "${BG_1X}" >/dev/null
 tiffutil -cathidpicheck "${BG_1X}" "${BG_2X}" -out "${BG_TIFF}" >/dev/null
 
-create_functional_dmg() {
-    echo "==> Finder gerektirmeyen kurulum DMG paketi olusturuluyor..."
-    rm -rf "${STAGING_DIR}"
-    mkdir -p "${STAGING_DIR}"
-    ditto "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
-    ln -s /Applications "${STAGING_DIR}/Applications"
-    hdiutil create \
-        -volname "${VOL_NAME}" \
-        -srcfolder "${STAGING_DIR}" \
-        -ov \
-        -format UDZO \
-        -imagekey zlib-level=9 \
-        "${DMG_PATH}"
-}
-
-# GitHub Actions runners cannot drive Finder AppleScript reliably.
-# create-dmg failed on run 53139914163 with Finder error -10006.
-if [[ "${GITHUB_ACTIONS:-}" == "true" || "${SIDECLICK_DMG_SIMPLE:-}" == "1" ]]; then
-    create_functional_dmg
-elif command -v create-dmg >/dev/null 2>&1; then
+if command -v create-dmg >/dev/null 2>&1; then
     echo "==> create-dmg ile surukle-birak DMG kurulum paketi olusturuluyor..."
     rm -rf "${STAGING_DIR}"
     mkdir -p "${STAGING_DIR}"
     ditto "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
-    if ! create-dmg \
+    create-dmg \
         --volname "${VOL_NAME}" \
         --volicon "${APP_BUNDLE}/Contents/Resources/AppIcon.icns" \
         --background "${BG_TIFF}" \
@@ -99,11 +80,7 @@ elif command -v create-dmg >/dev/null 2>&1; then
         --app-drop-link 486 192 \
         --no-internet-enable \
         "${DMG_PATH}" \
-        "${STAGING_DIR}"; then
-        echo "==> create-dmg basarisiz; Finder gerektirmeyen DMG yoluna dusuluyor..."
-        rm -f "${DMG_PATH}"
-        create_functional_dmg
-    fi
+        "${STAGING_DIR}"
 else
     echo "==> Yerel macOS Finder duzenli (surukle-birak) DMG kurulum paketi olusturuluyor..."
     rm -rf "${STAGING_DIR}" "${RW_DMG}"

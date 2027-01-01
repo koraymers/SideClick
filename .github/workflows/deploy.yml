@@ -27,7 +27,7 @@ jobs:
           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
           chmod +x Scripts/*.sh
           BUILD_NUMBER="$(./Scripts/resolve_build_number.sh)"
-          VERSION="${VERSION}" BUILD_NUMBER="${BUILD_NUMBER}" ./Scripts/build_app.sh
+          VERSION="${VERSION}" BUILD_NUMBER="${BUILD_NUMBER}" SIDECLICK_SPARKLE=0 ./Scripts/build_app.sh
           VERSION="${VERSION}" BUILD_NUMBER="${BUILD_NUMBER}" ./Scripts/create_dmg.sh
 
       - name: Upload DMG artifact

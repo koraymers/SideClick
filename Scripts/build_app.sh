@@ -11,10 +11,21 @@ APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
-FRAMEWORKS_DIR="${CONTENTS_DIR}/Frameworks"
-REQUIRE_SPARKLE="${REQUIRE_SPARKLE:-0}"
+SIDECLICK_SPARKLE="${SIDECLICK_SPARKLE:-0}"
+REQUIRE_PRODUCTION_CONFIG="${REQUIRE_PRODUCTION_CONFIG:-0}"
+
+if [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" && -z "${SPARKLE_PUBLIC_ED_KEY:-}" ]]; then
+    echo "HATA: Uretim yapilandirmasi SPARKLE_PUBLIC_ED_KEY olmadan devam edemez." >&2
+    exit 1
+fi
 
 echo "==> SideClick ${VERSION} (${BUILD_NUMBER}) derleniyor (arm64)..."
+if [[ "${SIDECLICK_SPARKLE}" == "1" ]]; then
+    "${ROOT_DIR}/Scripts/prepare_sparkle.sh"
+fi
+
+# SIDECLICK_SPARKLE must be set for every swift build call, including --show-bin-path.
+export SIDECLICK_SPARKLE
 swift build \
     --disable-sandbox \
     --package-path "${ROOT_DIR}" \
@@ -38,7 +49,7 @@ fi
 echo "==> Kullanilan binary: ${BIN_PATH}"
 echo "==> .app paketi olusturuluyor: ${APP_BUNDLE}"
 rm -rf "${APP_BUNDLE}"
-mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}" "${FRAMEWORKS_DIR}"
+mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
 chmod +x "${MACOS_DIR}/${APP_NAME}"
@@ -66,8 +77,17 @@ fi
 cp "${ROOT_DIR}/Resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString \"${VERSION}\"" "${CONTENTS_DIR}/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion \"${BUILD_NUMBER}\"" "${CONTENTS_DIR}/Info.plist"
+
 if [[ -n "${SPARKLE_PUBLIC_ED_KEY:-}" ]]; then
+    KEY_BYTES="$(printf '%s' "${SPARKLE_PUBLIC_ED_KEY}" | base64 -D 2>/dev/null | wc -c | tr -d ' ')"
+    if [[ "${KEY_BYTES}" != "32" ]]; then
+        echo "HATA: SPARKLE_PUBLIC_ED_KEY gecersiz." >&2
+        exit 1
+    fi
     /usr/libexec/PlistBuddy -c "Set :SUPublicEDKey \"${SPARKLE_PUBLIC_ED_KEY}\"" "${CONTENTS_DIR}/Info.plist"
+elif [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" ]]; then
+    echo "HATA: Uretim yapilandirmasi SPARKLE_PUBLIC_ED_KEY olmadan devam edemez." >&2
+    exit 1
 fi
 
 # Baslangic sablonlarini paket icine kopyala (Resources/Templates)
@@ -110,48 +130,20 @@ else
     swift "${ROOT_DIR}/Resources/generate_icon.swift" "${RESOURCES_DIR}/AppIcon.icns"
 fi
 
-embed_sparkle() {
-    local source_framework="$1"
-    echo "==> Sparkle.framework gomuluyor: ${source_framework}"
-    rm -rf "${FRAMEWORKS_DIR}/Sparkle.framework"
-    ditto "${source_framework}" "${FRAMEWORKS_DIR}/Sparkle.framework"
-    for required in \
-        "${FRAMEWORKS_DIR}/Sparkle.framework/Versions/B/Autoupdate" \
-        "${FRAMEWORKS_DIR}/Sparkle.framework/Versions/B/Updater.app" \
-        "${FRAMEWORKS_DIR}/Sparkle.framework/Versions/B/Resources"
-    do
-        if [[ ! -e "${required}" ]]; then
-            echo "HATA: Sparkle bileseni eksik: ${required}" >&2
-            exit 1
-        fi
-    done
-}
-
-SPARKLE_FRAMEWORK_PATH="${SPARKLE_FRAMEWORK_PATH:-}"
-if [[ -z "${SPARKLE_FRAMEWORK_PATH}" && -d "${ROOT_DIR}/Vendor/Sparkle.framework" ]]; then
-    SPARKLE_FRAMEWORK_PATH="${ROOT_DIR}/Vendor/Sparkle.framework"
-fi
-if [[ -z "${SPARKLE_FRAMEWORK_PATH}" && "${REQUIRE_SPARKLE}" == "1" ]]; then
-    PREPARE_OUT="$("${ROOT_DIR}/Scripts/prepare_sparkle.sh")"
-    SPARKLE_FRAMEWORK_PATH="$(printf '%s\n' "${PREPARE_OUT}" | awk -F= '/^SPARKLE_FRAMEWORK=/{print $2}')"
-fi
-if [[ -n "${SPARKLE_FRAMEWORK_PATH}" ]]; then
-    embed_sparkle "${SPARKLE_FRAMEWORK_PATH}"
-elif [[ "${REQUIRE_SPARKLE}" == "1" ]]; then
-    echo "HATA: Sparkle.framework bulunamadi." >&2
-    exit 1
-else
-    rmdir "${FRAMEWORKS_DIR}" 2>/dev/null || true
+if [[ "${SIDECLICK_SPARKLE}" == "1" ]]; then
+    "${ROOT_DIR}/Scripts/stage_sparkle.sh" "${APP_BUNDLE}"
 fi
 
-if [[ -d "${FRAMEWORKS_DIR}/Sparkle.framework" ]]; then
-    if ! otool -l "${MACOS_DIR}/${APP_NAME}" | grep -q '@executable_path/../Frameworks'; then
-        install_name_tool -add_rpath '@executable_path/../Frameworks' "${MACOS_DIR}/${APP_NAME}"
-    fi
-fi
-
-# Kod imzalama: ic ice bilesenler icerden disariya imzalanir. --deep ile imza yok.
+# Kod imzalama: Autoupdate, Updater.app, sonra host. --deep ile imza yok.
 echo "==> Kod imzalaniyor (kimlik: ${SIGN_IDENTITY})..."
 SIGN_IDENTITY="${SIGN_IDENTITY}" "${ROOT_DIR}/Scripts/sign_app_bundle.sh" "${APP_BUNDLE}"
+
+if [[ "${SIDECLICK_SPARKLE}" == "1" ]]; then
+    if [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" ]]; then
+        "${ROOT_DIR}/Scripts/verify_sparkle_bundle.sh" "${APP_BUNDLE}"
+    else
+        "${ROOT_DIR}/Scripts/verify_sparkle_bundle.sh" "${APP_BUNDLE}" --allow-unconfigured
+    fi
+fi
 
 echo "==> Hazir: ${APP_BUNDLE}"

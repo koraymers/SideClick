@@ -11,6 +11,7 @@ DerivedData/
 # Build & Release Artifacts
 dist/
 .sparkle/
+Dependencies/Sparkle/artifacts/
 *.app/
 *.dmg
 *.dmg.sha256

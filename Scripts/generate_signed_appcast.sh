@@ -16,8 +16,8 @@ if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     exit 1
 fi
 
-"${ROOT_DIR}/Scripts/prepare_sparkle.sh" >/dev/null
-SPARKLE_TOOLS="${SPARKLE_CACHE_DIR:-${ROOT_DIR}/.sparkle/2.11.2}/bin"
+"${ROOT_DIR}/Scripts/prepare_sparkle.sh" --check >/dev/null
+SPARKLE_TOOLS="${ROOT_DIR}/Dependencies/Sparkle/artifacts/bin"
 GENERATE_APPCAST="${SPARKLE_TOOLS}/generate_appcast"
 SIGN_UPDATE="${SPARKLE_TOOLS}/sign_update"
 
@@ -72,6 +72,10 @@ if ! grep -q 'sparkle:edSignature' "${ARCHIVES_DIR}/appcast.xml"; then
 fi
 if ! grep -q "${DOWNLOAD_PREFIX}" "${ARCHIVES_DIR}/appcast.xml"; then
     echo "HATA: enclosure URL surumlu GitHub Release yolunu kullanmiyor." >&2
+    exit 1
+fi
+if ! grep -q 'sparkle:bundleIdentifier>com.sideclick.app<' "${ARCHIVES_DIR}/appcast.xml"; then
+    echo "HATA: appcast.xml sparkle:bundleIdentifier icermiyor." >&2
     exit 1
 fi
 

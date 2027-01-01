@@ -37,6 +37,9 @@ jobs:
           persist-credentials: false
 
       - name: Resolve monotonic build number
+        env:
+          REQUIRE_PUBLISHED_CHECK: "1"
+          GH_TOKEN: ${{ github.token }}
         run: |
           chmod +x Scripts/*.sh
           BUILD_NUMBER="$(./Scripts/resolve_build_number.sh)"
@@ -49,13 +52,15 @@ jobs:
       - name: Run SideClickVerify
         run: swift run --disable-sandbox SideClickVerify
 
-      - name: Prepare Sparkle 2.11.2
+      - name: Prepare static Sparkle 2.11.2
         run: ./Scripts/prepare_sparkle.sh
 
       - name: Build .app bundle
         env:
           VERSION: ${{ inputs.version }}
-          REQUIRE_SPARKLE: "1"
+          SIDECLICK_SPARKLE: "1"
+          SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
+          REQUIRE_PRODUCTION_CONFIG: ${{ inputs.publish == true && '1' || '0' }}
         run: ./Scripts/build_app.sh
 
       - name: Create DMG, zip and SHA-256
@@ -78,6 +83,7 @@ jobs:
 
   sign:
     needs: build
+    if: ${{ inputs.publish == true }}
     runs-on: macos-26
     environment: sparkle-release
     permissions:
@@ -102,12 +108,16 @@ jobs:
           shasum -a 256 -c "SideClick-${VERSION}.dmg.sha256"
           shasum -a 256 -c "SideClick-${VERSION}.zip.sha256"
 
+      - name: Prepare static Sparkle tools
+        run: |
+          chmod +x Scripts/*.sh
+          ./Scripts/prepare_sparkle.sh
+
       - name: Generate signed appcast
         env:
           VERSION: ${{ inputs.version }}
           SPARKLE_ED25519_PRIVATE_KEY: ${{ secrets.SPARKLE_ED25519_PRIVATE_KEY }}
         run: |
-          chmod +x Scripts/*.sh
           if [[ -z "${SPARKLE_ED25519_PRIVATE_KEY}" ]]; then
             echo "SPARKLE_ED25519_PRIVATE_KEY is not configured on environment sparkle-release." >&2
             exit 1

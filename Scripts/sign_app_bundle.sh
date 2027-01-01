@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Inside-out Hardened Runtime signing. Never use --deep to sign.
+# Inside-out Hardened Runtime signing for static Sparkle. Never use --deep to sign.
 set -euo pipefail
 
 APP_BUNDLE="${1:?Kullanim: sign_app_bundle.sh <SideClick.app>}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${APP_BUNDLE}/Contents/Info.plist")"
 
 if [[ ! -d "${APP_BUNDLE}" ]]; then
     echo "HATA: App bundle yok: ${APP_BUNDLE}" >&2
@@ -31,22 +32,9 @@ require_runtime() {
     fi
 }
 
-FRAMEWORK="${APP_BUNDLE}/Contents/Frameworks/Sparkle.framework"
-if [[ -d "${FRAMEWORK}" ]]; then
-    XPC_DIR="${FRAMEWORK}/Versions/B/XPCServices"
-    if [[ -d "${XPC_DIR}/Installer.xpc" ]]; then
-        sign_item "${XPC_DIR}/Installer.xpc"
-    fi
-    if [[ -d "${XPC_DIR}/Downloader.xpc" ]]; then
-        sign_item "${XPC_DIR}/Downloader.xpc" --preserve-metadata=entitlements
-    fi
-    if [[ -e "${FRAMEWORK}/Versions/B/Autoupdate" ]]; then
-        sign_item "${FRAMEWORK}/Versions/B/Autoupdate"
-    fi
-    if [[ -d "${FRAMEWORK}/Versions/B/Updater.app" ]]; then
-        sign_item "${FRAMEWORK}/Versions/B/Updater.app"
-    fi
-    sign_item "${FRAMEWORK}"
+if [[ -d "${APP_BUNDLE}/Contents/Frameworks/Sparkle.framework" ]]; then
+    echo "HATA: Dinamik Sparkle.framework bu hatta kullanilmaz." >&2
+    exit 1
 fi
 
 # Sign nested resource bundles before the outer app.
@@ -54,6 +42,13 @@ if [[ -d "${APP_BUNDLE}/Contents/Resources" ]]; then
     while IFS= read -r -d '' bundle; do
         sign_item "${bundle}"
     done < <(find "${APP_BUNDLE}/Contents/Resources" -name "*.bundle" -type d -print0)
+fi
+
+if [[ -e "${APP_BUNDLE}/Contents/MacOS/Autoupdate" ]]; then
+    sign_item "${APP_BUNDLE}/Contents/MacOS/Autoupdate" --identifier "${APP_ID}.Autoupdate"
+fi
+if [[ -d "${APP_BUNDLE}/Contents/MacOS/Updater.app" ]]; then
+    sign_item "${APP_BUNDLE}/Contents/MacOS/Updater.app"
 fi
 
 sign_item "${APP_BUNDLE}/Contents/MacOS/SideClick"
@@ -64,12 +59,13 @@ codesign --verify --deep --strict "${APP_BUNDLE}"
 require_runtime "${APP_BUNDLE}"
 require_runtime "${APP_BUNDLE}/Contents/MacOS/SideClick"
 
-if [[ -d "${FRAMEWORK}" ]]; then
-    require_runtime "${FRAMEWORK}"
-    require_runtime "${FRAMEWORK}/Versions/B/Autoupdate"
-    require_runtime "${FRAMEWORK}/Versions/B/Updater.app"
-    codesign --verify --strict "${FRAMEWORK}/Versions/B/Autoupdate"
-    codesign --verify --deep --strict "${FRAMEWORK}/Versions/B/Updater.app"
+if [[ -e "${APP_BUNDLE}/Contents/MacOS/Autoupdate" ]]; then
+    require_runtime "${APP_BUNDLE}/Contents/MacOS/Autoupdate"
+    codesign --verify --strict "${APP_BUNDLE}/Contents/MacOS/Autoupdate"
+fi
+if [[ -d "${APP_BUNDLE}/Contents/MacOS/Updater.app" ]]; then
+    require_runtime "${APP_BUNDLE}/Contents/MacOS/Updater.app"
+    codesign --verify --deep --strict "${APP_BUNDLE}/Contents/MacOS/Updater.app"
 fi
 
 echo "==> Imza ve runtime bayraklari dogrulandi."
