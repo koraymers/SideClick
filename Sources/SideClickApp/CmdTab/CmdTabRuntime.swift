@@ -23,31 +23,65 @@ public final class CmdTabRuntime: ObservableObject {
     private var session = CmdTabSessionStateMachine()
     private var activeModels: [CmdTabOverlayItemModel] = []
     private var iconCache: [String: NSImage] = [:]
+    private var dockBadges: [String: String] = [:]
     private var mruBundleOrder: [String] = []
     private var previousFrontmostApp: NSRunningApplication?
     private var delayTask: Task<Void, Never>?
+    private var summonTask: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
+    private var heroCaptureTask: Task<Void, Never>?
+    private var dockBadgesTask: Task<Void, Never>?
+    private var browserTabsTask: Task<Void, Never>?
+    private var removalTask: Task<Void, Never>?
+    private var removingIDs: Set<String> = []
+    private var didRequestBrowserTabsInSession: Bool = false
+    private var heroTransitionDirection: Int = 0
     private var sessionGeneration: UInt64 = 0
     private var thumbnailGeneration: UInt64 = 0
 
-    private var appActivationObserver: NSObjectProtocol?
-    private var activeKeyMonitor: Any?
-    private var activeFlagsGlobalMonitor: Any?
-    private var activeFlagsLocalMonitor: Any?
-    private var activeScrollMonitor: Any?
-    private var activeOutsideClickMonitor: Any?
-    private var activeLocalClickMonitor: Any?
+    nonisolated(unsafe) private var appActivationObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var activeKeyMonitor: Any?
+    nonisolated(unsafe) private var activeFlagsGlobalMonitor: Any?
+    nonisolated(unsafe) private var activeFlagsLocalMonitor: Any?
+    nonisolated(unsafe) private var activeScrollMonitor: Any?
+    nonisolated(unsafe) private var activeOutsideClickMonitor: Any?
+    nonisolated(unsafe) private var activeLocalClickMonitor: Any?
+    nonisolated(unsafe) private var repeatTimer: Timer?
+    nonisolated(unsafe) private var liveRefreshTimer: Timer?
     private var isPreviewDemoSession: Bool = false
     private var activeHoldModifiers: ModifierFlags = []
     private var isContextMenuOpen: Bool = false
-    private var menuBeginObserver: NSObjectProtocol?
-    private var menuEndObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var menuBeginObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var menuEndObserver: NSObjectProtocol?
 
     // Native Command+Tab Enhancement Strip state
     private let nativeSwitcherAX = DockAXObserverService()
     private var stripModels: [CmdTabOverlayItemModel] = []
     private var stripTask: Task<Void, Never>?
+
+    deinit {
+        summonTask?.cancel()
+        delayTask?.cancel()
+        thumbnailTask?.cancel()
+        previewTask?.cancel()
+        heroCaptureTask?.cancel()
+        dockBadgesTask?.cancel()
+        browserTabsTask?.cancel()
+        removalTask?.cancel()
+        stripTask?.cancel()
+        repeatTimer?.invalidate()
+        liveRefreshTimer?.invalidate()
+        if let appActivationObserver { NSWorkspace.shared.notificationCenter.removeObserver(appActivationObserver) }
+        if let menuBeginObserver { NotificationCenter.default.removeObserver(menuBeginObserver) }
+        if let menuEndObserver { NotificationCenter.default.removeObserver(menuEndObserver) }
+        if let activeKeyMonitor { NSEvent.removeMonitor(activeKeyMonitor) }
+        if let activeFlagsGlobalMonitor { NSEvent.removeMonitor(activeFlagsGlobalMonitor) }
+        if let activeFlagsLocalMonitor { NSEvent.removeMonitor(activeFlagsLocalMonitor) }
+        if let activeScrollMonitor { NSEvent.removeMonitor(activeScrollMonitor) }
+        if let activeOutsideClickMonitor { NSEvent.removeMonitor(activeOutsideClickMonitor) }
+        if let activeLocalClickMonitor { NSEvent.removeMonitor(activeLocalClickMonitor) }
+    }
 
     public init() {
         menuBeginObserver = NotificationCenter.default.addObserver(
@@ -107,10 +141,14 @@ public final class CmdTabRuntime: ObservableObject {
         }
 
         // Safely manage native macOS Command+Tab 3-way mode (.off | .enhance | .replace)
-        let shouldReplace = active && cmdCfg.nativeMode == .replace && canOverrideNativeCommandTab
+        // Also take over automatically if any enabled shortcut slot explicitly binds Command+Tab.
+        let slotUsesCommandTab = cmdCfg.shortcuts.contains {
+            $0.isEnabled && $0.trigger.keyCode == UInt16(kVK_Tab) && $0.trigger.modifiers.contains(.command)
+        }
+        let shouldReplace = active && canOverrideNativeCommandTab && (cmdCfg.nativeMode == .replace || slotUsesCommandTab)
         _ = CmdTabSkyLightBridge.shared.setNativeCommandTabOverridden(shouldReplace)
 
-        let shouldEnhance = active && cmdCfg.nativeMode == .enhance
+        let shouldEnhance = active && cmdCfg.nativeMode == .enhance && !shouldReplace
         if shouldEnhance {
             nativeSwitcherAX.onNativeSwitcherChanged = { [weak self] state in
                 self?.handleNativeSwitcherChanged(state)
@@ -150,7 +188,11 @@ public final class CmdTabRuntime: ObservableObject {
         CmdTabSkyLightBridge.shared.restoreNativeCommandTabIfNeeded()
     }
 
-    // MARK: - Summoning
+    // MARK: - Summoning & Hotkey Repeat
+
+    public func handleHotkeyReleased() {
+        stopRepeat()
+    }
 
     public func summonFromSlot(id slotID: UUID, isReverse: Bool) {
         guard let config = configProvider?(), config.cmdTab.isEnabled, !config.isPaused else { return }
@@ -170,6 +212,7 @@ public final class CmdTabRuntime: ObservableObject {
 
         if session.isActive {
             cycleActiveSession(delta: isReverse ? -1 : 1)
+            startRepeat(keyCode: resolvedSlot.trigger.keyCode, isReverse: isReverse)
             return
         }
 
@@ -191,7 +234,13 @@ public final class CmdTabRuntime: ObservableObject {
         )
         if ignored { return }
 
-        beginSession(slot: resolvedSlot, initialReverse: isReverse, holdModifiers: resolvedSlot.trigger.modifiers, forceImmediate: false)
+        beginSession(
+            slot: resolvedSlot,
+            initialReverse: isReverse,
+            holdModifiers: resolvedSlot.trigger.modifiers,
+            forceImmediate: false
+        )
+        startRepeat(keyCode: resolvedSlot.trigger.keyCode, isReverse: isReverse)
     }
 
     public func summonFromMouseOrAction() {
@@ -213,13 +262,65 @@ public final class CmdTabRuntime: ObservableObject {
         let slot = config.cmdTab.shortcuts.first ?? CmdTabConfig.defaultShortcuts[0]
         var previewSlot = slot
         previewSlot.shortcutStyle = .doNothingOnRelease
-        beginSession(slot: previewSlot, initialReverse: false, holdModifiers: [], forceImmediate: true, includeOwnWindow: true, isPreviewDemo: true)
+        beginSession(
+            slot: previewSlot,
+            initialReverse: false,
+            holdModifiers: [],
+            forceImmediate: true,
+            includeOwnWindow: true,
+            isPreviewDemo: true
+        )
     }
 
     private func summonFromTrackpad(isReverse: Bool) {
         guard let config = configProvider?(), config.cmdTab.isEnabled, !config.isPaused else { return }
         guard let slot = config.cmdTab.shortcuts.first(where: \.isEnabled) ?? CmdTabConfig.defaultShortcuts.first else { return }
         beginSession(slot: slot, initialReverse: isReverse, holdModifiers: [], forceImmediate: true)
+    }
+
+    private func startRepeat(keyCode: UInt16, isReverse: Bool) {
+        stopRepeat()
+        let interval = max(NSEvent.keyRepeatInterval, 0.033)
+        let cgKey = CGKeyCode(keyCode)
+        let keyStateReliable = CGEventSource.keyState(.combinedSessionState, key: cgKey)
+        repeatTimer = Timer.scheduledTimer(withTimeInterval: max(NSEvent.keyRepeatDelay, 0.25), repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.session.isActive else { return }
+                if keyStateReliable && !CGEventSource.keyState(.combinedSessionState, key: cgKey) {
+                    self.stopRepeat()
+                    return
+                }
+                self.cycleActiveSession(delta: isReverse ? -1 : 1)
+                self.repeatTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.session.isActive else {
+                            self?.stopRepeat()
+                            return
+                        }
+                        if keyStateReliable && !CGEventSource.keyState(.combinedSessionState, key: cgKey) {
+                            self.stopRepeat()
+                            return
+                        }
+                        self.cycleActiveSession(delta: isReverse ? -1 : 1)
+                    }
+                }
+            }
+        }
+    }
+
+    private func stopRepeat() {
+        repeatTimer?.invalidate()
+        repeatTimer = nil
+    }
+
+    private static func areModifiersCurrentlyHeld(_ required: ModifierFlags) -> Bool {
+        let holdRequired = required.subtracting(.shift)
+        guard !holdRequired.isEmpty else { return false }
+        let liveFlags = CGEventSource.flagsState(.combinedSessionState)
+        if holdRequired.contains(.command) && !liveFlags.contains(.maskCommand) { return false }
+        if holdRequired.contains(.option) && !liveFlags.contains(.maskAlternate) { return false }
+        if holdRequired.contains(.control) && !liveFlags.contains(.maskControl) { return false }
+        return true
     }
 
     private func beginSession(
@@ -234,13 +335,19 @@ public final class CmdTabRuntime: ObservableObject {
         previousFrontmostApp = NSWorkspace.shared.frontmostApplication
         activeHoldModifiers = holdModifiers
         isPreviewDemoSession = isPreviewDemo
+        didRequestBrowserTabsInSession = false
+        removingIDs.removeAll()
+        heroTransitionDirection = initialReverse ? -1 : 1
 
         let activeBundle = previousFrontmostApp?.bundleIdentifier
         let mruCopy = mruBundleOrder
         let catalog = catalogService
 
         // Enumerate off-main so a slow third-party app cannot stall invocation
-        Task { @MainActor [weak self] in
+        summonTask?.cancel()
+        sessionGeneration &+= 1
+        let summonGen = sessionGeneration
+        summonTask = Task { @MainActor [weak self] in
             let snapshot = await Task.detached(priority: .userInitiated) {
                 catalog.fetchSnapshot(
                     mruBundleOrder: mruCopy,
@@ -248,7 +355,13 @@ public final class CmdTabRuntime: ObservableObject {
                     includeOwnWindow: includeOwnWindow
                 )
             }.value
-            guard let self, let currentCfg = self.configProvider?() else { return }
+            guard let self,
+                  !Task.isCancelled,
+                  self.sessionGeneration == summonGen,
+                  let currentCfg = self.configProvider?(),
+                  isPreviewDemo || (currentCfg.cmdTab.isEnabled && !currentCfg.isPaused) else {
+                return
+            }
 
             let filtered = CmdTabWindowFilterEngine.filterAndSort(
                 windows: snapshot.items,
@@ -263,9 +376,21 @@ public final class CmdTabRuntime: ObservableObject {
 
             self.session.begin(slot: slot, items: filtered, initialReverse: initialReverse)
             self.isSessionActive = true
+
+            // Quick-tap: if hold modifier was already released, switch immediately without flashing the HUD.
+            if !forceImmediate && !isPreviewDemo && !holdModifiers.isEmpty && slot.shortcutStyle == .focusOnRelease {
+                if !Self.areModifiersCurrentlyHeld(holdModifiers) {
+                    self.stopRepeat()
+                    self.confirmActiveSession()
+                    return
+                }
+            }
+
             self.refreshPermissions()
+            self.dockBadges = currentCfg.cmdTab.appearance.showDockBadges ? CmdTabDockBadgesService.shared.cachedBadges() : [:]
             self.rebuildModels()
             self.loadThumbnailsIfAllowed(config: currentCfg)
+            self.refreshDockBadgesIfEnabled(config: currentCfg, gen: summonGen)
             self.installActiveSessionMonitors()
 
             let delayMs = forceImmediate ? 0 : currentCfg.cmdTab.appearance.windowDisplayDelayMs
@@ -275,7 +400,7 @@ public final class CmdTabRuntime: ObservableObject {
                 self.delayTask?.cancel()
                 self.delayTask = Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .milliseconds(delayMs))
-                    guard !Task.isCancelled, let self, self.session.isActive else { return }
+                    guard !Task.isCancelled, let self, self.session.isActive, self.sessionGeneration == summonGen else { return }
                     self.presentOverlay()
                 }
             }
@@ -299,32 +424,42 @@ public final class CmdTabRuntime: ObservableObject {
         guard session.isActive, let config = configProvider?() else { return }
         session.markVisible()
         isOverlayVisible = true
+        let policy = CmdTabDeckLayoutEngine.resolveAnimationPolicy(
+            settingEnabled: config.cmdTab.appearance.panelAnimations,
+            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        )
         overlayController.show(
-            content: AnyView(makeOverlayView(config: config)),
+            content: AnyView(makeOverlayView(config: config, isMirror: false)),
+            mirrorContent: AnyView(makeOverlayView(config: config, isMirror: true)),
             onScreen: config.cmdTab.appearance.showOnScreen,
             anchorWindowBounds: session.selectedItem?.bounds,
             isDarkAppearance: resolvedIsDark(for: config),
             isSearching: session.isSearching,
-            animated: isPreviewDemoSession
+            animated: true,
+            fadesEnabled: policy.fades
         )
         if thumbnailTask == nil {
             loadThumbnailsIfAllowed(config: config)
         }
         updateFocusedPreviewIfAllowed(config: config)
+        requestHeroSharpCaptureIfNeeded(config: config)
+        startLiveRefreshTimerIfNeeded(config: config)
     }
 
     private func refreshOverlayIfVisible() {
         guard session.isActive, session.isVisible, let config = configProvider?() else { return }
         overlayController.updateContent(
-            AnyView(makeOverlayView(config: config)),
+            AnyView(makeOverlayView(config: config, isMirror: false)),
+            mirrorContent: AnyView(makeOverlayView(config: config, isMirror: true)),
             onScreen: config.cmdTab.appearance.showOnScreen,
             isDarkAppearance: resolvedIsDark(for: config),
             isSearching: session.isSearching
         )
         updateFocusedPreviewIfAllowed(config: config)
+        requestHeroSharpCaptureIfNeeded(config: config)
     }
 
-    private func makeOverlayView(config: AppConfig) -> CmdTabOverlayView {
+    private func makeOverlayView(config: AppConfig, isMirror: Bool) -> CmdTabOverlayView {
         let searchBinding = Binding<String>(
             get: { [weak self] in self?.session.searchQuery ?? "" },
             set: { [weak self] newValue in
@@ -332,6 +467,9 @@ public final class CmdTabRuntime: ObservableObject {
                 self.session.updateSearch(newValue)
                 self.rebuildModels()
                 self.refreshOverlayIfVisible()
+                if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.fetchBrowserTabsIfEnabled(config: config)
+                }
             }
         )
 
@@ -345,8 +483,16 @@ public final class CmdTabRuntime: ObservableObject {
             themeConfig: config.theme,
             hasScreenRecording: screenRecordingStatus == .granted,
             useLiquidGlass: isPreviewDemoSession,
+            isMirror: isMirror,
+            removingIDs: removingIDs,
+            totalSearchCount: session.allItems.count,
+            heroTransitionDirection: heroTransitionDirection,
+            onDropFiles: { urls, item in
+                CmdTabWindowActionExecutor.openFiles(urls, in: item)
+            },
             onSelectIndex: { [weak self] idx in
                 guard let self else { return }
+                self.heroTransitionDirection = idx >= self.session.selectedIndex ? 1 : -1
                 self.session.select(index: idx)
                 self.refreshOverlayIfVisible()
             },
@@ -392,6 +538,7 @@ public final class CmdTabRuntime: ObservableObject {
 
     public func cycleActiveSession(delta: Int) {
         guard session.isActive else { return }
+        heroTransitionDirection = delta >= 0 ? 1 : -1
         session.cycle(delta: delta)
         refreshOverlayIfVisible()
     }
@@ -399,10 +546,19 @@ public final class CmdTabRuntime: ObservableObject {
     public func confirmActiveSession() {
         guard session.isActive, let config = configProvider?() else { return }
         let selected = session.confirmSelection()
-        let shouldFade = config.cmdTab.appearance.fadeOutAnimation && isOverlayVisible
-        teardownSessionUIAndMonitors(animated: shouldFade)
+        if selected != nil && isOverlayVisible {
+            teardownSessionUIAndMonitors(animated: false, commitFadeOut: true)
+        } else {
+            let shouldFade = config.cmdTab.appearance.fadeOutAnimation && isOverlayVisible
+            teardownSessionUIAndMonitors(animated: shouldFade, commitFadeOut: false)
+        }
 
         guard let item = selected else { return }
+        if let tab = item.browserTab {
+            recordMRU(bundleIdentifier: tab.bundleIdentifier)
+            CmdTabBrowserTabsService.activateTab(tab)
+            return
+        }
         let follow = config.cmdTab.controls.cursorFollowFocus
         recordMRU(bundleIdentifier: item.bundleIdentifier)
         Task.detached(priority: .userInitiated) {
@@ -414,26 +570,54 @@ public final class CmdTabRuntime: ObservableObject {
         let shouldFade = isPreviewDemoSession || ((configProvider?().cmdTab.appearance.fadeOutAnimation ?? false) && isOverlayVisible)
         let prev = previousFrontmostApp
         session.cancel()
-        teardownSessionUIAndMonitors(animated: shouldFade)
+        teardownSessionUIAndMonitors(animated: shouldFade, commitFadeOut: false)
         if restorePreviousApp, let prev, prev.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             prev.activate(options: [])
         }
     }
 
-    private func closeItem(_ item: CmdTabWindowItem) {
-        Task.detached(priority: .userInitiated) {
-            _ = CmdTabWindowActionExecutor.close(item: item)
+    private func animateAndRemoveItems(ids: [String]) {
+        guard let config = configProvider?() else { return }
+        let animates = isOverlayVisible && config.cmdTab.appearance.panelAnimations
+        guard animates, !ids.isEmpty else {
+            for id in ids { session.removeItem(id: id) }
+            rebuildModels()
+            if session.filteredItems.isEmpty {
+                cancelActiveSession(restorePreviousApp: false)
+            } else {
+                refreshOverlayIfVisible()
+            }
+            return
         }
-        session.removeItem(id: item.id)
-        rebuildModels()
-        if session.filteredItems.isEmpty {
-            cancelActiveSession(restorePreviousApp: false)
-        } else {
-            refreshOverlayIfVisible()
+
+        let gen = sessionGeneration
+        removingIDs.formUnion(ids)
+        refreshOverlayIfVisible()
+        removalTask?.cancel()
+        removalTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard let self, self.sessionGeneration == gen, self.session.isActive else { return }
+            self.removingIDs.subtract(ids)
+            for id in ids { self.session.removeItem(id: id) }
+            self.rebuildModels()
+            if self.session.filteredItems.isEmpty {
+                self.cancelActiveSession(restorePreviousApp: false)
+            } else {
+                self.refreshOverlayIfVisible()
+            }
         }
     }
 
+    private func closeItem(_ item: CmdTabWindowItem) {
+        guard !item.isBrowserTab else { return }
+        Task.detached(priority: .userInitiated) {
+            _ = CmdTabWindowActionExecutor.close(item: item)
+        }
+        animateAndRemoveItems(ids: [item.id])
+    }
+
     private func toggleMinimizeItem(_ item: CmdTabWindowItem) {
+        guard !item.isBrowserTab else { return }
         Task.detached(priority: .userInitiated) {
             _ = CmdTabWindowActionExecutor.toggleMinimize(item: item)
         }
@@ -453,7 +637,10 @@ public final class CmdTabRuntime: ObservableObject {
             isFullscreen: item.isFullscreen,
             isWindowlessApp: item.isWindowlessApp,
             lastFocusedRank: item.lastFocusedRank,
-            creationOrder: item.creationOrder
+            creationOrder: item.creationOrder,
+            bundlePath: item.bundlePath,
+            dockBadge: item.dockBadge,
+            browserTab: item.browserTab
         )
         session.updateItem(updated)
         rebuildModels()
@@ -461,44 +648,142 @@ public final class CmdTabRuntime: ObservableObject {
     }
 
     private func toggleFullscreenItem(_ item: CmdTabWindowItem) {
+        guard !item.isBrowserTab else { return }
         Task.detached(priority: .userInitiated) {
             _ = CmdTabWindowActionExecutor.toggleFullscreen(item: item)
         }
     }
 
     private func toggleHideItem(_ item: CmdTabWindowItem) {
+        guard !item.isBrowserTab else { return }
         Task.detached(priority: .userInitiated) {
             _ = CmdTabWindowActionExecutor.toggleHideApp(item: item)
         }
     }
 
     private func quitItem(_ item: CmdTabWindowItem) {
+        guard !item.isBrowserTab else { return }
         let pid = item.ownerPID
         Task.detached(priority: .userInitiated) {
             _ = CmdTabWindowActionExecutor.quitApp(item: item)
         }
         let toRemove = session.allItems.filter { $0.ownerPID == pid }.map(\.id)
-        for id in toRemove { session.removeItem(id: id) }
-        rebuildModels()
-        if session.filteredItems.isEmpty {
-            cancelActiveSession(restorePreviousApp: false)
-        } else {
-            refreshOverlayIfVisible()
-        }
+        animateAndRemoveItems(ids: toRemove)
     }
 
     private func forceQuitItem(_ item: CmdTabWindowItem) {
+        guard !item.isBrowserTab else { return }
         let pid = item.ownerPID
         Task.detached(priority: .userInitiated) {
             _ = CmdTabWindowActionExecutor.forceQuitApp(item: item)
         }
         let toRemove = session.allItems.filter { $0.ownerPID == pid }.map(\.id)
-        for id in toRemove { session.removeItem(id: id) }
-        rebuildModels()
-        if session.filteredItems.isEmpty {
-            cancelActiveSession(restorePreviousApp: false)
-        } else {
-            refreshOverlayIfVisible()
+        animateAndRemoveItems(ids: toRemove)
+    }
+
+    // MARK: - Live Refresh, Hero Sharp Capture, Dock Badges & Browser Tabs
+
+    private func startLiveRefreshTimerIfNeeded(config: AppConfig) {
+        stopLiveRefreshTimer()
+        let style = config.cmdTab.appearance.style
+        guard config.cmdTab.appearance.liveThumbnailRefresh,
+              screenRecordingStatus == .granted,
+              style == .thumbnails || style == .stage || style == .list else {
+            return
+        }
+        liveRefreshTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isOverlayVisible, self.session.isActive,
+                      let item = self.session.selectedItem,
+                      !item.isWindowlessApp, !item.isBrowserTab, !item.isMinimized, !item.isHidden,
+                      item.windowID != 0 else { return }
+                let wid = item.windowID
+                let gen = self.thumbnailGeneration
+                let maxDim = (style == .stage || style == .list) ? 960 : 420
+                if let img = await CmdTabThumbnailCaptureService.shared.captureThumbnail(windowID: wid, maxDimension: maxDim),
+                   self.thumbnailGeneration == gen,
+                   self.session.isActive,
+                   let idx = self.activeModels.firstIndex(where: { $0.item.windowID == wid }) {
+                    let existing = self.activeModels[idx]
+                    self.activeModels[idx] = CmdTabOverlayItemModel(
+                        item: existing.item,
+                        appIcon: existing.appIcon,
+                        thumbnail: img
+                    )
+                    self.refreshOverlayIfVisible()
+                }
+            }
+        }
+    }
+
+    private func stopLiveRefreshTimer() {
+        liveRefreshTimer?.invalidate()
+        liveRefreshTimer = nil
+    }
+
+    private func requestHeroSharpCaptureIfNeeded(config: AppConfig) {
+        let style = config.cmdTab.appearance.style
+        guard (style == .stage || style == .list),
+              screenRecordingStatus == .granted,
+              let item = session.selectedItem,
+              !item.isWindowlessApp, !item.isBrowserTab,
+              item.windowID != 0 else {
+            heroCaptureTask?.cancel()
+            return
+        }
+        let wid = item.windowID
+        let gen = sessionGeneration
+        heroCaptureTask?.cancel()
+        heroCaptureTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(75))
+            guard !Task.isCancelled, let self, self.sessionGeneration == gen, self.session.selectedItem?.windowID == wid else { return }
+            if let sharp = await CmdTabThumbnailCaptureService.shared.captureThumbnail(windowID: wid, maxDimension: 960),
+               !Task.isCancelled,
+               self.sessionGeneration == gen,
+               self.session.selectedItem?.windowID == wid,
+               let idx = self.activeModels.firstIndex(where: { $0.item.windowID == wid }) {
+                let existing = self.activeModels[idx]
+                self.activeModels[idx] = CmdTabOverlayItemModel(
+                    item: existing.item,
+                    appIcon: existing.appIcon,
+                    thumbnail: sharp
+                )
+                self.overlayController.updateContent(
+                    AnyView(self.makeOverlayView(config: config, isMirror: false)),
+                    mirrorContent: AnyView(self.makeOverlayView(config: config, isMirror: true)),
+                    onScreen: config.cmdTab.appearance.showOnScreen,
+                    isDarkAppearance: self.resolvedIsDark(for: config),
+                    isSearching: self.session.isSearching
+                )
+            }
+        }
+    }
+
+    private func refreshDockBadgesIfEnabled(config: AppConfig, gen: UInt64) {
+        guard config.cmdTab.appearance.showDockBadges else { return }
+        dockBadgesTask?.cancel()
+        dockBadgesTask = Task { @MainActor [weak self] in
+            let fresh = await CmdTabDockBadgesService.shared.refreshAsync()
+            guard !Task.isCancelled, let self, self.sessionGeneration == gen, self.session.isActive else { return }
+            if fresh != self.dockBadges {
+                self.dockBadges = fresh
+                self.rebuildModels()
+                self.refreshOverlayIfVisible()
+            }
+        }
+    }
+
+    private func fetchBrowserTabsIfEnabled(config: AppConfig) {
+        guard config.cmdTab.appearance.searchBrowserTabs, !didRequestBrowserTabsInSession else { return }
+        didRequestBrowserTabsInSession = true
+        let gen = sessionGeneration
+        browserTabsTask?.cancel()
+        browserTabsTask = Task { @MainActor [weak self] in
+            let tabs = await CmdTabBrowserTabsService.fetchBackgroundTabs()
+            guard !Task.isCancelled, let self, self.sessionGeneration == gen, self.session.isActive, !tabs.isEmpty else { return }
+            self.session.appendSupplementalItems(tabs)
+            self.rebuildModels()
+            self.refreshOverlayIfVisible()
         }
     }
 
@@ -543,44 +828,47 @@ public final class CmdTabRuntime: ObservableObject {
                 )
             }
             self.stripModels = models
-            let stripView = CmdTabEnhancementStripView(
-                switcherHeight: switcherFrame.height,
-                cmdTabSize: liveCfg.cmdTab.appearance.size,
-                appName: state.appName,
-                appIcon: models.first?.appIcon,
-                items: models,
-                themeConfig: liveCfg.theme,
-                hasScreenRecording: hasScreenRec,
-                onActivate: { [weak self] item in
-                    self?.overlayController.dismissEnhancementStrip(animated: false)
-                    Task.detached(priority: .userInitiated) {
-                        CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: liveCfg.cmdTab.controls.cursorFollowFocus)
+
+            @MainActor func makeStripView(_ items: [CmdTabOverlayItemModel]) -> CmdTabEnhancementStripView {
+                CmdTabEnhancementStripView(
+                    switcherHeight: switcherFrame.height,
+                    cmdTabSize: liveCfg.cmdTab.appearance.size,
+                    appName: state.appName,
+                    appIcon: items.first?.appIcon,
+                    items: items,
+                    themeConfig: liveCfg.theme,
+                    hasScreenRecording: hasScreenRec,
+                    onActivate: { [weak self] item in
+                        self?.overlayController.dismissEnhancementStrip(animated: false)
+                        Task.detached(priority: .userInitiated) {
+                            CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: liveCfg.cmdTab.controls.cursorFollowFocus)
+                        }
+                    },
+                    onClose: { [weak self] item in
+                        Task.detached(priority: .userInitiated) {
+                            _ = CmdTabWindowActionExecutor.close(item: item)
+                        }
+                        self?.stripModels.removeAll { $0.item.id == item.id }
+                    },
+                    onMinimize: { item in
+                        Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleMinimize(item: item) }
+                    },
+                    onFullscreen: { item in
+                        Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleFullscreen(item: item) }
+                    },
+                    onQuit: { [weak self] item in
+                        self?.overlayController.dismissEnhancementStrip(animated: false)
+                        Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.quitApp(item: item) }
                     }
-                },
-                onClose: { [weak self] item in
-                    Task.detached(priority: .userInitiated) {
-                        _ = CmdTabWindowActionExecutor.close(item: item)
-                    }
-                    self?.stripModels.removeAll { $0.item.id == item.id }
-                },
-                onMinimize: { item in
-                    Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleMinimize(item: item) }
-                },
-                onFullscreen: { item in
-                    Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleFullscreen(item: item) }
-                },
-                onQuit: { [weak self] item in
-                    self?.overlayController.dismissEnhancementStrip(animated: false)
-                    Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.quitApp(item: item) }
-                }
-            )
+                )
+            }
+
             self.overlayController.showEnhancementStrip(
-                content: AnyView(stripView),
+                content: AnyView(makeStripView(models)),
                 switcherFrame: switcherFrame,
                 position: liveCfg.cmdTab.enhancementStripPosition
             )
 
-            // Fetch uncached thumbnails lazily with a single SCShareableContent snapshot and bounded concurrency
             guard hasScreenRec else { return }
             let uncachedIDs = CmdTabThumbnailCapturePlanner.prioritizedWindowIDs(
                 items: models.map(\.item),
@@ -612,39 +900,8 @@ public final class CmdTabRuntime: ObservableObject {
                         let current = self.stripModels[liveIdx]
                         self.stripModels[liveIdx] = CmdTabOverlayItemModel(item: current.item, appIcon: current.appIcon, thumbnail: img)
                         models = self.stripModels
-                        let updatedView = CmdTabEnhancementStripView(
-                            switcherHeight: switcherFrame.height,
-                            cmdTabSize: liveCfg.cmdTab.appearance.size,
-                            appName: state.appName,
-                            appIcon: models.first?.appIcon,
-                            items: models,
-                            themeConfig: liveCfg.theme,
-                            hasScreenRecording: true,
-                            onActivate: { [weak self] item in
-                                self?.overlayController.dismissEnhancementStrip(animated: false)
-                                Task.detached(priority: .userInitiated) {
-                                    CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: liveCfg.cmdTab.controls.cursorFollowFocus)
-                                }
-                            },
-                            onClose: { [weak self] item in
-                                Task.detached(priority: .userInitiated) {
-                                    _ = CmdTabWindowActionExecutor.close(item: item)
-                                }
-                                self?.stripModels.removeAll { $0.item.id == item.id }
-                            },
-                            onMinimize: { item in
-                                Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleMinimize(item: item) }
-                            },
-                            onFullscreen: { item in
-                                Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleFullscreen(item: item) }
-                            },
-                            onQuit: { [weak self] item in
-                                self?.overlayController.dismissEnhancementStrip(animated: false)
-                                Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.quitApp(item: item) }
-                            }
-                        )
                         self.overlayController.showEnhancementStrip(
-                            content: AnyView(updatedView),
+                            content: AnyView(makeStripView(models)),
                             switcherFrame: switcherFrame,
                             position: liveCfg.cmdTab.enhancementStripPosition
                         )
@@ -662,15 +919,20 @@ public final class CmdTabRuntime: ObservableObject {
         }
     }
 
-    private func teardownSessionUIAndMonitors(animated: Bool) {
+    private func teardownSessionUIAndMonitors(animated: Bool, commitFadeOut: Bool) {
         sessionGeneration &+= 1
         thumbnailGeneration &+= 1
-        delayTask?.cancel()
-        delayTask = nil
-        thumbnailTask?.cancel()
-        thumbnailTask = nil
-        previewTask?.cancel()
-        previewTask = nil
+        stopRepeat()
+        stopLiveRefreshTimer()
+        delayTask?.cancel(); delayTask = nil
+        thumbnailTask?.cancel(); thumbnailTask = nil
+        previewTask?.cancel(); previewTask = nil
+        heroCaptureTask?.cancel(); heroCaptureTask = nil
+        dockBadgesTask?.cancel(); dockBadgesTask = nil
+        browserTabsTask?.cancel(); browserTabsTask = nil
+        removalTask?.cancel(); removalTask = nil
+        removingIDs.removeAll()
+        didRequestBrowserTabsInSession = false
         removeActiveSessionMonitors()
         isSessionActive = false
         isOverlayVisible = false
@@ -678,7 +940,11 @@ public final class CmdTabRuntime: ObservableObject {
         isPreviewDemoSession = false
         activeHoldModifiers = []
         previousFrontmostApp = nil
-        overlayController.dismiss(animated: animated)
+        if commitFadeOut {
+            overlayController.fadeOutImmediatelyForCommit()
+        } else {
+            overlayController.dismiss(animated: animated)
+        }
     }
 
     // MARK: - Models, Icons & Thumbnails
@@ -692,11 +958,13 @@ public final class CmdTabRuntime: ObservableObject {
             }
         }
         activeModels = session.filteredItems.map { item in
+            let badge = item.bundlePath.flatMap { dockBadges[$0] } ?? item.dockBadge
+            let decorated = (badge != item.dockBadge) ? item.withDockBadge(badge) : item
             let thumb: CGImage? = screenRecordingStatus == .granted
                 ? (thumbService.cachedThumbnail(for: item.windowID) ?? existingThumbs[item.windowID])
                 : nil
             return CmdTabOverlayItemModel(
-                item: item,
+                item: decorated,
                 appIcon: resolvedIcon(for: item),
                 thumbnail: thumb
             )
@@ -709,6 +977,7 @@ public final class CmdTabRuntime: ObservableObject {
             return cached
         }
         let icon = NSRunningApplication(processIdentifier: item.ownerPID)?.icon
+            ?? item.bundlePath.map { NSWorkspace.shared.icon(forFile: $0) }
         if let icon {
             if iconCache.count > 96 { iconCache.removeAll() }
             iconCache[key] = icon
@@ -720,8 +989,9 @@ public final class CmdTabRuntime: ObservableObject {
         if screenRecordingStatus != .granted {
             refreshPermissions()
         }
+        let style = config.cmdTab.appearance.style
         guard screenRecordingStatus == .granted,
-              config.cmdTab.appearance.style == .thumbnails else { return }
+              style == .thumbnails || style == .stage || style == .list else { return }
 
         thumbnailTask?.cancel()
         thumbnailGeneration &+= 1
@@ -790,7 +1060,7 @@ public final class CmdTabRuntime: ObservableObject {
         guard config.cmdTab.appearance.previewSelectedWindow,
               screenRecordingStatus == .granted,
               let item = session.selectedItem,
-              !item.isWindowlessApp,
+              !item.isWindowlessApp, !item.isBrowserTab,
               item.windowID != 0 else {
             overlayController.hidePreview()
             return
@@ -832,6 +1102,7 @@ public final class CmdTabRuntime: ObservableObject {
             guard let self, let config = self.configProvider?(), config.cmdTab.controls.scrollWheelEnabled else {
                 return event
             }
+            guard event.momentumPhase.isEmpty else { return nil }
             if abs(event.scrollingDeltaY) > 1.5 || abs(event.scrollingDeltaX) > 1.5 {
                 let delta = (event.scrollingDeltaY < 0 || event.scrollingDeltaX > 0) ? 1 : -1
                 self.cycleActiveSession(delta: delta)
@@ -850,7 +1121,7 @@ public final class CmdTabRuntime: ObservableObject {
                         return
                     }
                     let clickLocation = NSEvent.mouseLocation
-                    if let frame = self.overlayController.panelFrame, !frame.contains(clickLocation) {
+                    if !self.overlayController.allPanelFrames.contains(where: { $0.contains(clickLocation) }) {
                         self.cancelActiveSession(restorePreviousApp: false)
                     }
                 }
@@ -862,7 +1133,7 @@ public final class CmdTabRuntime: ObservableObject {
                     return event
                 }
                 let clickLocation = NSEvent.mouseLocation
-                if let frame = self.overlayController.panelFrame, !frame.contains(clickLocation) {
+                if !self.overlayController.allPanelFrames.contains(where: { $0.contains(clickLocation) }) {
                     self.cancelActiveSession(restorePreviousApp: false)
                 }
                 return event
@@ -871,30 +1142,12 @@ public final class CmdTabRuntime: ObservableObject {
     }
 
     private func removeActiveSessionMonitors() {
-        if let activeKeyMonitor {
-            NSEvent.removeMonitor(activeKeyMonitor)
-            self.activeKeyMonitor = nil
-        }
-        if let activeFlagsGlobalMonitor {
-            NSEvent.removeMonitor(activeFlagsGlobalMonitor)
-            self.activeFlagsGlobalMonitor = nil
-        }
-        if let activeFlagsLocalMonitor {
-            NSEvent.removeMonitor(activeFlagsLocalMonitor)
-            self.activeFlagsLocalMonitor = nil
-        }
-        if let activeScrollMonitor {
-            NSEvent.removeMonitor(activeScrollMonitor)
-            self.activeScrollMonitor = nil
-        }
-        if let activeOutsideClickMonitor {
-            NSEvent.removeMonitor(activeOutsideClickMonitor)
-            self.activeOutsideClickMonitor = nil
-        }
-        if let activeLocalClickMonitor {
-            NSEvent.removeMonitor(activeLocalClickMonitor)
-            self.activeLocalClickMonitor = nil
-        }
+        if let activeKeyMonitor { NSEvent.removeMonitor(activeKeyMonitor); self.activeKeyMonitor = nil }
+        if let activeFlagsGlobalMonitor { NSEvent.removeMonitor(activeFlagsGlobalMonitor); self.activeFlagsGlobalMonitor = nil }
+        if let activeFlagsLocalMonitor { NSEvent.removeMonitor(activeFlagsLocalMonitor); self.activeFlagsLocalMonitor = nil }
+        if let activeScrollMonitor { NSEvent.removeMonitor(activeScrollMonitor); self.activeScrollMonitor = nil }
+        if let activeOutsideClickMonitor { NSEvent.removeMonitor(activeOutsideClickMonitor); self.activeOutsideClickMonitor = nil }
+        if let activeLocalClickMonitor { NSEvent.removeMonitor(activeLocalClickMonitor); self.activeLocalClickMonitor = nil }
     }
 
     private func handleActiveFlagsChanged(_ event: NSEvent) {
@@ -906,6 +1159,7 @@ public final class CmdTabRuntime: ObservableObject {
         if !current.isSuperset(of: holdRequired) {
             let style = session.activeSlot?.shortcutStyle ?? .focusOnRelease
             activeHoldModifiers = []
+            stopRepeat()
             switch style {
             case .focusOnRelease:
                 confirmActiveSession()
@@ -923,6 +1177,43 @@ public final class CmdTabRuntime: ObservableObject {
         }
     }
 
+    private static let digitKeyMap: [Int: Int] = [
+        kVK_ANSI_1: 1, kVK_ANSI_2: 2, kVK_ANSI_3: 3, kVK_ANSI_4: 4, kVK_ANSI_5: 5,
+        kVK_ANSI_6: 6, kVK_ANSI_7: 7, kVK_ANSI_8: 8, kVK_ANSI_9: 9,
+        kVK_ANSI_Keypad1: 1, kVK_ANSI_Keypad2: 2, kVK_ANSI_Keypad3: 3, kVK_ANSI_Keypad4: 4,
+        kVK_ANSI_Keypad5: 5, kVK_ANSI_Keypad6: 6, kVK_ANSI_Keypad7: 7, kVK_ANSI_Keypad8: 8,
+        kVK_ANSI_Keypad9: 9
+    ]
+
+    private func moveSelection2D(dx: Int, dy: Int, config: AppConfig) {
+        heroTransitionDirection = (dx != 0 ? dx : dy) >= 0 ? 1 : -1
+        if config.cmdTab.appearance.style == .thumbnails {
+            let usable = (NSScreen.main ?? NSScreen.screens.first).map(CmdTabOverlayPanelController.usableFrame)
+            let avail = CGSize(
+                width: max(340, (usable?.width ?? 1440) * 0.90 - 36),
+                height: max(200, (usable?.height ?? 900) * 0.86 - 36)
+            )
+            let aspects = activeModels.map { model -> CGFloat in
+                let item = model.item
+                if item.isWindowlessApp || item.isBrowserTab || item.bounds.width < 10 || item.bounds.height < 10 {
+                    return 1.6
+                }
+                return item.bounds.width / item.bounds.height
+            }
+            let deck = CmdTabDeckLayoutEngine.computeDeck(
+                aspects: aspects,
+                size: config.cmdTab.appearance.size,
+                available: avail
+            )
+            let next = deck.targetIndex(from: session.selectedIndex, dx: dx, dy: dy)
+            session.select(index: next)
+        } else {
+            let cols = activeColumnCount(for: config.cmdTab.appearance)
+            session.moveGrid(dx: dx, dy: dy, columns: cols)
+        }
+        refreshOverlayIfVisible()
+    }
+
     private func handleActiveKeyDown(_ event: NSEvent) -> Bool {
         guard session.isActive, let config = configProvider?() else { return false }
         let controls = config.cmdTab.controls
@@ -932,7 +1223,11 @@ public final class CmdTabRuntime: ObservableObject {
         // Escape: 2-stage (exit search first, then cancel switcher)
         if keyCode == kVK_Escape {
             if session.isSearching {
-                session.setSearching(false)
+                if !session.searchQuery.isEmpty {
+                    session.updateSearch("")
+                } else {
+                    session.setSearching(false)
+                }
                 rebuildModels()
                 refreshOverlayIfVisible()
             } else {
@@ -955,26 +1250,12 @@ public final class CmdTabRuntime: ObservableObject {
 
         // Arrow navigation
         if controls.arrowKeysEnabled {
-            let cols = activeColumnCount(for: config.cmdTab.appearance)
             switch keyCode {
-            case kVK_LeftArrow:
-                session.moveGrid(dx: -1, dy: 0, columns: cols)
-                refreshOverlayIfVisible()
-                return true
-            case kVK_RightArrow:
-                session.moveGrid(dx: 1, dy: 0, columns: cols)
-                refreshOverlayIfVisible()
-                return true
-            case kVK_UpArrow:
-                session.moveGrid(dx: 0, dy: -1, columns: cols)
-                refreshOverlayIfVisible()
-                return true
-            case kVK_DownArrow:
-                session.moveGrid(dx: 0, dy: 1, columns: cols)
-                refreshOverlayIfVisible()
-                return true
-            default:
-                break
+            case kVK_LeftArrow: moveSelection2D(dx: -1, dy: 0, config: config); return true
+            case kVK_RightArrow: moveSelection2D(dx: 1, dy: 0, config: config); return true
+            case kVK_UpArrow: moveSelection2D(dx: 0, dy: -1, config: config); return true
+            case kVK_DownArrow: moveSelection2D(dx: 0, dy: 1, config: config); return true
+            default: break
             }
         }
 
@@ -983,28 +1264,21 @@ public final class CmdTabRuntime: ObservableObject {
             return false
         }
 
+        // Quick jump with 1-9
+        if let digit = Self.digitKeyMap[keyCode], digit <= session.filteredItems.count {
+            session.select(index: digit - 1)
+            confirmActiveSession()
+            return true
+        }
+
         // Vim navigation when enabled
         if controls.vimKeysEnabled {
-            let cols = activeColumnCount(for: config.cmdTab.appearance)
             switch keyCode {
-            case kVK_ANSI_H:
-                session.moveGrid(dx: -1, dy: 0, columns: cols)
-                refreshOverlayIfVisible()
-                return true
-            case kVK_ANSI_L:
-                session.moveGrid(dx: 1, dy: 0, columns: cols)
-                refreshOverlayIfVisible()
-                return true
-            case kVK_ANSI_K:
-                session.moveGrid(dx: 0, dy: -1, columns: cols)
-                refreshOverlayIfVisible()
-                return true
-            case kVK_ANSI_J:
-                session.moveGrid(dx: 0, dy: 1, columns: cols)
-                refreshOverlayIfVisible()
-                return true
-            default:
-                break
+            case kVK_ANSI_H: moveSelection2D(dx: -1, dy: 0, config: config); return true
+            case kVK_ANSI_L: moveSelection2D(dx: 1, dy: 0, config: config); return true
+            case kVK_ANSI_K: moveSelection2D(dx: 0, dy: -1, config: config); return true
+            case kVK_ANSI_J: moveSelection2D(dx: 0, dy: 1, config: config); return true
+            default: break
             }
         }
 
@@ -1018,23 +1292,12 @@ public final class CmdTabRuntime: ObservableObject {
         // Quick window action keys (W/M/H/F/Q)
         if controls.actionKeysEnabled, let selected = session.selectedItem {
             switch keyCode {
-            case kVK_ANSI_W:
-                closeItem(selected)
-                return true
-            case kVK_ANSI_M:
-                toggleMinimizeItem(selected)
-                return true
-            case kVK_ANSI_H:
-                toggleHideItem(selected)
-                return true
-            case kVK_ANSI_F:
-                toggleFullscreenItem(selected)
-                return true
-            case kVK_ANSI_Q:
-                quitItem(selected)
-                return true
-            default:
-                break
+            case kVK_ANSI_W: closeItem(selected); return true
+            case kVK_ANSI_M: toggleMinimizeItem(selected); return true
+            case kVK_ANSI_H: toggleHideItem(selected); return true
+            case kVK_ANSI_F: toggleFullscreenItem(selected); return true
+            case kVK_ANSI_Q: quitItem(selected); return true
+            default: break
             }
         }
 
@@ -1043,14 +1306,14 @@ public final class CmdTabRuntime: ObservableObject {
 
     private func activeColumnCount(for appearance: CmdTabAppearanceConfig) -> Int {
         switch appearance.style {
-        case .titles: return 1
+        case .titles, .list: return 1
+        case .stage: return max(1, activeModels.count)
         case .appIcons: return min(max(1, activeModels.count), 8)
         case .thumbnails:
             switch appearance.size {
             case .small: return min(max(1, activeModels.count), 6)
             case .medium: return min(max(1, activeModels.count), 5)
-            case .large: return min(max(1, activeModels.count), 4)
-            case .auto: return min(max(1, activeModels.count), 5)
+            case .large, .auto: return min(max(1, activeModels.count), 4)
             }
         }
     }

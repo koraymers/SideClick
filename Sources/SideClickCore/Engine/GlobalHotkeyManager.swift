@@ -57,6 +57,8 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
     public var onTextBarIndividualAction: (@Sendable (String) -> Void)?
     /// Cmd+Tab kısayol slotu tetiklendiğinde `(slotID, isReverse)` ile çağrılır.
     public var onCmdTabSlotTriggered: (@Sendable (UUID, Bool) -> Void)?
+    /// Cmd+Tab kısayol slotu bırakıldığında çağrılır (tekrarlı gezinme zamanlayıcısını durdurmak için).
+    public var onCmdTabSlotReleased: (@Sendable () -> Void)?
     /// Window Manager action hotkey triggered.
     public var onWindowManagerAction: (@Sendable (WindowManagerAction) -> Void)?
     /// Window Manager Todo toggle hotkey triggered.
@@ -698,6 +700,14 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
                 let isReverse = entry.isReverse
                 DispatchQueue.main.async {
                     callback(slotID, isReverse)
+                }
+                return noErr
+            }
+            if eventKind == UInt32(kEventHotKeyReleased),
+               manager.cmdTabHotKeys[hotKeyID.id] != nil,
+               let callback = manager.onCmdTabSlotReleased {
+                DispatchQueue.main.async {
+                    callback()
                 }
                 return noErr
             }

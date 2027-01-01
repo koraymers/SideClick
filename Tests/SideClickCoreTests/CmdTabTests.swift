@@ -211,4 +211,82 @@ struct CmdTabTests {
         )
         #expect(noSelection == [20, 50, 60, 10, 30])
     }
+
+    @Test("CmdTabDeckLayoutEngine balances rows, navigates 2D, and respects Reduce Motion")
+    func deckLayoutAndAnimationPolicy() {
+        let singleRow = CmdTabDeckLayoutEngine.computeDeck(
+            aspects: [1.6, 1.6, 1.6, 1.6],
+            size: .auto,
+            available: CGSize(width: 1200, height: 700)
+        )
+        #expect(singleRow.rows.count == 1)
+        #expect(singleRow.frames.count == 4)
+
+        let multiRow = CmdTabDeckLayoutEngine.computeDeck(
+            aspects: [1.6, 1.6, 1.6, 1.6, 1.6, 1.6],
+            size: .auto,
+            available: CGSize(width: 900, height: 600)
+        )
+        #expect(multiRow.rows.count == 2)
+        #expect(multiRow.rows[0].count >= multiRow.rows[1].count)
+        let down = multiRow.targetIndex(from: 0, dx: 0, dy: 1)
+        #expect(multiRow.rows[1].contains(down))
+        #expect(multiRow.targetIndex(from: 0, dx: -1, dy: 0) == 5)
+
+        // Balanced rows DP never leaves a tiny orphan row when avoidable
+        let balanced = CmdTabDeckLayoutEngine.balancedRows(
+            widths: [200, 200, 200, 200, 200],
+            maxWidth: 700,
+            spacing: 10
+        )
+        #expect(balanced == [0..<3, 3..<5])
+
+        // Animation policy honors Reduce Motion
+        #expect(CmdTabDeckLayoutEngine.resolveAnimationPolicy(settingEnabled: true, reduceMotion: false) == (true, true))
+        #expect(CmdTabDeckLayoutEngine.resolveAnimationPolicy(settingEnabled: true, reduceMotion: true) == (false, true))
+        #expect(CmdTabDeckLayoutEngine.resolveAnimationPolicy(settingEnabled: false, reduceMotion: false) == (false, false))
+    }
+
+    @Test("5-layout styles, everyScreen, initials/multi-word search, browser tab parsing, and import consent reset")
+    func layoutsSearchTabsAndImportReset() throws {
+        var cfg = AppConfig()
+        cfg.cmdTab.appearance.style = .stage
+        cfg.cmdTab.appearance.showOnScreen = .everyScreen
+        cfg.cmdTab.appearance.panelAnimations = false
+        cfg.cmdTab.appearance.showDockBadges = false
+        cfg.cmdTab.appearance.liveThumbnailRefresh = false
+        cfg.cmdTab.appearance.searchBrowserTabs = true
+
+        let encoded = try JSONEncoder().encode(cfg)
+        let decoded = try JSONDecoder().decode(AppConfig.self, from: encoded)
+        #expect(decoded.cmdTab.appearance.style == .stage)
+        #expect(decoded.cmdTab.appearance.showOnScreen == .everyScreen)
+        #expect(decoded.cmdTab.appearance.panelAnimations == false)
+        #expect(decoded.cmdTab.appearance.showDockBadges == false)
+        #expect(decoded.cmdTab.appearance.liveThumbnailRefresh == false)
+        #expect(decoded.cmdTab.appearance.searchBrowserTabs == true)
+
+        // Untrusted import must reset searchBrowserTabs to false
+        let store = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-cmdtab-tabs-test.json"))
+        let imported = try store.importConfig(from: encoded)
+        #expect(imported.cmdTab.appearance.searchBrowserTabs == false)
+
+        // Initials and multi-word search matching
+        let vsc = CmdTabWindowItem(windowID: 10, ownerPID: 1, bundleIdentifier: "com.microsoft.VSCode", appName: "Visual Studio Code", title: "AppState.swift")
+        let safari = CmdTabWindowItem(windowID: 11, ownerPID: 2, bundleIdentifier: "com.apple.Safari", appName: "Safari", title: "Release Notes")
+        #expect(CmdTabWindowFilterEngine.matchesSearch(item: vsc, query: "vsc").matched == true)
+        #expect(CmdTabWindowFilterEngine.matchesSearch(item: safari, query: "saf rel").matched == true)
+
+        // Browser tab output parsing (US=31, RS=30)
+        let us = "\u{1F}"
+        let rs = "\u{1E}"
+        let rawOutput = "12\(us)3\(us)GitHub Docs\(us)https://docs.github.com/en\(rs)badrow\(rs)0\(us)1\(us)Skip\(us)https://skip.test\(rs)"
+        let parsed = CmdTabBrowserTabsService.parseTabsOutput(rawOutput, pid: 55, bundleID: "com.apple.Safari", appName: "Safari")
+        #expect(parsed.count == 1)
+        #expect(parsed[0].isBrowserTab == true)
+        #expect(parsed[0].title == "GitHub Docs")
+        #expect(parsed[0].browserTab?.host == "docs.github.com")
+        #expect(parsed[0].browserTab?.windowID == 12)
+        #expect(parsed[0].browserTab?.tabIndex == 3)
+    }
 }

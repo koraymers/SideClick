@@ -34,6 +34,7 @@ struct CmdTabWorkspaceView: View {
     @State private var showAppPickerSheet: Bool = false
     @State private var recordingSlotID: UUID?
     @State private var keyRecordMonitor: Any?
+    @State private var deniedBrowserNames: [String] = []
 
     private var tokens: SideClickTokens {
         SideClickTokens.resolve(
@@ -60,7 +61,8 @@ struct CmdTabWorkspaceView: View {
 
     private var shouldShowScreenRecBanner: Bool {
         guard cCfg.isEnabled else { return false }
-        let needsPreviews = (cCfg.appearance.style == .thumbnails) || cCfg.appearance.previewSelectedWindow
+        let s = cCfg.appearance.style
+        let needsPreviews = (s == .thumbnails || s == .stage || s == .list) || cCfg.appearance.previewSelectedWindow
         return needsPreviews && runtime.screenRecordingStatus == .notGranted
     }
 
@@ -108,13 +110,26 @@ struct CmdTabWorkspaceView: View {
 
                         Toggle("", isOn: Binding(
                             get: { cCfg.isEnabled },
-                            set: { on in appState.updateCmdTabConfig { $0.isEnabled = on } }
+                            set: { on in
+                                appState.updateCmdTabConfig { cfg in
+                                    let wasOff = !cfg.isEnabled
+                                    cfg.isEnabled = on
+                                    if on && wasOff && cfg.nativeMode == .off {
+                                        cfg.nativeMode = runtime.canOverrideNativeCommandTab ? .replace : .enhance
+                                    }
+                                }
+                            }
                         ))
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
                         .accessibilityLabel(CmdTabStrings.text(.enableToggle))
                     }
+                }
+
+                // Explain & offer one-click activation whenever Cmd+Tab is ON but macOS Command+Tab Mode is still Off
+                if cCfg.isEnabled && cCfg.nativeMode == .off {
+                    nativeModeOffBanner
                 }
 
                 // Just-in-Time Screen Recording Banner (only when thumbnails/preview active & not granted)
@@ -190,6 +205,37 @@ struct CmdTabWorkspaceView: View {
                     showAppPickerSheet = false
                 }
             )
+        }
+    }
+
+    // MARK: - Native Command+Tab Mode Off Banner
+
+    private var nativeModeOffBanner: some View {
+        SCSectionCard(tokens: tokens, padding: 16) {
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: "command.square")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(tokens.accentText)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(CmdTabStrings.text(.nativeOffBannerTitle))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(tokens.textPrimary)
+                    Text(CmdTabStrings.text(.nativeOffBannerBody))
+                        .font(.system(size: 12))
+                        .foregroundStyle(tokens.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                Button(CmdTabStrings.text(.nativeOffBannerAction)) {
+                    appState.updateCmdTabConfig { cfg in
+                        cfg.nativeMode = runtime.canOverrideNativeCommandTab ? .replace : .enhance
+                    }
+                }
+                .buttonStyle(SCPrimaryButtonStyle(tokens: tokens))
+            }
         }
     }
 
@@ -369,7 +415,8 @@ struct CmdTabWorkspaceView: View {
                 appName: "Safari",
                 title: "SideClick — Releases",
                 bounds: CGRect(x: 0, y: 0, width: 1440, height: 900),
-                spaceNumber: 1
+                spaceNumber: 1,
+                dockBadge: "3"
             ),
             CmdTabWindowItem(
                 windowID: 2,
@@ -442,6 +489,10 @@ struct CmdTabWorkspaceView: View {
                                 showTrafficLightsOnHover: cCfg.appearance.showTrafficLightsOnHover,
                                 previewSelectedWindow: false,
                                 fadeOutAnimation: false,
+                                panelAnimations: cCfg.appearance.panelAnimations,
+                                showDockBadges: cCfg.appearance.showDockBadges,
+                                liveThumbnailRefresh: false,
+                                searchBrowserTabs: false,
                                 windowDisplayDelayMs: 0
                             ),
                             controls: cCfg.controls,
@@ -771,8 +822,10 @@ struct CmdTabWorkspaceView: View {
             SCSectionCard(tokens: tokens, padding: 20) {
                 VStack(alignment: .leading, spacing: 14) {
                     SCSectionOverline(title: CmdTabStrings.text(.styleLabel), tokens: tokens)
-                    HStack(spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                         styleTile(.thumbnails, symbol: "rectangle.grid.2x2", title: CmdTabStrings.text(.styleThumbnails), subtitle: CmdTabStrings.text(.styleThumbnailsSub))
+                        styleTile(.stage, symbol: "rectangle.topthird.inset.filled", title: CmdTabStrings.text(.styleStage), subtitle: CmdTabStrings.text(.styleStageSub))
+                        styleTile(.list, symbol: "sidebar.left", title: CmdTabStrings.text(.styleList), subtitle: CmdTabStrings.text(.styleListSub))
                         styleTile(.appIcons, symbol: "square.grid.3x2", title: CmdTabStrings.text(.styleAppIcons), subtitle: CmdTabStrings.text(.styleAppIconsSub))
                         styleTile(.titles, symbol: "list.bullet", title: CmdTabStrings.text(.styleTitles), subtitle: CmdTabStrings.text(.styleTitlesSub))
                     }
@@ -886,6 +939,52 @@ struct CmdTabWorkspaceView: View {
                     toggleRow(CmdTabStrings.text(.previewSelectedToggle), isOn: Binding(get: { cCfg.appearance.previewSelectedWindow }, set: { v in appState.updateCmdTabConfig { $0.appearance.previewSelectedWindow = v } }))
                     SCHairlineDivider(tokens: tokens)
                     toggleRow(CmdTabStrings.text(.fadeOutToggle), isOn: Binding(get: { cCfg.appearance.fadeOutAnimation }, set: { v in appState.updateCmdTabConfig { $0.appearance.fadeOutAnimation = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.animationsToggle), isOn: Binding(get: { cCfg.appearance.panelAnimations }, set: { v in appState.updateCmdTabConfig { $0.appearance.panelAnimations = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.dockBadgesToggle), isOn: Binding(get: { cCfg.appearance.showDockBadges }, set: { v in appState.updateCmdTabConfig { $0.appearance.showDockBadges = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    toggleRow(CmdTabStrings.text(.liveRefreshToggle), isOn: Binding(get: { cCfg.appearance.liveThumbnailRefresh }, set: { v in appState.updateCmdTabConfig { $0.appearance.liveThumbnailRefresh = v } }))
+                    SCHairlineDivider(tokens: tokens)
+                    VStack(alignment: .leading, spacing: 6) {
+                        SCSettingRow(
+                            title: CmdTabStrings.text(.browserTabsToggle),
+                            subtitle: CmdTabStrings.text(.browserTabsSubtitle),
+                            tokens: tokens
+                        ) {
+                            Toggle("", isOn: Binding(
+                                get: { cCfg.appearance.searchBrowserTabs },
+                                set: { enabled in
+                                    appState.updateCmdTabConfig { $0.appearance.searchBrowserTabs = enabled }
+                                    if enabled {
+                                        Task { @MainActor in
+                                            deniedBrowserNames = await CmdTabBrowserTabsService.requestAutomationForRunningBrowsers()
+                                        }
+                                    } else {
+                                        deniedBrowserNames = []
+                                    }
+                                }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .accessibilityLabel(CmdTabStrings.text(.browserTabsToggle))
+                        }
+                        if cCfg.appearance.searchBrowserTabs && !deniedBrowserNames.isEmpty {
+                            HStack(spacing: 8) {
+                                Text(String(format: CmdTabStrings.text(.browserTabsDeniedNote), deniedBrowserNames.joined(separator: ", ")))
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(tokens.statusWarningText)
+                                Spacer(minLength: 4)
+                                Button(CmdTabStrings.text(.openAutomationButton)) {
+                                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                }
+                                .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1295,6 +1394,8 @@ extension CmdTabAppearanceStyle {
     var localizedTitle: String {
         switch self {
         case .thumbnails: return CmdTabStrings.text(.styleThumbnails)
+        case .stage: return CmdTabStrings.text(.styleStage)
+        case .list: return CmdTabStrings.text(.styleList)
         case .appIcons: return CmdTabStrings.text(.styleAppIcons)
         case .titles: return CmdTabStrings.text(.styleTitles)
         }
@@ -1328,6 +1429,7 @@ extension CmdTabShowOnScreen {
         case .active: return CmdTabStrings.text(.screenActive)
         case .mouse: return CmdTabStrings.text(.screenMouse)
         case .main: return CmdTabStrings.text(.screenMain)
+        case .everyScreen: return CmdTabStrings.text(.screenEvery)
         }
     }
 }

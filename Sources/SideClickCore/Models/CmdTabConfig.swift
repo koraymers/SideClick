@@ -5,6 +5,8 @@ import Foundation
 
 public enum CmdTabAppearanceStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     case thumbnails
+    case stage
+    case list
     case appIcons
     case titles
 
@@ -32,6 +34,7 @@ public enum CmdTabShowOnScreen: String, Codable, CaseIterable, Identifiable, Sen
     case active
     case mouse
     case main
+    case everyScreen
 
     public var id: String { rawValue }
 }
@@ -224,6 +227,10 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
     public var showTrafficLightsOnHover: Bool
     public var previewSelectedWindow: Bool
     public var fadeOutAnimation: Bool
+    public var panelAnimations: Bool
+    public var showDockBadges: Bool
+    public var liveThumbnailRefresh: Bool
+    public var searchBrowserTabs: Bool
     public var windowDisplayDelayMs: Int
     public var autoCompactThreshold: Int?
 
@@ -239,6 +246,10 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         showTrafficLightsOnHover: Bool = true,
         previewSelectedWindow: Bool = false,
         fadeOutAnimation: Bool = true,
+        panelAnimations: Bool = true,
+        showDockBadges: Bool = true,
+        liveThumbnailRefresh: Bool = true,
+        searchBrowserTabs: Bool = false,
         windowDisplayDelayMs: Int = 100,
         autoCompactThreshold: Int? = nil
     ) {
@@ -253,6 +264,10 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         self.showTrafficLightsOnHover = showTrafficLightsOnHover
         self.previewSelectedWindow = previewSelectedWindow
         self.fadeOutAnimation = fadeOutAnimation
+        self.panelAnimations = panelAnimations
+        self.showDockBadges = showDockBadges
+        self.liveThumbnailRefresh = liveThumbnailRefresh
+        self.searchBrowserTabs = searchBrowserTabs
         self.windowDisplayDelayMs = windowDisplayDelayMs
         self.autoCompactThreshold = autoCompactThreshold
     }
@@ -260,8 +275,9 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case style, size, theme, showOnScreen, titleDisplay, titleTruncation
         case showStatusIcons, showSpaceBadges, showTrafficLightsOnHover
-        case previewSelectedWindow, fadeOutAnimation, windowDisplayDelayMs
-        case autoCompactThreshold
+        case previewSelectedWindow, fadeOutAnimation
+        case panelAnimations, showDockBadges, liveThumbnailRefresh, searchBrowserTabs
+        case windowDisplayDelayMs, autoCompactThreshold
     }
 
     public init(from decoder: Decoder) throws {
@@ -277,6 +293,10 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         self.showTrafficLightsOnHover = try c.decodeIfPresent(Bool.self, forKey: .showTrafficLightsOnHover) ?? true
         self.previewSelectedWindow = try c.decodeIfPresent(Bool.self, forKey: .previewSelectedWindow) ?? false
         self.fadeOutAnimation = try c.decodeIfPresent(Bool.self, forKey: .fadeOutAnimation) ?? true
+        self.panelAnimations = try c.decodeIfPresent(Bool.self, forKey: .panelAnimations) ?? true
+        self.showDockBadges = try c.decodeIfPresent(Bool.self, forKey: .showDockBadges) ?? true
+        self.liveThumbnailRefresh = try c.decodeIfPresent(Bool.self, forKey: .liveThumbnailRefresh) ?? true
+        self.searchBrowserTabs = try c.decodeIfPresent(Bool.self, forKey: .searchBrowserTabs) ?? false
         self.windowDisplayDelayMs = try c.decodeIfPresent(Int.self, forKey: .windowDisplayDelayMs) ?? 100
         self.autoCompactThreshold = try c.decodeIfPresent(Int.self, forKey: .autoCompactThreshold)
     }

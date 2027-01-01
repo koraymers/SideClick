@@ -702,6 +702,12 @@ public final class AppState: ObservableObject {
             }
         }
 
+        globalHotkeyManager.onCmdTabSlotReleased = { [weak self] in
+            Task { @MainActor in
+                self?.cmdTabRuntime.handleHotkeyReleased()
+            }
+        }
+
         globalHotkeyManager.onWindowManagerAction = { [weak self] action in
             Task { @MainActor in
                 self?.windowManagerRuntime.perform(action: action, useCursorWindow: false, fromKeyboard: true)

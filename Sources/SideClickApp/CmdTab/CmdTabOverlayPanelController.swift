@@ -3,7 +3,8 @@ import SideClickCore
 import SwiftUI
 
 private final class CmdTabKeyablePanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    var isMirror: Bool = false
+    override var canBecomeKey: Bool { !isMirror }
     override var canBecomeMain: Bool { false }
 }
 
@@ -14,7 +15,7 @@ private final class CmdTabPreviewPanel: NSPanel {
     }
 }
 
-/// 5pt inner translucent accent border frame matching AltTab's behind-HUD PreviewPanel.
+/// 5pt inner translucent accent border frame matching the behind-HUD PreviewPanel.
 private final class CmdTabPreviewBorderView: NSView {
     var borderColor: NSColor = NSColor.controlAccentColor.withAlphaComponent(0.50) {
         didSet { needsDisplay = true }
@@ -43,13 +44,14 @@ private final class CmdTabPreviewBorderView: NSView {
     }
 }
 
-/// Manages AltTab-style centered frosted Cmd+Tab HUD panel, behind-HUD PreviewPanel
-/// (level = hudLevel - 1, 5pt accent inner frame, 0.30s fade-in), and DockDoor-style
-/// native `⌘Tab` Enhancement Strip (`5pt` anchor gap, `0ms` app-to-app swap).
+/// Manages centered frosted Cmd+Tab HUD panel (plus optional multi-display mirrors),
+/// notch-safe screen bounds, behind-HUD PreviewPanel, and native `⌘Tab` Enhancement Strip.
 @MainActor
 public final class CmdTabOverlayPanelController {
     private var hudPanel: CmdTabKeyablePanel?
     private var hudHostingView: NSHostingView<AnyView>?
+    private var mirrorPanels: [CmdTabKeyablePanel] = []
+    private var mirrorHostingViews: [NSHostingView<AnyView>] = []
     private var previewPanel: CmdTabPreviewPanel?
     private var previewImageView: NSImageView?
     private var previewBorderView: CmdTabPreviewBorderView?
@@ -73,15 +75,41 @@ public final class CmdTabOverlayPanelController {
         hudPanel?.isVisible == true ? hudPanel?.frame : nil
     }
 
+    public var allPanelFrames: [CGRect] {
+        var frames: [CGRect] = []
+        if let hudPanel, hudPanel.isVisible {
+            frames.append(hudPanel.frame)
+        }
+        for mirror in mirrorPanels where mirror.isVisible {
+            frames.append(mirror.frame)
+        }
+        return frames
+    }
+
     public init() {}
+
+    /// Visible frame clamped safely below the camera housing on notched displays.
+    public static func usableFrame(of screen: NSScreen) -> NSRect {
+        var usable = screen.visibleFrame
+        let topInset = screen.safeAreaInsets.top
+        if topInset > 0 {
+            let ceiling = screen.frame.maxY - topInset
+            if usable.maxY > ceiling {
+                usable.size.height = max(ceiling - usable.minY, 0)
+            }
+        }
+        return usable
+    }
 
     public func show(
         content: AnyView,
+        mirrorContent: AnyView? = nil,
         onScreen mode: CmdTabShowOnScreen,
         anchorWindowBounds: CGRect? = nil,
         isDarkAppearance: Bool = true,
         isSearching: Bool = false,
-        animated: Bool = false
+        animated: Bool = false,
+        fadesEnabled: Bool = true
     ) {
         hudTransitionGeneration &+= 1
         if !isSearching {
@@ -100,22 +128,33 @@ public final class CmdTabOverlayPanelController {
         if isSearching {
             NSApp.activate(ignoringOtherApps: true)
         }
-        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+
+        if animated && fadesEnabled {
             panel.alphaValue = 0.0
             panel.makeKeyAndOrderFront(nil)
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1.0, 0.32, 1.0)
+                ctx.duration = 0.12
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 panel.animator().alphaValue = 1.0
             }
         } else {
             panel.alphaValue = 1.0
             panel.makeKeyAndOrderFront(nil)
         }
+
+        syncMirrors(
+            mode: mode,
+            primaryScreen: targetScreen,
+            mirrorContent: mirrorContent ?? content,
+            isDarkAppearance: isDarkAppearance,
+            isSearching: isSearching,
+            animated: animated && fadesEnabled
+        )
     }
 
     public func updateContent(
         _ content: AnyView,
+        mirrorContent: AnyView? = nil,
         onScreen mode: CmdTabShowOnScreen,
         isDarkAppearance: Bool = true,
         isSearching: Bool = false
@@ -131,12 +170,76 @@ public final class CmdTabOverlayPanelController {
         if isSearching {
             // Freeze top edge of the HUD while searching so the centered search field never jumps
             let topEdge = previousFrame.maxY
-            frame.origin.y = max(targetScreen.visibleFrame.minY + 12, topEdge - frame.height)
+            let usable = Self.usableFrame(of: targetScreen)
+            frame.origin.y = max(usable.minY + 12, topEdge - frame.height)
             NSApp.activate(ignoringOtherApps: true)
         } else {
             searchHighWaterHeight = nil
         }
         panel.setFrame(frame, display: true)
+
+        syncMirrors(
+            mode: mode,
+            primaryScreen: targetScreen,
+            mirrorContent: mirrorContent ?? content,
+            isDarkAppearance: isDarkAppearance,
+            isSearching: isSearching,
+            animated: false
+        )
+    }
+
+    private func syncMirrors(
+        mode: CmdTabShowOnScreen,
+        primaryScreen: NSScreen,
+        mirrorContent: AnyView,
+        isDarkAppearance: Bool,
+        isSearching: Bool,
+        animated: Bool
+    ) {
+        let otherScreens: [NSScreen] = (mode == .everyScreen)
+            ? NSScreen.screens.filter { $0.frame != primaryScreen.frame }
+            : []
+
+        // Hide surplus mirrors
+        if mirrorPanels.count > otherScreens.count {
+            for idx in otherScreens.count..<mirrorPanels.count {
+                mirrorPanels[idx].orderOut(nil)
+                mirrorPanels[idx].alphaValue = 1.0
+            }
+        }
+
+        while mirrorPanels.count < otherScreens.count {
+            let mirror = makeHUDPanel(isMirror: true)
+            let hosting = NSHostingView(rootView: mirrorContent)
+            mirror.contentView = hosting
+            mirrorPanels.append(mirror)
+            mirrorHostingViews.append(hosting)
+        }
+
+        for (idx, screen) in otherScreens.enumerated() {
+            let mirror = mirrorPanels[idx]
+            let hosting = mirrorHostingViews[idx]
+            mirror.appearance = NSAppearance(named: isDarkAppearance ? .vibrantDark : .vibrantLight)
+            hosting.rootView = mirrorContent
+            hosting.layoutSubtreeIfNeeded()
+            let frame = computeHUDFrame(for: hosting, on: screen, isSearching: isSearching)
+            mirror.setFrame(frame, display: true)
+
+            if !mirror.isVisible {
+                if animated {
+                    mirror.alphaValue = 0.0
+                    mirror.orderFrontRegardless()
+                    NSAnimationContext.runAnimationGroup { ctx in
+                        ctx.duration = 0.12
+                        ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                        mirror.animator().alphaValue = 1.0
+                    }
+                } else {
+                    mirror.alphaValue = 1.0
+                    mirror.orderFrontRegardless()
+                }
+            }
+        }
     }
 
     private func computeHUDFrame(
@@ -144,9 +247,10 @@ public final class CmdTabOverlayPanelController {
         on screen: NSScreen,
         isSearching: Bool
     ) -> NSRect {
+        let usable = Self.usableFrame(of: screen)
         let fitted = hosting.fittingSize
-        let maxW = screen.visibleFrame.width * 0.90
-        let maxH = screen.frame.height * 0.80
+        let maxW = usable.width * 0.90
+        let maxH = usable.height * 0.86
         let width = ceil(min(max(fitted.width, 220), maxW))
         var height = ceil(min(max(fitted.height, 84), maxH))
         if isSearching {
@@ -154,9 +258,34 @@ public final class CmdTabOverlayPanelController {
             searchHighWaterHeight = high
             height = min(high, maxH)
         }
-        let originX = floor(screen.visibleFrame.midX - width / 2)
-        let originY = floor(screen.visibleFrame.midY - height / 2)
+        let originX = floor(usable.midX - width / 2)
+        let originY = floor(usable.midY - height / 2)
         return NSRect(x: originX, y: originY, width: width, height: height)
+    }
+
+    /// Makes panels invisible immediately while focus switches so the previous app cannot reclaim focus mid-fade.
+    public func fadeOutImmediatelyForCommit() {
+        hidePreview()
+        hudTransitionGeneration &+= 1
+        hudPanel?.ignoresMouseEvents = true
+        hudPanel?.alphaValue = 0.0
+        for mirror in mirrorPanels {
+            mirror.ignoresMouseEvents = true
+            mirror.alphaValue = 0.0
+            mirror.orderOut(nil)
+        }
+        let gen = hudTransitionGeneration
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let self, self.hudTransitionGeneration == gen else { return }
+            self.hudPanel?.orderOut(nil)
+            self.hudPanel?.ignoresMouseEvents = false
+            self.hudPanel?.alphaValue = 1.0
+            for mirror in self.mirrorPanels {
+                mirror.ignoresMouseEvents = false
+                mirror.alphaValue = 1.0
+            }
+        }
     }
 
     // MARK: - Native Cmd+Tab Enhancement Strip (DockDoor 5pt Anchor Gap)
@@ -190,7 +319,6 @@ public final class CmdTabOverlayPanelController {
         )
 
         if wasVisible {
-            // 0ms instant swap when cycling between apps on native Command+Tab
             panel.setFrame(finalFrame, display: true)
             panel.alphaValue = 1.0
             return
@@ -239,7 +367,7 @@ public final class CmdTabOverlayPanelController {
         })
     }
 
-    // MARK: - Behind-HUD Window Preview (AltTab PreviewPanel)
+    // MARK: - Behind-HUD Window Preview (PreviewPanel)
 
     public func showPreviewBehindHUD(image: CGImage?, targetBounds: CGRect, accentColor: NSColor = .controlAccentColor) {
         guard let image, targetBounds.width >= 40, targetBounds.height >= 40 else {
@@ -296,7 +424,7 @@ public final class CmdTabOverlayPanelController {
         if !wasVisible && !reduceMotion {
             panel.alphaValue = 0.0
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.30
+                ctx.duration = 0.24
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 panel.animator().alphaValue = 1.0
             }
@@ -314,11 +442,20 @@ public final class CmdTabOverlayPanelController {
     public func dismiss(animated: Bool) {
         hidePreview()
         searchHighWaterHeight = nil
-        guard let panel = hudPanel, panel.isVisible else { return }
         hudTransitionGeneration &+= 1
         let gen = hudTransitionGeneration
-        if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+
+        let visibleMirrors = mirrorPanels.filter(\.isVisible)
+        for mirror in visibleMirrors {
+            mirror.orderOut(nil)
+            mirror.ignoresMouseEvents = false
+            mirror.alphaValue = 1.0
+        }
+
+        guard let panel = hudPanel, panel.isVisible else { return }
+        if !animated {
             panel.orderOut(nil)
+            panel.ignoresMouseEvents = false
             panel.alphaValue = 1.0
             return
         }
@@ -330,6 +467,7 @@ public final class CmdTabOverlayPanelController {
             Task { @MainActor [weak self] in
                 guard let self, self.hudTransitionGeneration == gen else { return }
                 self.hudPanel?.orderOut(nil)
+                self.hudPanel?.ignoresMouseEvents = false
                 self.hudPanel?.alphaValue = 1.0
             }
         })
@@ -337,14 +475,14 @@ public final class CmdTabOverlayPanelController {
 
     // MARK: - Panel Builders
 
-    private func ensureHUDPanel() -> CmdTabKeyablePanel {
-        if let hudPanel { return hudPanel }
+    private func makeHUDPanel(isMirror: Bool) -> CmdTabKeyablePanel {
         let panel = CmdTabKeyablePanel(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 180),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        panel.isMirror = isMirror
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -355,8 +493,14 @@ public final class CmdTabOverlayPanelController {
         panel.animationBehavior = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isMovableByWindowBackground = false
-        self.hudPanel = panel
         return panel
+    }
+
+    private func ensureHUDPanel() -> CmdTabKeyablePanel {
+        if let hudPanel { return hudPanel }
+        let created = makeHUDPanel(isMirror: false)
+        self.hudPanel = created
+        return created
     }
 
     private func ensureHUDHosting(in panel: CmdTabKeyablePanel, rootView: AnyView) -> NSHostingView<AnyView> {
@@ -419,7 +563,7 @@ public final class CmdTabOverlayPanelController {
         switch mode {
         case .main:
             return NSScreen.main ?? NSScreen.screens.first
-        case .mouse:
+        case .mouse, .everyScreen:
             let mouse = NSEvent.mouseLocation
             return NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens.first
         case .active:

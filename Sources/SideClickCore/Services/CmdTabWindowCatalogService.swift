@@ -113,7 +113,8 @@ public final class CmdTabWindowCatalogService: Sendable {
                                 isFullscreen: win.isFullscreen,
                                 isWindowlessApp: false,
                                 lastFocusedRank: baseRank * 100 + localIdx,
-                                creationOrder: win.order
+                                creationOrder: win.order,
+                                bundlePath: app.bundleURL?.standardizedFileURL.path
                             )
                         )
                     }
@@ -144,7 +145,8 @@ public final class CmdTabWindowCatalogService: Sendable {
                             isFullscreen: false,
                             isWindowlessApp: false,
                             lastFocusedRank: baseRank * 100 + localIdx,
-                            creationOrder: rec.order
+                            creationOrder: rec.order,
+                            bundlePath: app.bundleURL?.standardizedFileURL.path
                         )
                     )
                 }
@@ -172,7 +174,8 @@ public final class CmdTabWindowCatalogService: Sendable {
                     isFullscreen: false,
                     isWindowlessApp: true,
                     lastFocusedRank: baseRank * 100 + 99,
-                    creationOrder: 10_000 + idx
+                    creationOrder: 10_000 + idx,
+                    bundlePath: app.bundleURL?.standardizedFileURL.path
                 )
             )
         }
@@ -437,6 +440,23 @@ public enum CmdTabWindowActionExecutor: Sendable {
         guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
               let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
         return app.forceTerminate()
+    }
+
+    /// Opens dropped file URLs with the target window's application.
+    public static func openFiles(_ urls: [URL], in item: CmdTabWindowItem) {
+        let fileURLs = urls.filter(\.isFileURL)
+        guard !fileURLs.isEmpty,
+              item.ownerPID != ProcessInfo.processInfo.processIdentifier,
+              let appURL = NSRunningApplication(processIdentifier: item.ownerPID)?.bundleURL
+                ?? item.bundlePath.map({ URL(fileURLWithPath: $0) }) else {
+            return
+        }
+        if !item.isWindowlessApp && !item.isBrowserTab {
+            focus(item: item, cursorFollowFocus: .never)
+        }
+        let openConfig = NSWorkspace.OpenConfiguration()
+        openConfig.activates = true
+        NSWorkspace.shared.open(fileURLs, withApplicationAt: appURL, configuration: openConfig) { _, _ in }
     }
 
     @discardableResult

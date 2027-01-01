@@ -1,6 +1,8 @@
 import AppKit
+import os
 import SideClickCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct CmdTabOverlayItemModel: Identifiable, Equatable {
     let item: CmdTabWindowItem
@@ -14,13 +16,9 @@ struct CmdTabOverlayItemModel: Identifiable, Equatable {
     }
 }
 
-/// Clean-room 1-to-1 AltTab-style floating Cmd+Tab HUD:
-/// - Pure frosted vibrancy (`mediumLight` rawValue 8 / `dark` rawValue 2), NO opaque tint veil, NO outer stroke
-/// - Native `23pt` continuous outer corner radius, `panel.hasShadow = true`
-/// - Variable-width centered masonry rows for Thumbnails (`1pt` inter-cell gap, `12pt` inset, `3pt` accent selection)
-/// - Native macOS `⌘Tab`-style App Icons (`70/110/150pt` icons, single active label directly beneath hovered/selected icon)
-/// - Compact Titles list (`1pt` gap, `7pt` inset, `2pt` accent border, trailing monochrome SF Symbol status icons)
-/// - 4 hover-only macOS Traffic Lights (`Quit`, `Close`, `Minimize`, `Fullscreen`, `16×16pt`, `8pt` gap, zero dark scrim)
+/// Clean-room 5-layout floating Cmd+Tab HUD (`Deck`, `Stage`, `List + Preview`, `App Icons`, `Titles`)
+/// with sliding selection plates, ambient hero tinting, centered filmstrip, shrink-out card removal,
+/// Dock unread badges, browser-tab indicators, file drag-and-drop, and full Reduce Motion compliance.
 struct CmdTabOverlayView: View {
     let items: [CmdTabOverlayItemModel]
     let selectedIndex: Int
@@ -31,6 +29,11 @@ struct CmdTabOverlayView: View {
     let themeConfig: ThemeConfig
     let hasScreenRecording: Bool
     var useLiquidGlass: Bool = false
+    var isMirror: Bool = false
+    var removingIDs: Set<String> = []
+    var totalSearchCount: Int? = nil
+    var heroTransitionDirection: Int = 0
+    var onDropFiles: (([URL], CmdTabWindowItem) -> Void)? = nil
     let onSelectIndex: (Int) -> Void
     let onActivateIndex: (Int) -> Void
     let onCloseItem: (CmdTabWindowItem) -> Void
@@ -46,7 +49,10 @@ struct CmdTabOverlayView: View {
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selectionNS
     @State private var hoveredID: String?
+    @State private var dropTargetedID: String?
 
     private var effectiveScheme: ColorScheme {
         switch appearance.theme {
@@ -59,16 +65,33 @@ struct CmdTabOverlayView: View {
     private var isDark: Bool { effectiveScheme == .dark }
 
     private var fontColor: Color {
-        isDark ? Color.white.opacity(0.85) : Color.black.opacity(0.80)
+        isDark ? Color.white.opacity(0.88) : Color.black.opacity(0.84)
     }
 
-    private var tokens: SideClickTokens {
-        SideClickTokens.resolve(
-            theme: themeConfig,
-            colorScheme: effectiveScheme,
-            contrast: contrast,
-            reduceTransparency: reduceTransparency
+    private var animPolicy: (motion: Bool, fades: Bool) {
+        CmdTabDeckLayoutEngine.resolveAnimationPolicy(
+            settingEnabled: appearance.panelAnimations,
+            reduceMotion: reduceMotion
         )
+    }
+
+    private var deckSelectionAnimation: Animation? {
+        animPolicy.motion ? .timingCurve(0.30, 1.22, 0.45, 1.0, duration: 0.24) : nil
+    }
+
+    private var listSelectionAnimation: Animation? {
+        animPolicy.motion ? .timingCurve(0.20, 0.90, 0.30, 1.0, duration: 0.16) : nil
+    }
+
+    private var heroTransition: AnyTransition {
+        if animPolicy.motion {
+            let edge: Edge = heroTransitionDirection >= 0 ? .trailing : .leading
+            return .asymmetric(
+                insertion: .move(edge: edge).combined(with: .opacity),
+                removal: .move(edge: edge == .trailing ? .leading : .trailing).combined(with: .opacity)
+            )
+        }
+        return animPolicy.fades ? .opacity : .identity
     }
 
     private var effectiveStyle: CmdTabAppearanceStyle {
@@ -89,31 +112,44 @@ struct CmdTabOverlayView: View {
         return .small
     }
 
-    private var outerCornerRadius: CGFloat { 23 }
+    private var outerCornerRadius: CGFloat { 26 }
 
     private var outerPadding: CGFloat {
         switch effectiveStyle {
-        case .thumbnails, .titles: return 18
-        case .appIcons: return resolvedSize == .large ? 28 : 25
+        case .thumbnails, .stage, .list, .titles: return 18
+        case .appIcons: return resolvedSize == .large ? 26 : 22
         }
     }
 
     private var viewportMaxWidth: CGFloat {
-        let screenW = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.width ?? 1440
-        return max(320, screenW * 0.90 - outerPadding * 2)
+        let usable = (NSScreen.main ?? NSScreen.screens.first).map(CmdTabOverlayPanelController.usableFrame)
+        let screenW = usable?.width ?? 1440
+        return max(340, screenW * 0.90 - outerPadding * 2)
+    }
+
+    private var viewportMaxHeight: CGFloat {
+        let usable = (NSScreen.main ?? NSScreen.screens.first).map(CmdTabOverlayPanelController.usableFrame)
+        let screenH = usable?.height ?? 900
+        let searchSpace: CGFloat = isSearching ? 54 : 0
+        return max(200, screenH * 0.86 - outerPadding * 2 - searchSpace)
+    }
+
+    private var accentColor: Color {
+        themeConfig.accentColor.swiftUIColor(isDark: isDark)
+    }
+
+    private var selectedModel: CmdTabOverlayItemModel? {
+        guard items.indices.contains(selectedIndex) else { return items.first }
+        return items[selectedIndex]
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: outerCornerRadius, style: .continuous)
 
-        VStack(alignment: .center, spacing: 10) {
-            if isSearching {
-                AltTabSearchField(
-                    text: $searchQuery,
-                    placeholder: CmdTabStrings.text(.searchPlaceholder),
-                    isDark: isDark
-                )
-                .frame(width: min(viewportMaxWidth, 320), height: 30)
+        VStack(alignment: .center, spacing: 12) {
+            if isSearching && !isMirror {
+                searchBarView
+                    .frame(width: min(viewportMaxWidth, 420), height: 34)
             }
 
             if items.isEmpty {
@@ -121,7 +157,11 @@ struct CmdTabOverlayView: View {
             } else {
                 switch effectiveStyle {
                 case .thumbnails:
-                    thumbnailsMasonryGrid
+                    deckBalancedGrid
+                case .stage:
+                    stageLayout
+                case .list:
+                    listWithPreviewLayout
                 case .appIcons:
                     appIconsRowGrid
                 case .titles:
@@ -129,14 +169,14 @@ struct CmdTabOverlayView: View {
                 }
             }
 
-            if controls.showSearchHint {
+            if controls.showSearchHint && !items.isEmpty {
                 footerHints
             }
         }
         .padding(.horizontal, outerPadding)
         .padding(.top, outerPadding)
-        .padding(.bottom, effectiveStyle == .appIcons ? max(12, outerPadding - 2) : outerPadding)
-        .frame(minWidth: isSearching ? min(viewportMaxWidth, 320) + outerPadding * 2 : nil)
+        .padding(.bottom, effectiveStyle == .appIcons ? max(14, outerPadding - 2) : outerPadding)
+        .frame(minWidth: isSearching ? min(viewportMaxWidth, 420) + outerPadding * 2 : nil)
         .background {
             if reduceTransparency {
                 shape.fill(isDark ? Color(white: 0.14) : Color(white: 0.96))
@@ -147,11 +187,10 @@ struct CmdTabOverlayView: View {
                         shape.strokeBorder(
                             LinearGradient(
                                 stops: [
-                                    .init(color: Color.white.opacity(0.35), location: 0.00),
-                                    .init(color: Color.white.opacity(0.12), location: 0.25),
-                                    .init(color: Color.white.opacity(0.05), location: 0.50),
-                                    .init(color: Color.white.opacity(0.12), location: 0.75),
-                                    .init(color: Color.white.opacity(0.28), location: 1.00)
+                                    .init(color: Color.white.opacity(isDark ? 0.34 : 0.65), location: 0.00),
+                                    .init(color: Color.white.opacity(isDark ? 0.10 : 0.25), location: 0.30),
+                                    .init(color: Color.white.opacity(isDark ? 0.04 : 0.10), location: 0.55),
+                                    .init(color: Color.white.opacity(isDark ? 0.24 : 0.45), location: 1.00)
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
@@ -161,139 +200,182 @@ struct CmdTabOverlayView: View {
                     }
             } else {
                 AltTabFrostedBackdrop(isDark: isDark, cornerRadius: outerCornerRadius)
-                    .clipShape(shape)
+                .clipShape(shape)
+                .overlay {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color.white.opacity(isDark ? 0.22 : 0.55), location: 0.0),
+                                .init(color: Color.white.opacity(isDark ? 0.05 : 0.18), location: 0.5),
+                                .init(color: Color.white.opacity(isDark ? 0.14 : 0.36), location: 1.0)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.8
+                    )
+                }
             }
         }
         .environment(\.colorScheme, effectiveScheme)
-        .transaction { $0.disablesAnimations = true }
+    }
+
+    // MARK: - Search Bar with Live Counter
+
+    private var searchBarView: some View {
+        let countText: String = {
+            let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return "" }
+            let denom = max(totalSearchCount ?? items.count, items.count)
+            return "\(items.count) / \(denom)"
+        }()
+
+        return HStack(spacing: 8) {
+            AltTabSearchField(
+                text: $searchQuery,
+                placeholder: CmdTabStrings.text(.searchPlaceholder),
+                isDark: isDark
+            )
+            if !countText.isEmpty {
+                Text(countText)
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(fontColor.opacity(0.65))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(fontColor.opacity(0.10)))
+                    .fixedSize()
+            }
+        }
     }
 
     private var emptyState: some View {
         Text(isSearching ? CmdTabStrings.text(.noSearchResults) : CmdTabStrings.text(.noWindowsFound))
             .font(.system(size: 13))
             .foregroundStyle(isDark ? Color.white.opacity(0.60) : Color.black.opacity(0.55))
-            .frame(minWidth: 240, minHeight: 54)
+            .frame(minWidth: 260, minHeight: 60)
     }
 
-    // MARK: - Layout 1: Thumbnails Variable-Width Masonry Grid
+    // MARK: - Layout 1: Deck (Balanced Rows + Glowing Sliding Plate + Lift)
 
-    private var thumbnailMetrics: (iconSize: CGFloat, fontSize: CGFloat, rowHeight: CGFloat, minW: CGFloat, maxW: CGFloat) {
-        switch resolvedSize {
-        case .small: return (16, 13, 146, 132, 240)
-        case .medium: return (24, 14, 186, 168, 300)
-        case .large, .auto: return (28, 16, 232, 200, 360)
-        }
-    }
-
-    private func computeThumbnailTileSize(for item: CmdTabWindowItem) -> CGSize {
-        let m = thumbnailMetrics
-        let maxThumbH = m.rowHeight - 24 - 5 - m.iconSize
-        if item.isWindowlessApp || item.bounds.width < 10 || item.bounds.height < 10 {
-            let side = min(maxThumbH + 24, m.minW)
-            return CGSize(width: max(side, m.minW), height: m.rowHeight)
-        }
-        let ratio = min(max(item.bounds.width / item.bounds.height, 0.55), 2.2)
-        let idealThumbW = maxThumbH * ratio
-        let clampedThumbW = min(max(idealThumbW, m.minW - 24), m.maxW - 24)
-        return CGSize(width: round(clampedThumbW + 24), height: m.rowHeight)
-    }
-
-    private func makeMasonryRows(indexed: [(Int, CmdTabOverlayItemModel)], maxWidth: CGFloat, spacing: CGFloat) -> [[(Int, CmdTabOverlayItemModel, CGSize)]] {
-        var rows: [[(Int, CmdTabOverlayItemModel, CGSize)]] = []
-        var current: [(Int, CmdTabOverlayItemModel, CGSize)] = []
-        var currentW: CGFloat = 0
-
-        for entry in indexed {
-            let sz = computeThumbnailTileSize(for: entry.1.item)
-            let needed = current.isEmpty ? sz.width : (currentW + spacing + sz.width)
-            if !current.isEmpty && needed > maxWidth {
-                rows.append(current)
-                current = [(entry.0, entry.1, sz)]
-                currentW = sz.width
-            } else {
-                current.append((entry.0, entry.1, sz))
-                currentW = needed
+    private var deckBalancedGrid: some View {
+        let aspects = items.map { model -> CGFloat in
+            let item = model.item
+            if item.isWindowlessApp || item.isBrowserTab || item.bounds.width < 10 || item.bounds.height < 10 {
+                return 1.6
             }
+            return item.bounds.width / item.bounds.height
         }
-        if !current.isEmpty { rows.append(current) }
-        return rows
-    }
+        let deckLayout = CmdTabDeckLayoutEngine.computeDeck(
+            aspects: aspects,
+            size: appearance.size,
+            available: CGSize(width: viewportMaxWidth, height: viewportMaxHeight)
+        )
 
-    private var thumbnailsMasonryGrid: some View {
-        let indexed = Array(items.enumerated())
-        let rows = makeMasonryRows(indexed: indexed, maxWidth: viewportMaxWidth, spacing: 1)
-
-        return VStack(alignment: .center, spacing: 1) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(alignment: .center, spacing: 1) {
-                    ForEach(row, id: \.1.id) { idx, model, tileSize in
-                        altTabThumbnailTile(model: model, index: idx, tileSize: tileSize, isSelected: idx == selectedIndex)
+        let gridBody = VStack(alignment: .center, spacing: CmdTabDeckLayoutEngine.interCellSpacing) {
+            ForEach(Array(deckLayout.rows.enumerated()), id: \.offset) { _, rowRange in
+                HStack(alignment: .center, spacing: CmdTabDeckLayoutEngine.interCellSpacing) {
+                    ForEach(Array(rowRange), id: \.self) { idx in
+                        if items.indices.contains(idx) {
+                            let model = items[idx]
+                            let tileSize = deckLayout.frames[idx].size
+                            deckCell(
+                                model: model,
+                                index: idx,
+                                tileSize: tileSize,
+                                iconSize: deckLayout.iconSize,
+                                fontSize: deckLayout.titleSize,
+                                isSelected: idx == selectedIndex
+                            )
+                        }
                     }
                 }
             }
         }
+        .animation(deckSelectionAnimation, value: selectedIndex)
+
+        if deckLayout.contentSize.height > deckLayout.viewportHeight + 1 {
+            return AnyView(
+                ScrollView(.vertical, showsIndicators: true) {
+                    gridBody.padding(6)
+                }
+                .frame(maxWidth: viewportMaxWidth + 12, maxHeight: deckLayout.viewportHeight + 12)
+            )
+        }
+        return AnyView(gridBody.padding(6))
     }
 
-    private func altTabThumbnailTile(
+    private func deckCell(
         model: CmdTabOverlayItemModel,
         index: Int,
         tileSize: CGSize,
+        iconSize: CGFloat,
+        fontSize: CGFloat,
         isSelected: Bool
     ) -> some View {
         let item = model.item
         let isHovered = (hoveredID == item.id)
-        let m = thumbnailMetrics
-        let innerW = tileSize.width - 24
-        let thumbH = tileSize.height - 24 - 5 - m.iconSize
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let isDropTarget = (dropTargetedID == item.id)
+        let isRemoving = removingIDs.contains(item.id)
+        let inset = CmdTabDeckLayoutEngine.cellInset
+        let innerW = max(48, tileSize.width - inset * 2)
+        let thumbH = max(40, tileSize.height - inset * 2 - CmdTabDeckLayoutEngine.headerGap - iconSize)
+        let plateShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let thumbShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let liftScale: CGFloat = (isSelected && animPolicy.motion) ? 1.025 : 1.0
 
-        let tileFill: Color = isSelected
-            ? Color.accentColor.opacity(0.20)
-            : (isHovered ? Color.accentColor.opacity(0.10) : .clear)
-        let tileBorder: Color = isSelected
-            ? Color.accentColor
-            : (isHovered ? Color.accentColor.opacity(0.70) : .clear)
-
-        return VStack(alignment: .leading, spacing: 5) {
-            // Header row: [AppIcon] + 2pt + [Title] ... [Monochrome SF Symbol Status Icons]
-            HStack(spacing: 2) {
-                appIconView(model.appIcon, size: m.iconSize)
-                    .shadow(color: Color.gray.opacity(0.40), radius: 2, x: 0.1, y: 1.0)
-
-                highlightedTitleText(item.formattedTitle(mode: appearance.titleDisplay), fontSize: m.fontSize)
+        return VStack(alignment: .leading, spacing: CmdTabDeckLayoutEngine.headerGap) {
+            HStack(spacing: 6) {
+                appIconWithDockBadge(model.appIcon, badge: appearance.showDockBadges ? item.dockBadge : nil, size: iconSize)
+                highlightedTitleText(item.formattedTitle(mode: appearance.titleDisplay), fontSize: fontSize)
                     .lineLimit(1)
                     .truncationMode(truncationMode)
-                    .padding(.leading, 2)
-
                 Spacer(minLength: 4)
-
-                statusSymbolRow(for: item, fontHeight: m.fontSize)
+                statusSymbolRow(for: item, fontHeight: fontSize)
             }
-            .frame(height: max(m.iconSize, m.fontSize + 2))
+            .frame(height: max(iconSize, fontSize + 2))
 
-            // Thumbnail area: uncropped .fit, 0pt clip, shadow only, NO card box behind it
             ZStack(alignment: .topLeading) {
-                Group {
-                    if let cgImage = model.thumbnail, hasScreenRecording, !item.isWindowlessApp {
+                ZStack {
+                    if let cgImage = model.thumbnail, hasScreenRecording, !item.isWindowlessApp, !item.isBrowserTab {
                         Image(decorative: cgImage, scale: 1.0)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(maxWidth: innerW, maxHeight: thumbH)
-                            .shadow(color: Color.gray.opacity(0.40), radius: 3, x: 0.8, y: 2.2)
+                            .clipShape(thumbShape)
                     } else {
-                        VStack(spacing: 4) {
-                            appIconView(model.appIcon, size: min(innerW, thumbH) * 0.72)
-                                .shadow(color: Color.gray.opacity(0.40), radius: 3, x: 0.8, y: 2.2)
-                            if item.isWindowlessApp {
-                                windowlessPill(large: resolvedSize == .large)
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(fontColor.opacity(0.06))
+                            .overlay {
+                                VStack(spacing: 5) {
+                                    appIconView(model.appIcon, size: min(innerW, thumbH) * 0.48)
+                                    if item.isWindowlessApp {
+                                        Text(CmdTabStrings.text(.badgeNoWindow))
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .foregroundStyle(fontColor.opacity(0.55))
+                                            .lineLimit(1)
+                                    } else if let host = item.browserTab?.host, !host.isEmpty {
+                                        Text(host)
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .foregroundStyle(fontColor.opacity(0.65))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                            .padding(.horizontal, 8)
+                                    }
+                                }
                             }
-                        }
                     }
                 }
-                .frame(width: innerW, height: thumbH, alignment: .center)
+                .frame(width: innerW, height: thumbH)
+                .shadow(
+                    color: Color.black.opacity(isSelected ? 0.34 : 0.20),
+                    radius: isSelected ? 11 : 5,
+                    x: 0,
+                    y: isSelected ? 4 : 2
+                )
+                .scaleEffect(liftScale)
+                .animation(animPolicy.motion ? .timingCurve(0.30, 1.30, 0.50, 1.0, duration: 0.20) : nil, value: isSelected)
 
-                // AltTab 4 hover-only macOS Traffic Lights (NO dark scrim!)
-                if appearance.showTrafficLightsOnHover && isHovered && !item.isWindowlessApp {
+                if appearance.showTrafficLightsOnHover && isHovered && !item.isWindowlessApp && !item.isBrowserTab {
                     AltTabTrafficLights(
                         isMinimized: item.isMinimized,
                         isFullscreen: item.isFullscreen,
@@ -302,52 +384,314 @@ struct CmdTabOverlayView: View {
                         onMinimize: { onMinimizeItem(item) },
                         onFullscreen: { onToggleFullscreenItem(item) }
                     )
-                    .padding(.leading, 3)
-                    .padding(.top, 2)
+                    .padding(5)
+                }
+
+                if isDropTarget {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(accentColor, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(accentColor.opacity(0.16)))
+                        .overlay {
+                            Text(CmdTabStrings.text(.dropToOpenHint))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(fontColor)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(.ultraThinMaterial))
+                        }
                 }
             }
             .frame(width: innerW, height: thumbH)
         }
-        .padding(12)
+        .padding(inset)
         .frame(width: tileSize.width, height: tileSize.height)
-        .background(shape.fill(tileFill))
-        .overlay(shape.strokeBorder(tileBorder, lineWidth: 3))
+        .background {
+            ZStack {
+                if isSelected {
+                    plateShape
+                        .fill(accentColor.opacity(0.18))
+                        .overlay(plateShape.strokeBorder(accentColor.opacity(0.95), lineWidth: 2.5))
+                        .shadow(color: accentColor.opacity(0.42), radius: 10, x: 0, y: 0)
+                        .matchedGeometryEffect(id: "deckSelectionPlate", in: selectionNS)
+                } else if isHovered || isDropTarget {
+                    plateShape
+                        .fill(fontColor.opacity(isDropTarget ? 0.14 : 0.08))
+                        .overlay(plateShape.strokeBorder(isDropTarget ? accentColor : .clear, lineWidth: 1.5))
+                }
+            }
+        }
+        .opacity(isRemoving ? 0.0 : 1.0)
+        .scaleEffect(isRemoving && animPolicy.motion ? 0.86 : 1.0)
+        .animation(animPolicy.fades ? .easeIn(duration: 0.18) : nil, value: isRemoving)
         .overlay {
             MiddleClickBridge(
-                isEnabled: controls.middleClickToClose && !item.isWindowlessApp,
+                isEnabled: controls.middleClickToClose && !item.isWindowlessApp && !item.isBrowserTab,
                 onMiddleClick: { onCloseItem(item) },
                 onRightClickState: onContextMenuOpenChanged
             )
         }
-        .contentShape(shape)
+        .contentShape(plateShape)
         .onHover { hovering in
             hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
             if hovering && controls.mouseHoverEnabled {
                 onSelectIndex(index)
             }
         }
-        .onTapGesture {
-            onActivateIndex(index)
+        .onTapGesture { onActivateIndex(index) }
+        .onDrop(of: [.fileURL], isTargeted: dropBinding(for: item)) { providers in
+            handleFileDrop(providers: providers, onto: item)
         }
-        .contextMenu {
-            windowContextMenu(for: item, index: index)
+        .contextMenu { windowContextMenu(for: item, index: index) }
+    }
+
+    // MARK: - Layout 2: Stage (Hero Stage + Centered Filmstrip Carousel)
+
+    private var stageLayout: some View {
+        let stageW = min(max(viewportMaxWidth * 0.72, 520), viewportMaxWidth)
+        let stripItemW: CGFloat = resolvedSize == .small ? 104 : (resolvedSize == .medium ? 128 : 148)
+        let stripItemH: CGFloat = resolvedSize == .small ? 66 : (resolvedSize == .medium ? 80 : 92)
+        let stageH = max(170, min(stageW * 0.44, viewportMaxHeight - stripItemH - 86))
+
+        return VStack(spacing: 14) {
+            if let current = selectedModel {
+                heroStageView(model: current, index: selectedIndex, width: stageW, height: stageH)
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, model in
+                            stageFilmstripCell(
+                                model: model,
+                                index: idx,
+                                size: CGSize(width: stripItemW, height: stripItemH),
+                                isSelected: idx == selectedIndex
+                            )
+                            .id(model.id)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                }
+                .frame(width: stageW, height: stripItemH + 16)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .black, location: 0.05),
+                            .init(color: .black, location: 0.95),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .onChange(of: selectedIndex) { newIdx in
+                    guard items.indices.contains(newIdx) else { return }
+                    let targetID = items[newIdx].id
+                    if animPolicy.motion {
+                        withAnimation(.timingCurve(0.20, 0.90, 0.30, 1.0, duration: 0.24)) {
+                            proxy.scrollTo(targetID, anchor: .center)
+                        }
+                    } else {
+                        proxy.scrollTo(targetID, anchor: .center)
+                    }
+                }
+            }
         }
     }
 
-    // MARK: - Layout 2: App Icons (Native macOS Cmd+Tab Style)
+    private func stageFilmstripCell(
+        model: CmdTabOverlayItemModel,
+        index: Int,
+        size: CGSize,
+        isSelected: Bool
+    ) -> some View {
+        let item = model.item
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let isDropTarget = (dropTargetedID == item.id)
+
+        return ZStack(alignment: .bottomLeading) {
+            if let cg = model.thumbnail, hasScreenRecording, !item.isWindowlessApp, !item.isBrowserTab {
+                Image(decorative: cg, scale: 1.0)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(shape)
+            } else {
+                shape
+                    .fill(fontColor.opacity(0.08))
+                    .overlay {
+                        appIconView(model.appIcon, size: min(size.height * 0.56, 40))
+                    }
+            }
+
+            if model.thumbnail != nil && hasScreenRecording && !item.isWindowlessApp {
+                appIconWithDockBadge(model.appIcon, badge: appearance.showDockBadges ? item.dockBadge : nil, size: 22)
+                    .padding(6)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(isSelected || isDropTarget ? accentColor : fontColor.opacity(0.14), lineWidth: isSelected ? 2.5 : 0.75)
+                .padding(-3)
+        }
+        .opacity(isSelected ? 1.0 : 0.62)
+        .animation(animPolicy.fades ? .easeOut(duration: 0.18) : nil, value: isSelected)
+        .contentShape(shape)
+        .onHover { hovering in
+            if hovering && controls.mouseHoverEnabled {
+                onSelectIndex(index)
+            }
+        }
+        .onTapGesture { onActivateIndex(index) }
+        .onDrop(of: [.fileURL], isTargeted: dropBinding(for: item)) { providers in
+            handleFileDrop(providers: providers, onto: item)
+        }
+        .contextMenu { windowContextMenu(for: item, index: index) }
+    }
+
+    // MARK: - Layout 3: List + Live Preview
+
+    private var listWithPreviewLayout: some View {
+        let listW = min(max(viewportMaxWidth * 0.36, 300), 420)
+        let heroW = min(max(viewportMaxWidth - listW - 20, 340), 660)
+        let rowH: CGFloat = resolvedSize == .small ? 36 : (resolvedSize == .medium ? 42 : 48)
+        let iconSz: CGFloat = resolvedSize == .small ? 20 : (resolvedSize == .medium ? 24 : 28)
+        let heroH = max(210, min(heroW * 0.56, viewportMaxHeight - 66))
+        let totalH = max(min(CGFloat(items.count) * (rowH + 2), viewportMaxHeight), heroH + 62)
+
+        return HStack(alignment: .center, spacing: 18) {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(spacing: 2) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, model in
+                            compactSelectableRow(
+                                model: model,
+                                index: idx,
+                                width: listW,
+                                rowHeight: rowH,
+                                iconSize: iconSz,
+                                fontSize: resolvedSize == .small ? 12.5 : 13.5,
+                                showSubtitle: true,
+                                selectionID: "listSelectionPlate"
+                            )
+                            .id(model.id)
+                        }
+                    }
+                    .animation(listSelectionAnimation, value: selectedIndex)
+                }
+                .frame(width: listW, height: totalH)
+                .onChange(of: selectedIndex) { newIdx in
+                    guard items.indices.contains(newIdx) else { return }
+                    proxy.scrollTo(items[newIdx].id, anchor: .center)
+                }
+            }
+
+            if let current = selectedModel {
+                heroStageView(model: current, index: selectedIndex, width: heroW, height: heroH)
+            }
+        }
+    }
+
+    // MARK: - Shared Hero Stage View (Stage & List Layouts)
+
+    private func heroStageView(
+        model: CmdTabOverlayItemModel,
+        index: Int,
+        width: CGFloat,
+        height: CGFloat
+    ) -> some View {
+        let item = model.item
+        let stageShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let ambientTint: Color = model.thumbnail.flatMap { Self.averageColor(from: $0) } ?? fontColor.opacity(0.05)
+        let isDropTarget = (dropTargetedID == item.id)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            ZStack {
+                stageShape
+                    .fill(ambientTint.opacity(isDark ? 0.28 : 0.20))
+                    .overlay(stageShape.strokeBorder(isDropTarget ? accentColor : fontColor.opacity(0.10), lineWidth: isDropTarget ? 2 : 1))
+                    .animation(animPolicy.fades ? .easeOut(duration: 0.24) : nil, value: model.id)
+
+                Group {
+                    if let cg = model.thumbnail, hasScreenRecording, !item.isWindowlessApp, !item.isBrowserTab {
+                        Image(decorative: cg, scale: 1.0)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .shadow(color: Color.black.opacity(0.32), radius: 14, x: 0, y: 6)
+                            .padding(14)
+                    } else {
+                        VStack(spacing: 10) {
+                            appIconView(model.appIcon, size: min(96, height * 0.42))
+                            if item.isWindowlessApp {
+                                Text(CmdTabStrings.text(.badgeNoWindow))
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(fontColor.opacity(0.65))
+                            } else if let host = item.browserTab?.host, !host.isEmpty {
+                                Text(host)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(fontColor.opacity(0.75))
+                            }
+                        }
+                    }
+                }
+                .id(model.id)
+                .transition(heroTransition)
+            }
+            .frame(width: width, height: height)
+            .clipped()
+            .animation(animPolicy.motion ? .timingCurve(0.20, 0.90, 0.30, 1.0, duration: 0.20) : (animPolicy.fades ? .easeOut(duration: 0.16) : nil), value: model.id)
+            .contentShape(stageShape)
+            .onTapGesture { onActivateIndex(index) }
+            .onDrop(of: [.fileURL], isTargeted: dropBinding(for: item)) { providers in
+                handleFileDrop(providers: providers, onto: item)
+            }
+
+            // Info bar underneath hero
+            HStack(spacing: 10) {
+                appIconWithDockBadge(model.appIcon, badge: appearance.showDockBadges ? item.dockBadge : nil, size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.formattedTitle(mode: .windowTitle))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(fontColor)
+                        .lineLimit(1)
+                        .truncationMode(truncationMode)
+                    HStack(spacing: 6) {
+                        Text(item.browserTab?.host ?? item.appName)
+                            .font(.system(size: 12))
+                            .foregroundStyle(fontColor.opacity(0.65))
+                            .lineLimit(1)
+                        statusSymbolRow(for: item, fontHeight: 12)
+                    }
+                }
+                Spacer(minLength: 8)
+                if items.count > 1 {
+                    Text("\(index + 1) / \(items.count)")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(fontColor.opacity(0.55))
+                }
+            }
+            .frame(width: width, height: 42)
+        }
+    }
+
+    // MARK: - Layout 4: App Icons
 
     private var appIconMetrics: (iconSize: CGFloat, fontSize: CGFloat, inset: CGFloat) {
         switch resolvedSize {
-        case .small: return (70, 13, 5)
-        case .medium: return (110, 14, 5)
-        case .large, .auto: return (150, 16, 5)
+        case .small: return (68, 13, 5)
+        case .medium: return (104, 14, 5)
+        case .large, .auto: return (136, 15.5, 6)
         }
     }
 
     private var appIconsRowGrid: some View {
         let m = appIconMetrics
         let tileW = m.iconSize + m.inset * 2
-        let maxPerRow = max(1, Int((viewportMaxWidth + 1) / (tileW + 1)))
+        let maxPerRow = max(1, Int((viewportMaxWidth + 2) / (tileW + 2)))
         let rows: [[(Int, CmdTabOverlayItemModel)]] = stride(from: 0, to: items.count, by: maxPerRow).map { start in
             let end = min(start + maxPerRow, items.count)
             return (start..<end).map { ($0, items[$0]) }
@@ -356,32 +700,31 @@ struct CmdTabOverlayView: View {
 
         return VStack(spacing: m.fontSize + 14) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 1) {
+                HStack(spacing: 2) {
                     ForEach(row, id: \.1.id) { idx, model in
                         let isSelected = (idx == selectedIndex)
                         let isHovered = (hoveredID == model.id)
+                        let isDropTarget = (dropTargetedID == model.id)
                         let showLabel = (idx == activeLabelIndex)
-                        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-
-                        let tileFill: Color = isSelected
-                            ? Color.accentColor.opacity(0.20)
-                            : (isHovered ? Color.accentColor.opacity(0.10) : .clear)
-                        let tileBorder: Color = isSelected
-                            ? Color.accentColor
-                            : (isHovered ? Color.accentColor.opacity(0.70) : .clear)
+                        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
                         ZStack(alignment: .bottom) {
-                            appIconView(model.appIcon, size: m.iconSize)
-                                .shadow(color: Color.gray.opacity(0.35), radius: 2, x: 0, y: 1)
+                            appIconWithDockBadge(model.appIcon, badge: appearance.showDockBadges ? model.item.dockBadge : nil, size: m.iconSize)
+                                .shadow(color: Color.black.opacity(0.25), radius: 3, x: 0, y: 1.5)
                                 .padding(m.inset)
-                                .background(shape.fill(tileFill))
-                                .overlay(shape.strokeBorder(tileBorder, lineWidth: 3))
+                                .background(
+                                    shape.fill(isSelected ? accentColor.opacity(0.20) : (isHovered || isDropTarget ? fontColor.opacity(0.10) : .clear))
+                                )
+                                .overlay(
+                                    shape.strokeBorder(isSelected || isDropTarget ? accentColor : .clear, lineWidth: isSelected ? 2.5 : 1.5)
+                                )
                                 .overlay(alignment: .bottom) {
                                     if model.item.isWindowlessApp {
                                         windowlessPill(large: resolvedSize == .large)
                                             .offset(y: 6)
                                     }
                                 }
+                                .animation(animPolicy.fades ? .easeOut(duration: 0.14) : nil, value: isSelected)
 
                             if showLabel {
                                 highlightedTitleText(
@@ -390,7 +733,7 @@ struct CmdTabOverlayView: View {
                                 )
                                 .lineLimit(1)
                                 .truncationMode(truncationMode)
-                                .frame(width: min(tileW * 2.0, viewportMaxWidth))
+                                .frame(maxWidth: min(tileW * 2.0, viewportMaxWidth))
                                 .fixedSize(horizontal: true, vertical: false)
                                 .offset(y: m.fontSize + 10)
                             }
@@ -398,7 +741,7 @@ struct CmdTabOverlayView: View {
                         .frame(width: tileW, height: tileW)
                         .overlay {
                             MiddleClickBridge(
-                                isEnabled: controls.middleClickToClose && !model.item.isWindowlessApp,
+                                isEnabled: controls.middleClickToClose && !model.item.isWindowlessApp && !model.item.isBrowserTab,
                                 onMiddleClick: { onCloseItem(model.item) },
                                 onRightClickState: onContextMenuOpenChanged
                             )
@@ -410,12 +753,11 @@ struct CmdTabOverlayView: View {
                                 onSelectIndex(idx)
                             }
                         }
-                        .onTapGesture {
-                            onActivateIndex(idx)
+                        .onTapGesture { onActivateIndex(idx) }
+                        .onDrop(of: [.fileURL], isTargeted: dropBinding(for: model.item)) { providers in
+                            handleFileDrop(providers: providers, onto: model.item)
                         }
-                        .contextMenu {
-                            windowContextMenu(for: model.item, index: idx)
-                        }
+                        .contextMenu { windowContextMenu(for: model.item, index: idx) }
                     }
                 }
             }
@@ -423,106 +765,188 @@ struct CmdTabOverlayView: View {
         .padding(.bottom, m.fontSize + 10)
     }
 
-    // MARK: - Layout 3: Titles List (AltTab Compact List)
+    // MARK: - Layout 5: Titles List
 
     private var titlesMetrics: (iconSize: CGFloat, fontSize: CGFloat, width: CGFloat) {
         switch resolvedSize {
-        case .small: return (18, 13, 420)
-        case .medium: return (24, 14, 520)
-        case .large, .auto: return (30, 16, 620)
+        case .small: return (18, 13, 440)
+        case .medium: return (24, 14, 540)
+        case .large, .auto: return (28, 15.5, 620)
         }
     }
 
     private var titlesList: some View {
         let m = titlesMetrics
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let width = min(m.width, viewportMaxWidth)
 
-        return VStack(spacing: 1) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { idx, model in
-                let item = model.item
-                let isSelected = (idx == selectedIndex)
-                let isHovered = (hoveredID == item.id)
-
-                let rowFill: Color = isSelected
-                    ? Color.accentColor.opacity(0.20)
-                    : (isHovered ? Color.accentColor.opacity(0.10) : .clear)
-                let rowBorder: Color = isSelected
-                    ? Color.accentColor
-                    : (isHovered ? Color.accentColor.opacity(0.70) : .clear)
-
-                HStack(spacing: 2) {
-                    appIconView(model.appIcon, size: m.iconSize)
-                        .shadow(color: Color.gray.opacity(0.35), radius: 1.5, x: 0, y: 1)
-
-                    highlightedTitleText(item.formattedTitle(mode: appearance.titleDisplay), fontSize: m.fontSize)
-                        .lineLimit(1)
-                        .truncationMode(truncationMode)
-                        .padding(.leading, 4)
-
-                    Spacer(minLength: 10)
-
-                    statusSymbolRow(for: item, fontHeight: m.fontSize)
-                }
-                .padding(7)
-                .frame(width: min(m.width, viewportMaxWidth))
-                .background(shape.fill(rowFill))
-                .overlay(shape.strokeBorder(rowBorder, lineWidth: 2))
-                .overlay {
-                    MiddleClickBridge(
-                        isEnabled: controls.middleClickToClose && !item.isWindowlessApp,
-                        onMiddleClick: { onCloseItem(item) },
-                        onRightClickState: onContextMenuOpenChanged
-                    )
-                }
-                .contentShape(shape)
-                .onHover { hovering in
-                    hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
-                    if hovering && controls.mouseHoverEnabled {
-                        onSelectIndex(idx)
+        return ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: items.count > 10) {
+                VStack(spacing: 2) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { idx, model in
+                        compactSelectableRow(
+                            model: model,
+                            index: idx,
+                            width: width,
+                            rowHeight: max(30, m.iconSize + 14),
+                            iconSize: m.iconSize,
+                            fontSize: m.fontSize,
+                            showSubtitle: false,
+                            selectionID: "titlesSelectionPlate"
+                        )
+                        .id(model.id)
                     }
                 }
-                .onTapGesture {
-                    onActivateIndex(idx)
-                }
-                .contextMenu {
-                    windowContextMenu(for: item, index: idx)
-                }
+                .animation(listSelectionAnimation, value: selectedIndex)
+            }
+            .frame(maxWidth: width, maxHeight: min(CGFloat(items.count) * (max(30, m.iconSize + 14) + 2), viewportMaxHeight))
+            .onChange(of: selectedIndex) { newIdx in
+                guard items.indices.contains(newIdx) else { return }
+                proxy.scrollTo(items[newIdx].id, anchor: .center)
             }
         }
     }
 
-    // MARK: - Monochrome SF Symbol Status Icons (Right-to-Left AltTab Order)
+    private func compactSelectableRow(
+        model: CmdTabOverlayItemModel,
+        index: Int,
+        width: CGFloat,
+        rowHeight: CGFloat,
+        iconSize: CGFloat,
+        fontSize: CGFloat,
+        showSubtitle: Bool,
+        selectionID: String
+    ) -> some View {
+        let item = model.item
+        let isSelected = (index == selectedIndex)
+        let isHovered = (hoveredID == item.id)
+        let isDropTarget = (dropTargetedID == item.id)
+        let isRemoving = removingIDs.contains(item.id)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+        return HStack(spacing: 8) {
+            appIconWithDockBadge(model.appIcon, badge: appearance.showDockBadges ? item.dockBadge : nil, size: iconSize)
+
+            VStack(alignment: .leading, spacing: 1) {
+                highlightedTitleText(
+                    showSubtitle ? item.formattedTitle(mode: .windowTitle) : item.formattedTitle(mode: appearance.titleDisplay),
+                    fontSize: fontSize
+                )
+                .lineLimit(1)
+                .truncationMode(truncationMode)
+                if showSubtitle {
+                    Text(item.browserTab?.host ?? item.appName)
+                        .font(.system(size: max(10.5, fontSize - 2.5)))
+                        .foregroundStyle(fontColor.opacity(0.58))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            statusSymbolRow(for: item, fontHeight: fontSize)
+
+            if index < 9 {
+                Text("\(index + 1)")
+                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(fontColor.opacity(isSelected ? 0.85 : 0.45))
+                    .frame(width: 18, height: 18)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fontColor.opacity(0.08)))
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(width: width, height: rowHeight)
+        .background {
+            if isSelected {
+                shape
+                    .fill(accentColor.opacity(0.20))
+                    .overlay(shape.strokeBorder(accentColor.opacity(0.90), lineWidth: 2))
+                    .matchedGeometryEffect(id: selectionID, in: selectionNS)
+            } else if isHovered || isDropTarget {
+                shape
+                    .fill(fontColor.opacity(isDropTarget ? 0.14 : 0.08))
+                    .overlay(shape.strokeBorder(isDropTarget ? accentColor : .clear, lineWidth: 1.5))
+            }
+        }
+        .opacity(isRemoving ? 0.0 : 1.0)
+        .scaleEffect(isRemoving && animPolicy.motion ? 0.92 : 1.0)
+        .animation(animPolicy.fades ? .easeIn(duration: 0.16) : nil, value: isRemoving)
+        .overlay {
+            MiddleClickBridge(
+                isEnabled: controls.middleClickToClose && !item.isWindowlessApp && !item.isBrowserTab,
+                onMiddleClick: { onCloseItem(item) },
+                onRightClickState: onContextMenuOpenChanged
+            )
+        }
+        .contentShape(shape)
+        .onHover { hovering in
+            hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
+            if hovering && controls.mouseHoverEnabled {
+                onSelectIndex(index)
+            }
+        }
+        .onTapGesture { onActivateIndex(index) }
+        .onDrop(of: [.fileURL], isTargeted: dropBinding(for: item)) { providers in
+            handleFileDrop(providers: providers, onto: item)
+        }
+        .contextMenu { windowContextMenu(for: item, index: index) }
+    }
+
+    // MARK: - Helpers: Status Icons, Dock Badges, Drop, Ambient Color
 
     @ViewBuilder
     private func statusSymbolRow(for item: CmdTabWindowItem, fontHeight: CGFloat) -> some View {
         let symSize = round(fontHeight * 0.85)
-        if appearance.showStatusIcons || appearance.showSpaceBadges {
+        if appearance.showStatusIcons || appearance.showSpaceBadges || item.isBrowserTab {
             HStack(spacing: 3) {
+                if item.isBrowserTab {
+                    Image(systemName: "globe")
+                        .font(.system(size: symSize))
+                        .foregroundStyle(fontColor.opacity(0.75))
+                        .accessibilityLabel(CmdTabStrings.text(.tabBadgeLabel))
+                }
                 if appearance.showStatusIcons {
                     if item.isMinimized {
                         Image(systemName: "minus.circle")
                             .font(.system(size: symSize))
-                            .foregroundStyle(fontColor)
+                            .foregroundStyle(fontColor.opacity(0.78))
                     }
                     if item.isFullscreen {
                         Image(systemName: "plus.circle")
                             .font(.system(size: symSize))
-                            .foregroundStyle(fontColor)
+                            .foregroundStyle(fontColor.opacity(0.78))
                     }
                     if item.isHidden {
                         Image(systemName: "circle.slash")
                             .font(.system(size: symSize))
-                            .foregroundStyle(fontColor)
+                            .foregroundStyle(fontColor.opacity(0.78))
                     }
                 }
                 if appearance.showSpaceBadges, let space = item.spaceNumber {
                     let sym = (0...19).contains(space) ? "\(space).circle" : "star.circle"
                     Image(systemName: sym)
                         .font(.system(size: symSize))
-                        .foregroundStyle(fontColor)
+                        .foregroundStyle(fontColor.opacity(0.78))
                 }
             }
         }
+    }
+
+    private func appIconWithDockBadge(_ image: NSImage?, badge: String?, size: CGFloat) -> some View {
+        ZStack(alignment: .topTrailing) {
+            appIconView(image, size: size)
+            if let badge, !badge.isEmpty {
+                let small = size < 44
+                Text(badge)
+                    .font(.system(size: small ? 8.5 : 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, small ? 4 : 6)
+                    .frame(minWidth: small ? 13 : 18, minHeight: small ? 13 : 18)
+                    .background(Capsule().fill(Color.red))
+                    .offset(x: small ? 4 : 6, y: small ? -3 : -4)
+            }
+        }
+        .frame(width: size, height: size)
     }
 
     private func windowlessPill(large: Bool) -> some View {
@@ -549,13 +973,76 @@ struct CmdTabOverlayView: View {
         return Text(attr)
     }
 
+    private func dropBinding(for item: CmdTabWindowItem) -> Binding<Bool> {
+        Binding(
+            get: { dropTargetedID == item.id },
+            set: { targeted in
+                guard onDropFiles != nil, !item.isBrowserTab else { return }
+                if targeted {
+                    dropTargetedID = item.id
+                } else if dropTargetedID == item.id {
+                    dropTargetedID = nil
+                }
+            }
+        )
+    }
+
+    private func handleFileDrop(providers: [NSItemProvider], onto item: CmdTabWindowItem) -> Bool {
+        guard let onDropFiles, !item.isBrowserTab, !providers.isEmpty else { return false }
+        let group = DispatchGroup()
+        let collected = OSAllocatedUnfairLock<[URL]>(initialState: [])
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            group.enter()
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { data, _ in
+                defer { group.leave() }
+                if let url = data as? URL, url.isFileURL {
+                    collected.withLock { $0.append(url) }
+                } else if let rawData = data as? Data,
+                          let str = String(data: rawData, encoding: .utf8),
+                          let url = URL(string: str), url.isFileURL {
+                    collected.withLock { $0.append(url) }
+                }
+            }
+        }
+        group.notify(queue: .main) {
+            let urls = collected.withLock { $0 }
+            if !urls.isEmpty {
+                onDropFiles(urls, item)
+            }
+        }
+        return true
+    }
+
+    private static func averageColor(from image: CGImage) -> Color? {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                  data: &pixel,
+                  width: 1,
+                  height: 1,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 4,
+                  space: cs,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let alpha = Double(pixel[3]) / 255.0
+        guard alpha > 0.05 else { return nil }
+        return Color(
+            red: min(1, Double(pixel[0]) / 255.0 / alpha),
+            green: min(1, Double(pixel[1]) / 255.0 / alpha),
+            blue: min(1, Double(pixel[2]) / 255.0 / alpha)
+        )
+    }
+
     @ViewBuilder
     private func windowContextMenu(for item: CmdTabWindowItem, index: Int) -> some View {
         Button(CmdTabStrings.text(.ctxFocus)) {
             onContextMenuOpenChanged(false)
             onActivateIndex(index)
         }
-        if !item.isWindowlessApp {
+        if !item.isWindowlessApp && !item.isBrowserTab {
             Button(CmdTabStrings.text(item.isMinimized ? .ctxRestore : .ctxMinimize)) {
                 onContextMenuOpenChanged(false)
                 onMinimizeItem(item)
@@ -565,25 +1052,27 @@ struct CmdTabOverlayView: View {
                 onToggleFullscreenItem(item)
             }
         }
-        Button(CmdTabStrings.text(item.isHidden ? .ctxShowApp : .ctxHideApp)) {
-            onContextMenuOpenChanged(false)
-            onToggleHideItem(item)
-        }
-        Divider()
-        if !item.isWindowlessApp {
-            Button(CmdTabStrings.text(.ctxCloseWindow)) {
+        if !item.isBrowserTab {
+            Button(CmdTabStrings.text(item.isHidden ? .ctxShowApp : .ctxHideApp)) {
                 onContextMenuOpenChanged(false)
-                onCloseItem(item)
+                onToggleHideItem(item)
             }
-        }
-        Button(CmdTabStrings.text(.ctxQuitApp)) {
-            onContextMenuOpenChanged(false)
-            onQuitItem(item)
-        }
-        if NSEvent.modifierFlags.contains(.option) {
-            Button(CmdTabStrings.text(.ctxForceQuitApp), role: .destructive) {
+            Divider()
+            if !item.isWindowlessApp {
+                Button(CmdTabStrings.text(.ctxCloseWindow)) {
+                    onContextMenuOpenChanged(false)
+                    onCloseItem(item)
+                }
+            }
+            Button(CmdTabStrings.text(.ctxQuitApp)) {
                 onContextMenuOpenChanged(false)
-                onForceQuitItem(item)
+                onQuitItem(item)
+            }
+            if NSEvent.modifierFlags.contains(.option) {
+                Button(CmdTabStrings.text(.ctxForceQuitApp), role: .destructive) {
+                    onContextMenuOpenChanged(false)
+                    onForceQuitItem(item)
+                }
             }
         }
     }
@@ -644,7 +1133,7 @@ struct CmdTabOverlayView: View {
     }
 }
 
-// MARK: - AltTab 4 Hover-Only Traffic Light Buttons (16pt, 8pt gap, NO dark scrim)
+// MARK: - 4 Hover-Only Traffic Light Buttons (16pt, 8pt gap, NO dark scrim)
 
 private struct AltTabTrafficLights: View {
     let isMinimized: Bool
@@ -777,7 +1266,7 @@ private struct AltTabSearchField: NSViewRepresentable {
     }
 }
 
-// MARK: - Pure Frosted Vibrancy Backdrop (AltTab Materials: rawValue 8 Light / 2 Dark)
+// MARK: - Pure Frosted Vibrancy Backdrop
 
 private struct AltTabFrostedBackdrop: NSViewRepresentable {
     let isDark: Bool

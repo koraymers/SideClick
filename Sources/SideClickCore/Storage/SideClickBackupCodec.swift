@@ -324,6 +324,7 @@ public enum SideClickBackupCodec: Sendable {
             imported.cmdTab.isEnabled = false
             imported.cmdTab.nativeMode = .off
             imported.cmdTab.screenRecordingSkipped = false
+            imported.cmdTab.appearance.searchBrowserTabs = false
             DockPreviewConfigSanitizer.resetUntrustedConsentFlags(&imported.dockPreview)
             WindowManagerConfigSanitizer.resetUntrustedConsentFlags(&imported.windowManager)
             return sanitizeFullConfig(imported)
