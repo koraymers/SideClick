@@ -506,3 +506,38 @@ public struct CmdTabSessionStateMachine: Equatable, Sendable {
         searchQuery = ""
     }
 }
+
+/// Pure prioritization helper that orders thumbnail captures so the selected and visible windows
+/// appear first while windowless, zero-ID, duplicate, and already-cached entries are skipped.
+public enum CmdTabThumbnailCapturePlanner: Sendable {
+    public static func prioritizedWindowIDs(
+        items: [CmdTabWindowItem],
+        selectedIndex: Int,
+        cachedWindowIDs: Set<CGWindowID> = []
+    ) -> [CGWindowID] {
+        var seen = Set<CGWindowID>()
+        var prioritized: [CGWindowID] = []
+        prioritized.reserveCapacity(items.count)
+
+        func appendIfEligible(_ item: CmdTabWindowItem) {
+            guard !item.isWindowlessApp,
+                  item.windowID != 0,
+                  !cachedWindowIDs.contains(item.windowID),
+                  seen.insert(item.windowID).inserted else {
+                return
+            }
+            prioritized.append(item.windowID)
+        }
+
+        if items.indices.contains(selectedIndex) {
+            appendIfEligible(items[selectedIndex])
+        }
+        for item in items where !item.isMinimized && !item.isHidden {
+            appendIfEligible(item)
+        }
+        for item in items where item.isMinimized || item.isHidden {
+            appendIfEligible(item)
+        }
+        return prioritized
+    }
+}

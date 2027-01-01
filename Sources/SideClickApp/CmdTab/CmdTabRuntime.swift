@@ -29,6 +29,7 @@ public final class CmdTabRuntime: ObservableObject {
     private var thumbnailTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
     private var sessionGeneration: UInt64 = 0
+    private var thumbnailGeneration: UInt64 = 0
 
     private var appActivationObserver: NSObjectProtocol?
     private var activeKeyMonitor: Any?
@@ -262,7 +263,9 @@ public final class CmdTabRuntime: ObservableObject {
 
             self.session.begin(slot: slot, items: filtered, initialReverse: initialReverse)
             self.isSessionActive = true
+            self.refreshPermissions()
             self.rebuildModels()
+            self.loadThumbnailsIfAllowed(config: currentCfg)
             self.installActiveSessionMonitors()
 
             let delayMs = forceImmediate ? 0 : currentCfg.cmdTab.appearance.windowDisplayDelayMs
@@ -304,7 +307,9 @@ public final class CmdTabRuntime: ObservableObject {
             isSearching: session.isSearching,
             animated: isPreviewDemoSession
         )
-        loadThumbnailsIfAllowed(config: config)
+        if thumbnailTask == nil {
+            loadThumbnailsIfAllowed(config: config)
+        }
         updateFocusedPreviewIfAllowed(config: config)
     }
 
@@ -527,6 +532,7 @@ public final class CmdTabRuntime: ObservableObject {
                 return
             }
 
+            self.refreshPermissions()
             let hasScreenRec = self.screenRecordingStatus == .granted
             let thumbService = CmdTabThumbnailCaptureService.shared
             var models = appItems.map { item in
@@ -574,54 +580,83 @@ public final class CmdTabRuntime: ObservableObject {
                 position: liveCfg.cmdTab.enhancementStripPosition
             )
 
-            // Fetch uncached thumbnails lazily
+            // Fetch uncached thumbnails lazily with a single SCShareableContent snapshot and bounded concurrency
             guard hasScreenRec else { return }
-            for idx in models.indices {
-                let wid = models[idx].item.windowID
-                guard wid != 0, models[idx].thumbnail == nil else { continue }
-                if let img = await thumbService.captureThumbnail(windowID: wid, maxDimension: 300),
-                   !Task.isCancelled,
-                   self.overlayController.isStripVisible,
-                   idx < self.stripModels.count,
-                   self.stripModels[idx].item.windowID == wid {
-                    models[idx] = CmdTabOverlayItemModel(item: models[idx].item, appIcon: models[idx].appIcon, thumbnail: img)
-                    self.stripModels = models
-                    let updatedView = CmdTabEnhancementStripView(
-                        switcherHeight: switcherFrame.height,
-                        cmdTabSize: liveCfg.cmdTab.appearance.size,
-                        appName: state.appName,
-                        appIcon: models.first?.appIcon,
-                        items: models,
-                        themeConfig: liveCfg.theme,
-                        hasScreenRecording: true,
-                        onActivate: { [weak self] item in
-                            self?.overlayController.dismissEnhancementStrip(animated: false)
-                            Task.detached(priority: .userInitiated) {
-                                CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: liveCfg.cmdTab.controls.cursorFollowFocus)
+            let uncachedIDs = CmdTabThumbnailCapturePlanner.prioritizedWindowIDs(
+                items: models.map(\.item),
+                selectedIndex: 0,
+                cachedWindowIDs: Set(models.compactMap { $0.thumbnail != nil ? $0.item.windowID : nil })
+            )
+            guard !uncachedIDs.isEmpty else { return }
+            await thumbService.prefetchShareableWindows()
+            guard !Task.isCancelled, self.overlayController.isStripVisible else { return }
+
+            let maxConcurrent = 4
+            var nextIndex = 0
+            await withTaskGroup(of: (CGWindowID, CGImage?).self) { group in
+                let seedCount = min(maxConcurrent, uncachedIDs.count)
+                for _ in 0..<seedCount {
+                    let wid = uncachedIDs[nextIndex]
+                    nextIndex += 1
+                    group.addTask {
+                        let img = await thumbService.captureThumbnail(windowID: wid, maxDimension: 300)
+                        return (wid, img)
+                    }
+                }
+                for await (wid, img) in group {
+                    guard !Task.isCancelled, self.overlayController.isStripVisible else {
+                        group.cancelAll()
+                        return
+                    }
+                    if let img, let liveIdx = self.stripModels.firstIndex(where: { $0.item.windowID == wid }) {
+                        let current = self.stripModels[liveIdx]
+                        self.stripModels[liveIdx] = CmdTabOverlayItemModel(item: current.item, appIcon: current.appIcon, thumbnail: img)
+                        models = self.stripModels
+                        let updatedView = CmdTabEnhancementStripView(
+                            switcherHeight: switcherFrame.height,
+                            cmdTabSize: liveCfg.cmdTab.appearance.size,
+                            appName: state.appName,
+                            appIcon: models.first?.appIcon,
+                            items: models,
+                            themeConfig: liveCfg.theme,
+                            hasScreenRecording: true,
+                            onActivate: { [weak self] item in
+                                self?.overlayController.dismissEnhancementStrip(animated: false)
+                                Task.detached(priority: .userInitiated) {
+                                    CmdTabWindowActionExecutor.focus(item: item, cursorFollowFocus: liveCfg.cmdTab.controls.cursorFollowFocus)
+                                }
+                            },
+                            onClose: { [weak self] item in
+                                Task.detached(priority: .userInitiated) {
+                                    _ = CmdTabWindowActionExecutor.close(item: item)
+                                }
+                                self?.stripModels.removeAll { $0.item.id == item.id }
+                            },
+                            onMinimize: { item in
+                                Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleMinimize(item: item) }
+                            },
+                            onFullscreen: { item in
+                                Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleFullscreen(item: item) }
+                            },
+                            onQuit: { [weak self] item in
+                                self?.overlayController.dismissEnhancementStrip(animated: false)
+                                Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.quitApp(item: item) }
                             }
-                        },
-                        onClose: { [weak self] item in
-                            Task.detached(priority: .userInitiated) {
-                                _ = CmdTabWindowActionExecutor.close(item: item)
-                            }
-                            self?.stripModels.removeAll { $0.item.id == item.id }
-                        },
-                        onMinimize: { item in
-                            Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleMinimize(item: item) }
-                        },
-                        onFullscreen: { item in
-                            Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleFullscreen(item: item) }
-                        },
-                        onQuit: { [weak self] item in
-                            self?.overlayController.dismissEnhancementStrip(animated: false)
-                            Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.quitApp(item: item) }
+                        )
+                        self.overlayController.showEnhancementStrip(
+                            content: AnyView(updatedView),
+                            switcherFrame: switcherFrame,
+                            position: liveCfg.cmdTab.enhancementStripPosition
+                        )
+                    }
+                    if nextIndex < uncachedIDs.count {
+                        let nextWID = uncachedIDs[nextIndex]
+                        nextIndex += 1
+                        group.addTask {
+                            let nextImg = await thumbService.captureThumbnail(windowID: nextWID, maxDimension: 300)
+                            return (nextWID, nextImg)
                         }
-                    )
-                    self.overlayController.showEnhancementStrip(
-                        content: AnyView(updatedView),
-                        switcherFrame: switcherFrame,
-                        position: liveCfg.cmdTab.enhancementStripPosition
-                    )
+                    }
                 }
             }
         }
@@ -629,6 +664,7 @@ public final class CmdTabRuntime: ObservableObject {
 
     private func teardownSessionUIAndMonitors(animated: Bool) {
         sessionGeneration &+= 1
+        thumbnailGeneration &+= 1
         delayTask?.cancel()
         delayTask = nil
         thumbnailTask?.cancel()
@@ -649,11 +685,20 @@ public final class CmdTabRuntime: ObservableObject {
 
     private func rebuildModels() {
         let thumbService = CmdTabThumbnailCaptureService.shared
+        var existingThumbs: [CGWindowID: CGImage] = [:]
+        for model in activeModels where model.item.windowID != 0 {
+            if let img = model.thumbnail {
+                existingThumbs[model.item.windowID] = img
+            }
+        }
         activeModels = session.filteredItems.map { item in
-            CmdTabOverlayItemModel(
+            let thumb: CGImage? = screenRecordingStatus == .granted
+                ? (thumbService.cachedThumbnail(for: item.windowID) ?? existingThumbs[item.windowID])
+                : nil
+            return CmdTabOverlayItemModel(
                 item: item,
                 appIcon: resolvedIcon(for: item),
-                thumbnail: screenRecordingStatus == .granted ? thumbService.cachedThumbnail(for: item.windowID) : nil
+                thumbnail: thumb
             )
         }
     }
@@ -672,29 +717,71 @@ public final class CmdTabRuntime: ObservableObject {
     }
 
     private func loadThumbnailsIfAllowed(config: AppConfig) {
+        if screenRecordingStatus != .granted {
+            refreshPermissions()
+        }
         guard screenRecordingStatus == .granted,
               config.cmdTab.appearance.style == .thumbnails else { return }
 
         thumbnailTask?.cancel()
-        sessionGeneration &+= 1
-        let gen = sessionGeneration
-        let windowIDs = session.filteredItems.compactMap { item -> CGWindowID? in
-            item.isWindowlessApp || item.windowID == 0 ? nil : item.windowID
+        thumbnailGeneration &+= 1
+        let thumbGen = thumbnailGeneration
+        let cachedIDs = Set(activeModels.compactMap { $0.thumbnail != nil ? $0.item.windowID : nil })
+        let windowIDs = CmdTabThumbnailCapturePlanner.prioritizedWindowIDs(
+            items: session.filteredItems,
+            selectedIndex: session.selectedIndex,
+            cachedWindowIDs: cachedIDs
+        )
+        guard !windowIDs.isEmpty else {
+            thumbnailTask = nil
+            return
         }
+
+        let thumbService = CmdTabThumbnailCaptureService.shared
+        let maxConcurrent = 4
         thumbnailTask = Task { @MainActor [weak self] in
-            for wid in windowIDs {
-                guard !Task.isCancelled, let self, self.sessionGeneration == gen, self.session.isActive else { return }
-                let img = await CmdTabThumbnailCaptureService.shared.captureThumbnail(windowID: wid, maxDimension: 420)
-                guard let img, self.sessionGeneration == gen, self.session.isActive, !Task.isCancelled else { continue }
-                if let idx = self.activeModels.firstIndex(where: { $0.item.windowID == wid }) {
-                    let existing = self.activeModels[idx]
-                    self.activeModels[idx] = CmdTabOverlayItemModel(
-                        item: existing.item,
-                        appIcon: existing.appIcon,
-                        thumbnail: img
-                    )
-                    self.refreshOverlayIfVisible()
+            await thumbService.prefetchShareableWindows()
+            guard !Task.isCancelled, let self, self.thumbnailGeneration == thumbGen, self.session.isActive else {
+                return
+            }
+
+            var nextIndex = 0
+            await withTaskGroup(of: (CGWindowID, CGImage?).self) { group in
+                let seedCount = min(maxConcurrent, windowIDs.count)
+                for _ in 0..<seedCount {
+                    let wid = windowIDs[nextIndex]
+                    nextIndex += 1
+                    group.addTask {
+                        let img = await thumbService.captureThumbnail(windowID: wid, maxDimension: 420)
+                        return (wid, img)
+                    }
                 }
+                for await (wid, img) in group {
+                    guard !Task.isCancelled, self.thumbnailGeneration == thumbGen, self.session.isActive else {
+                        group.cancelAll()
+                        return
+                    }
+                    if let img, let idx = self.activeModels.firstIndex(where: { $0.item.windowID == wid }) {
+                        let existing = self.activeModels[idx]
+                        self.activeModels[idx] = CmdTabOverlayItemModel(
+                            item: existing.item,
+                            appIcon: existing.appIcon,
+                            thumbnail: img
+                        )
+                        self.refreshOverlayIfVisible()
+                    }
+                    if nextIndex < windowIDs.count {
+                        let nextWID = windowIDs[nextIndex]
+                        nextIndex += 1
+                        group.addTask {
+                            let nextImg = await thumbService.captureThumbnail(windowID: nextWID, maxDimension: 420)
+                            return (nextWID, nextImg)
+                        }
+                    }
+                }
+            }
+            if self.thumbnailGeneration == thumbGen {
+                self.thumbnailTask = nil
             }
         }
     }

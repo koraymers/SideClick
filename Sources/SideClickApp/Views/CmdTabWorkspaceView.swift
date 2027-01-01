@@ -231,17 +231,174 @@ struct CmdTabWorkspaceView: View {
 
     // MARK: - Live Miniature HUD Preview
 
+    private enum PreviewThumbKind {
+        case browser
+        case editor
+        case files
+    }
+
+    private static let sampleSafariThumb = makeSampleWindowThumb(kind: .browser)
+    private static let sampleCodeThumb = makeSampleWindowThumb(kind: .editor)
+    private static let sampleFinderThumb = makeSampleWindowThumb(kind: .files)
+
+    private static func makeSampleWindowThumb(kind: PreviewThumbKind) -> CGImage? {
+        let w = 320
+        let h = 200
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                  data: nil,
+                  width: w,
+                  height: h,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: cs,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return nil
+        }
+
+        let fw = CGFloat(w)
+        let fh = CGFloat(h)
+        let rect = CGRect(x: 0, y: 0, width: fw, height: fh)
+        let bgPath = CGPath(roundedRect: rect, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        ctx.addPath(bgPath)
+        ctx.clip()
+
+        let bodyColor: CGColor
+        let barColor: CGColor
+        switch kind {
+        case .browser:
+            bodyColor = CGColor(red: 0.96, green: 0.97, blue: 0.99, alpha: 1.0)
+            barColor = CGColor(red: 0.89, green: 0.91, blue: 0.95, alpha: 1.0)
+        case .editor:
+            bodyColor = CGColor(red: 0.11, green: 0.12, blue: 0.16, alpha: 1.0)
+            barColor = CGColor(red: 0.16, green: 0.17, blue: 0.22, alpha: 1.0)
+        case .files:
+            bodyColor = CGColor(red: 0.94, green: 0.95, blue: 0.97, alpha: 1.0)
+            barColor = CGColor(red: 0.87, green: 0.89, blue: 0.93, alpha: 1.0)
+        }
+
+        ctx.setFillColor(bodyColor)
+        ctx.fill(rect)
+        ctx.setFillColor(barColor)
+        ctx.fill(CGRect(x: 0, y: fh - 26, width: fw, height: 26))
+
+        // Miniature window traffic dots
+        let dotColors = [
+            CGColor(red: 1.0, green: 0.37, blue: 0.34, alpha: 1.0),
+            CGColor(red: 1.0, green: 0.74, blue: 0.18, alpha: 1.0),
+            CGColor(red: 0.16, green: 0.79, blue: 0.25, alpha: 1.0)
+        ]
+        for (idx, color) in dotColors.enumerated() {
+            ctx.setFillColor(color)
+            ctx.fillEllipse(in: CGRect(x: 12 + CGFloat(idx) * 14, y: fh - 17, width: 8, height: 8))
+        }
+
+        switch kind {
+        case .browser:
+            // Address bar
+            ctx.setFillColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.85))
+            ctx.addPath(CGPath(roundedRect: CGRect(x: 78, y: fh - 20, width: 164, height: 14), cornerWidth: 4, cornerHeight: 4, transform: nil))
+            ctx.fillPath()
+            // Hero block + content cards
+            ctx.setFillColor(CGColor(red: 0.24, green: 0.45, blue: 0.92, alpha: 0.20))
+            ctx.addPath(CGPath(roundedRect: CGRect(x: 20, y: 98, width: fw - 40, height: 56), cornerWidth: 6, cornerHeight: 6, transform: nil))
+            ctx.fillPath()
+            ctx.setFillColor(CGColor(red: 0.24, green: 0.45, blue: 0.92, alpha: 0.55))
+            ctx.fill(CGRect(x: 34, y: 128, width: 130, height: 10))
+            ctx.setFillColor(CGColor(red: 0.45, green: 0.50, blue: 0.60, alpha: 0.30))
+            ctx.fill(CGRect(x: 34, y: 112, width: 180, height: 7))
+            for col in 0..<3 {
+                ctx.setFillColor(CGColor(red: 0.86, green: 0.89, blue: 0.94, alpha: 1.0))
+                ctx.addPath(CGPath(roundedRect: CGRect(x: 20 + CGFloat(col) * 96, y: 20, width: 86, height: 64), cornerWidth: 6, cornerHeight: 6, transform: nil))
+                ctx.fillPath()
+            }
+        case .editor:
+            // Sidebar
+            ctx.setFillColor(CGColor(red: 0.09, green: 0.10, blue: 0.13, alpha: 1.0))
+            ctx.fill(CGRect(x: 0, y: 0, width: 64, height: fh - 26))
+            for row in 0..<5 {
+                ctx.setFillColor(CGColor(red: 0.55, green: 0.60, blue: 0.72, alpha: row == 1 ? 0.65 : 0.25))
+                ctx.fill(CGRect(x: 12, y: fh - 50 - CGFloat(row) * 20, width: 40, height: 6))
+            }
+            // Abstract code lines
+            let lines: [(CGFloat, CGFloat, CGColor)] = [
+                (0, 120, CGColor(red: 0.54, green: 0.71, blue: 0.98, alpha: 0.85)),
+                (14, 170, CGColor(red: 0.80, green: 0.65, blue: 0.97, alpha: 0.75)),
+                (28, 136, CGColor(red: 0.65, green: 0.89, blue: 0.63, alpha: 0.75)),
+                (28, 96, CGColor(red: 0.78, green: 0.82, blue: 0.90, alpha: 0.45)),
+                (14, 152, CGColor(red: 0.98, green: 0.70, blue: 0.53, alpha: 0.75)),
+                (28, 118, CGColor(red: 0.54, green: 0.71, blue: 0.98, alpha: 0.70)),
+                (0, 88, CGColor(red: 0.78, green: 0.82, blue: 0.90, alpha: 0.40))
+            ]
+            for (idx, line) in lines.enumerated() {
+                ctx.setFillColor(line.2)
+                ctx.addPath(CGPath(roundedRect: CGRect(x: 82 + line.0, y: fh - 52 - CGFloat(idx) * 18, width: line.1, height: 6), cornerWidth: 3, cornerHeight: 3, transform: nil))
+                ctx.fillPath()
+            }
+        case .files:
+            // Sidebar + file grid
+            ctx.setFillColor(CGColor(red: 0.88, green: 0.90, blue: 0.94, alpha: 1.0))
+            ctx.fill(CGRect(x: 0, y: 0, width: 76, height: fh - 26))
+            for row in 0..<4 {
+                ctx.setFillColor(CGColor(red: 0.45, green: 0.50, blue: 0.60, alpha: row == 0 ? 0.50 : 0.25))
+                ctx.fill(CGRect(x: 12, y: fh - 50 - CGFloat(row) * 20, width: 52, height: 6))
+            }
+            for row in 0..<2 {
+                for col in 0..<3 {
+                    let fx = 96 + CGFloat(col) * 70
+                    let fy = 104 - CGFloat(row) * 66
+                    ctx.setFillColor(CGColor(red: 0.30, green: 0.63, blue: 0.98, alpha: 0.82))
+                    ctx.addPath(CGPath(roundedRect: CGRect(x: fx, y: fy, width: 46, height: 34), cornerWidth: 4, cornerHeight: 4, transform: nil))
+                    ctx.fillPath()
+                    ctx.setFillColor(CGColor(red: 0.40, green: 0.45, blue: 0.55, alpha: 0.32))
+                    ctx.fill(CGRect(x: fx + 4, y: fy - 12, width: 38, height: 5))
+                }
+            }
+        }
+
+        return ctx.makeImage()
+    }
+
     private var livePreviewCard: some View {
         let samples = [
-            CmdTabWindowItem(windowID: 1, ownerPID: 1, bundleIdentifier: "com.apple.Safari", appName: "Safari", title: "SideClick — Releases", spaceNumber: 1),
-            CmdTabWindowItem(windowID: 2, ownerPID: 2, bundleIdentifier: "com.microsoft.VSCode", appName: "VS Code", title: "CmdTabEngine.swift", spaceNumber: 1, isFullscreen: false),
-            CmdTabWindowItem(windowID: 3, ownerPID: 3, bundleIdentifier: "com.apple.finder", appName: "Finder", title: "Applications", spaceNumber: 2, isMinimized: true)
+            CmdTabWindowItem(
+                windowID: 1,
+                ownerPID: 1,
+                bundleIdentifier: "com.apple.Safari",
+                appName: "Safari",
+                title: "SideClick — Releases",
+                bounds: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                spaceNumber: 1
+            ),
+            CmdTabWindowItem(
+                windowID: 2,
+                ownerPID: 2,
+                bundleIdentifier: "com.microsoft.VSCode",
+                appName: "VS Code",
+                title: "CmdTabEngine.swift",
+                bounds: CGRect(x: 0, y: 0, width: 1280, height: 840),
+                spaceNumber: 1,
+                isFullscreen: false
+            ),
+            CmdTabWindowItem(
+                windowID: 3,
+                ownerPID: 3,
+                bundleIdentifier: "com.apple.finder",
+                appName: "Finder",
+                title: "Applications",
+                bounds: CGRect(x: 0, y: 0, width: 1080, height: 760),
+                spaceNumber: 2,
+                isMinimized: true
+            )
         ]
-        let models = samples.enumerated().map { _, item in
+        let models = samples.map { item in
             let symbol = item.bundleIdentifier.contains("Safari") ? "safari.fill"
                 : (item.bundleIdentifier.contains("VSCode") ? "chevron.left.forwardslash.chevron.right" : "folder.fill")
             let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: item.appName)
-            return CmdTabOverlayItemModel(item: item, appIcon: icon, thumbnail: nil)
+            let thumb: CGImage? = item.bundleIdentifier.contains("Safari") ? Self.sampleSafariThumb
+                : (item.bundleIdentifier.contains("VSCode") ? Self.sampleCodeThumb : Self.sampleFinderThumb)
+            return CmdTabOverlayItemModel(item: item, appIcon: icon, thumbnail: thumb)
         }
 
         return SCSectionCard(tokens: tokens, padding: 16) {
@@ -289,7 +446,7 @@ struct CmdTabWorkspaceView: View {
                             ),
                             controls: cCfg.controls,
                             themeConfig: appState.config.theme,
-                            hasScreenRecording: false,
+                            hasScreenRecording: true,
                             onSelectIndex: { _ in },
                             onActivateIndex: { _ in },
                             onCloseItem: { _ in },
