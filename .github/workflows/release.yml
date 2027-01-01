@@ -21,6 +21,14 @@ on:
 permissions:
   contents: read
 
+# One DMG release at a time: each takes the published build number + 1, so two at once would publish the same number.
+# "queue: max" keeps waiting releases; the default would cancel all but the newest. Test builds and Sparkle releases
+# run independently, so a Sparkle release that waits for approval does not hold up a DMG release.
+concurrency:
+  group: ${{ inputs.publish && !inputs.sparkle && 'dmg-release' || github.run_id }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   build:
     runs-on: macos-26
@@ -170,6 +178,15 @@ jobs:
             dist/SideClick-${{ inputs.version }}.dmg.sha256
             dist/appcast.xml
           generate_release_notes: true
+
+      # A maintainer may have published a Sparkle draft since the check above. Releases made with the workflow token
+      # do not start update-feed-check.yml, so check here.
+      - name: Check the update feed after publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
+          GITHUB_REPO: ${{ github.event.repository.name }}
+        run: ./Scripts/update_feed.sh check
 
   sign-sparkle:
     needs: build

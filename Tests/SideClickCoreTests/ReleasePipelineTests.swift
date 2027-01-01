@@ -62,6 +62,10 @@ struct ReleasePipelineTests {
         var keptFeed: Data? { try? Data(contentsOf: output.appendingPathComponent("appcast.xml")) }
 
         func run(_ script: String, _ arguments: String..., environment: [String: String] = [:]) throws -> Result {
+            try run(script, arguments, environment: environment)
+        }
+
+        func run(_ script: String, _ arguments: [String], environment: [String: String] = [:]) throws -> Result {
             var values = ProcessInfo.processInfo.environment
             for name in ["SIDECLICK_SPARKLE", "SPARKLE_PUBLIC_ED_KEY", "SIGN_IDENTITY", "REQUIRE_PRODUCTION_CONFIG", "BUILD_NUMBER",
                          "VERSION", "GITHUB_OWNER", "GITHUB_REPO", "GITHUB_ACTIONS"] { values[name] = nil }
@@ -183,6 +187,36 @@ struct ReleasePipelineTests {
         #expect(try GitHub([manual, beta], latest: "v2.5.0").run("update_feed.sh", "check").status == 0)
     }
 
+    @Test func losingTheOnlyFeedOrItsZipIsNotMistakenForNeverHavingHadOne() throws {
+        for (lost, hint) in [("appcast.xml", "lost its appcast.xml"), ("SideClick-2.4.0.zip", "update zip it offers is gone")] {
+            var damaged = Self.sparkle
+            damaged.assets.removeAll { $0 == lost }
+            let gitHub = try GitHub([damaged, Self.beforeSparkle], latest: "v2.4.0")
+            for arguments in [["keep", gitHub.output.path], ["guard", "2.5.0", gitHub.output.path], ["check"]] {
+                let result = try gitHub.run("update_feed.sh", arguments)
+                #expect(result.status != 0 && result.output.contains(hint), "\(lost), \(arguments[0]): \(result.output)")
+            }
+        }
+    }
+
+    @Test func outdatedFeedOnALaterDmgReleaseIsReportedAndNotCarriedOn() throws {
+        // v2.5.0 was published just after Sparkle v2.4.0, but still carries the feed of v2.3.9.
+        let old = Release(tag: "v2.3.9", date: "2027-01-15T00:00:00Z", assets: ["SideClick-2.3.9.zip", "appcast.xml"])
+        let stale = Release(tag: "v2.5.0", date: "2027-02-01T00:00:05Z", assets: ["SideClick-2.5.0.dmg", "appcast.xml"])
+        let gitHub = try GitHub([stale, Self.sparkle, old], latest: "v2.5.0")
+        let feed = try addSignedUpdate(to: gitHub)
+        try gitHub.write(Data("older".utf8), "v2.3.9/appcast.xml")
+        try gitHub.write(Data("older".utf8), "v2.5.0/appcast.xml")
+        let check = try gitHub.run("update_feed.sh", "check")
+        #expect(check.status != 0 && check.output.contains("does not carry the feed of v2.4.0"), "\(check.output)")
+
+        let keep = try gitHub.run("update_feed.sh", "keep", gitHub.output.path)
+        #expect(keep.status == 0, "\(keep.output)")
+        #expect(gitHub.keptFeed == feed)
+        try gitHub.write(feed, "v2.5.0/appcast.xml")
+        #expect(try gitHub.run("update_feed.sh", "check").status == 0)
+    }
+
     @Test func unreachableGitHubStopsEveryCheck() throws {
         let gitHub = try GitHub([])
         try gitHub.stub("gh", "exit 1")
@@ -212,6 +246,51 @@ struct ReleasePipelineTests {
         }
         // A DMG release needs no key, certificate or other setup.
         #expect(try gitHub.run("build_app.sh").output.contains("BUILD-STARTED"))
+    }
+
+    // MARK: - Prepared Sparkle output
+
+    /// Writes a small stand-in for prepared Sparkle output, recorded by the script's own functions.
+    private func prepareOutput(in gitHub: GitHub, bundleID: String) throws -> URL {
+        let script = Self.root.appendingPathComponent("Scripts/prepare_sparkle.sh").path
+        let lock = Self.root.appendingPathComponent("Dependencies/Sparkle/sparkle.lock").path
+        let output = gitHub.folder.appendingPathComponent("artifacts")
+        let made = try Self.launch("/bin/bash", ["-euc", """
+        eval "$(sed -n '/^manifest() {/,/^}/p; /^layout() {/,/^}/p' "$1")"
+        mkdir -p "$3/Tools" "$3/Versions/B"
+        echo tool > "$3/Tools/Autoupdate"; chmod 755 "$3/Tools/Autoupdate"
+        ln -s B "$3/Versions/Current"
+        printf 'HOST_BUNDLE_ID=%s\nRECIPE=%s\n' "$4" "$({ cat "$2" "$1"; echo "$4"; } | shasum -a 256 | cut -d' ' -f1)" > "$3/BUILD-INFO"
+        layout "$3" > "$3.layout"; mv "$3.layout" "$3/LAYOUT"
+        manifest "$3" > "$3.manifest"; mv "$3.manifest" "$3/MANIFEST.sha256"
+        """, "prepare", script, lock, output.path, bundleID])
+        try #require(made.status == 0, "\(made.output)")
+        return output
+    }
+
+    @Test func preparedSparkleWithLostPermissionsOrLinksIsNotReused() throws {
+        for damage in ["chmod 644 Tools/Autoupdate", "rm Versions/Current", "ln -sfn A Versions/Current", "echo x >> Tools/Autoupdate"] {
+            let gitHub = try GitHub([])
+            let output = try prepareOutput(in: gitHub, bundleID: "test.sideclick")
+            func check() throws -> Result {
+                try gitHub.run("prepare_sparkle.sh", "--check", "--bundle-id", "test.sideclick", "--output", output.path)
+            }
+            let intact = try check()
+            #expect(intact.status == 0, "\(intact.output)")
+            try #require(try Self.launch("/bin/bash", ["-c", "cd \"$1\" && \(damage)", "damage", output.path]).status == 0)
+            #expect(try check().status != 0, "\(damage)")
+        }
+    }
+
+    @Test func stagingComparesTheBundleIdentifierLiterally() throws {
+        let gitHub = try GitHub([])
+        let output = try prepareOutput(in: gitHub, bundleID: "testXsideclick")
+        let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "test.sideclick"], format: .xml, options: 0)
+        try gitHub.write(info, "Test.app/Contents/Info.plist")
+        try gitHub.write(Data("staged".utf8), "Test.app/Contents/MacOS/Autoupdate")
+        let result = try gitHub.run("stage_sparkle.sh", gitHub.folder.appendingPathComponent("Test.app").path, output.path)
+        #expect(result.status != 0 && result.output.contains("another bundle identifier"), "\(result.output)")
+        #expect(try Data(contentsOf: gitHub.folder.appendingPathComponent("Test.app/Contents/MacOS/Autoupdate")) == Data("staged".utf8))
     }
 
     @Test func onlyDmgReleasesRaiseTheBuildNumberThemselves() throws {

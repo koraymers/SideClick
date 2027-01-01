@@ -27,14 +27,14 @@ SparkleStatic.xcframework   static library and headers (arm64)
 Tools/                      Autoupdate, Updater.app
 Resources/                  interface files and 8 languages
 bin/                        sign_update, generate_appcast, generate_keys (release use only, never shipped)
-LICENSE  BUILD-INFO  MANIFEST.sha256
+LICENSE  BUILD-INFO  LAYOUT  MANIFEST.sha256
 ```
 
 ## Integrity
 
 - `Dependencies/Sparkle/sparkle.lock` pins the commit and a SHA-256 over every source file. Both are checked before and after the build; a mismatch stops it.
 - Sparkle's own lock file pins its one dependency, `swift-argument-parser`. Only the tools in `bin/` use it.
-- `MANIFEST.sha256` detects output that changed after the build. It is created locally, so it shows accidental changes or a damaged cache. It is **not** proof of origin.
+- `MANIFEST.sha256` detects output that changed after the build, and `LAYOUT` detects lost executable permissions and changed links. Both are created locally, so they show accidental changes or a damaged cache. They are **not** proof of origin.
 - `BUILD-INFO` records the commit, recipe and Xcode version. Changing the lock file or the script triggers a rebuild.
 - Repeated builds on one machine with Xcode 27.3 produced bit-identical executables and library. A compiled interface file (`.nib`) can differ between builds, and other Xcode versions may change any file, so do not compare `MANIFEST.sha256` between machines.
 

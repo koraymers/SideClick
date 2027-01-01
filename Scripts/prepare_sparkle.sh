@@ -45,10 +45,16 @@ RECIPE="$( { cat "${DEP_DIR}/sparkle.lock" "${BASH_SOURCE[0]}"; echo "${BUNDLE_I
 manifest() { # dir
     (cd "$1" && find . -type f ! -name MANIFEST.sha256 -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256)
 }
+# What the manifest cannot see: which files are executable, and where the framework's symbolic links point.
+layout() { # dir
+    (cd "$1" && { find . -type f -perm -u+x -exec printf 'executable %s\n' {} +
+        find . -type l -exec stat -f 'link %N -> %Y' {} +; } | LC_ALL=C sort)
+}
 is_current() {
     [[ -f "${OUT_DIR}/MANIFEST.sha256" && -f "${OUT_DIR}/BUILD-INFO" ]] || { echo "not prepared"; return 1; }
     grep -qx "RECIPE=${RECIPE}" "${OUT_DIR}/BUILD-INFO" || { echo "out of date (lock file or recipe changed)"; return 1; }
     diff <(manifest "${OUT_DIR}") "${OUT_DIR}/MANIFEST.sha256" >/dev/null || { echo "modified after it was built"; return 1; }
+    diff <(layout "${OUT_DIR}") "${OUT_DIR}/LAYOUT" >/dev/null || { echo "damaged (executable permissions or links changed)"; return 1; }
 }
 
 if REASON="$(is_current)"; then
@@ -148,6 +154,8 @@ HOST_BUNDLE_ID=${BUNDLE_ID}
 RECIPE=${RECIPE}
 XCODE=${XCODE_VERSION}
 INFO
+layout "${STAGE}" > "${WORK_DIR}/LAYOUT"
+mv "${WORK_DIR}/LAYOUT" "${STAGE}/LAYOUT"
 manifest "${STAGE}" > "${WORK_DIR}/MANIFEST.sha256"
 mv "${WORK_DIR}/MANIFEST.sha256" "${STAGE}/MANIFEST.sha256"
 

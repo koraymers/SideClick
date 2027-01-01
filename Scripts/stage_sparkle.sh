@@ -16,7 +16,7 @@ else
 fi
 
 APP_ID="$(plutil -extract CFBundleIdentifier raw "${CONTENTS}/Info.plist")"
-grep -qx "HOST_BUNDLE_ID=${APP_ID}" "${ARTIFACTS}/BUILD-INFO" || die "Sparkle was built for another bundle identifier than ${APP_ID}"
+grep -Fqx -- "HOST_BUNDLE_ID=${APP_ID}" "${ARTIFACTS}/BUILD-INFO" || die "Sparkle was built for another bundle identifier than ${APP_ID}"
 
 mkdir -p "${CONTENTS}/Resources/Licenses"
 rm -rf "${CONTENTS}/MacOS/Autoupdate" "${CONTENTS}/MacOS/Updater.app"
