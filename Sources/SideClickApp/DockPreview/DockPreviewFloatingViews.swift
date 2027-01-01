@@ -54,9 +54,11 @@ struct DockGlassShell<Content: View>: View {
                             shape.fill(solidFill.opacity(backgroundOpacity))
                         } else {
                             // Always-active behind-window blur (SwiftUI materials go flat inside non-activating panels).
-                            DockVisualEffectBlur(
+                            SCVisualEffectView(
                                 material: backgroundStyle == .frosted ? .popover : .hudWindow,
-                                isDark: isDark
+                                blendingMode: .behindWindow,
+                                state: .active,
+                                appearanceName: isDark ? .vibrantDark : .vibrantLight
                             )
                             .opacity(backgroundOpacity)
                             if backgroundStyle == .liquidGlass {
@@ -105,26 +107,6 @@ struct DockGlassShell<Content: View>: View {
             }
             .padding(reserveOuterShadowMargin ? 16 : 0)
             .environment(\.colorScheme, effectiveScheme)
-    }
-}
-
-/// Behind-window blur that stays active even in non-activating panels.
-struct DockVisualEffectBlur: NSViewRepresentable {
-    let material: NSVisualEffectView.Material
-    let isDark: Bool
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.blendingMode = .behindWindow
-        v.state = .active
-        v.material = material
-        v.appearance = NSAppearance(named: isDark ? .vibrantDark : .vibrantLight)
-        return v
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.appearance = NSAppearance(named: isDark ? .vibrantDark : .vibrantLight)
     }
 }
 

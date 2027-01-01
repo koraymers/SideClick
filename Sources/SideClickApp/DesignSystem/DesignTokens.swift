@@ -10,7 +10,6 @@ public struct SideClickTokens: Sendable {
     public let onAccent: Color
     public let accentSoft: Color
     public let accentBorder: Color
-    public let accentGlow: Color
 
     public let textPrimary: Color
     public let textSecondary: Color
@@ -83,34 +82,14 @@ public struct SideClickTokens: Sendable {
         public static let wheelOpen = Animation.spring(response: 0.18, dampingFraction: 1.0)
         public static let wheelSliceHover = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: wheelSliceHoverDuration)
         public static let hotspotPulse = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: hotspotPulseDuration)
-        public static let osdEnter = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: osdEnterDuration)
-        public static let osdExit = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: osdExitDuration)
         public static let tabIndicator = Animation.spring(response: 0.22, dampingFraction: 1.0)
 
-        // Dock Preview, Native Cmd+Tab Strip, Active Indicator, Window Snap & Lyrics Drawer
-        public static let dockPopoverEnterDuration: Double = 0.14
+        // Dock Preview, Native Cmd+Tab Strip & Lyrics Drawer
         public static let dockPopoverMorphDuration: Double = 0.16
-        public static let dockPopoverExitDuration: Double = 0.12
-        public static let cmdTabStripEnterDuration: Double = 0.09
         public static let cmdTabStripExitDuration: Double = 0.09
-        public static let dockIndicatorGlideDuration: Double = 0.18
-        public static let dockIndicatorRevealDuration: Double = 0.12
-        public static let snapGhostEnterDuration: Double = 0.11
-        public static let snapGhostMorphDuration: Double = 0.13
-        public static let snapGhostExitDuration: Double = 0.10
         public static let lyricsDrawerExpandDuration: Double = 0.15
         public static let lyricsDrawerCollapseDuration: Double = 0.12
 
-        public static let dockPopoverEnter = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: dockPopoverEnterDuration)
-        public static let dockPopoverMorph = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: dockPopoverMorphDuration)
-        public static let dockPopoverExit = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: dockPopoverExitDuration)
-        public static let cmdTabStripEnter = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: cmdTabStripEnterDuration)
-        public static let cmdTabStripExit = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: cmdTabStripExitDuration)
-        public static let dockIndicatorGlide = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: dockIndicatorGlideDuration)
-        public static let dockIndicatorReveal = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: dockIndicatorRevealDuration)
-        public static let snapGhostEnter = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: snapGhostEnterDuration)
-        public static let snapGhostMorph = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: snapGhostMorphDuration)
-        public static let snapGhostExit = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: snapGhostExitDuration)
         public static let lyricsDrawerExpand = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: lyricsDrawerExpandDuration)
         public static let lyricsDrawerCollapse = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: lyricsDrawerCollapseDuration)
 
@@ -207,7 +186,6 @@ public struct SideClickTokens: Sendable {
             onAccent: onAccent,
             accentSoft: accent.opacity(dark ? (highContrast ? 0.24 : 0.16) : (highContrast ? 0.14 : 0.08)),
             accentBorder: accent.opacity(dark ? (highContrast ? 0.72 : 0.45) : (highContrast ? 0.56 : 0.34)),
-            accentGlow: accent.opacity(dark ? 0.30 : 0.20),
             textPrimary: textPrimary,
             textSecondary: textSecondary,
             textMuted: textMuted,

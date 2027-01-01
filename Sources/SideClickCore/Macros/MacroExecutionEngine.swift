@@ -86,7 +86,10 @@ public struct SystemMacroStepPerformer: MacroStepPerformer {
                 if Task.isCancelled || secureInputChecker() {
                     return
                 }
-                let end = min(offset + Self.unicodeChunkSize, utf16Units.count)
+                var end = min(offset + Self.unicodeChunkSize, utf16Units.count)
+                if end < utf16Units.count && UTF16.isLeadSurrogate(utf16Units[end - 1]) && end > offset + 1 {
+                    end -= 1
+                }
                 let slice = Array(utf16Units[offset..<end])
                 postUnicodeSlice(slice, source: source)
                 offset = end

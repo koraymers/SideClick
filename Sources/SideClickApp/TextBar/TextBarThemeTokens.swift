@@ -259,27 +259,6 @@ public struct TextBarThemeTokens: Sendable {
     }
 }
 
-/// Visual effect blur wrapper safe for macOS 13+.
-struct TextBarVisualEffectView: NSViewRepresentable {
-    var material: NSVisualEffectView.Material = .popover
-    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
-    var state: NSVisualEffectView.State = .active
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = blendingMode
-        view.state = state
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = blendingMode
-        nsView.state = state
-    }
-}
-
 /// Helper to turn `#RRGGBB` into SwiftUI `Color`.
 extension Color {
     static func fromHex(_ hex: String) -> Color? {

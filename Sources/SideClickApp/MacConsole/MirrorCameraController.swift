@@ -20,7 +20,6 @@ public final class MirrorCameraController: ObservableObject {
 
     public let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "com.sideclick.mirror-camera", qos: .userInitiated)
-    private var configuredInput: AVCaptureDeviceInput?
     private var sessionToken: UInt64 = 0
     private var ownerSurface: MirrorSurface? = nil
 
@@ -92,7 +91,8 @@ public final class MirrorCameraController: ObservableObject {
 
     private func startSession(token: UInt64) {
         let sess = session
-        sessionQueue.async { [weak self] in
+        let queue = sessionQueue
+        queue.async { [weak self] in
             let camera = AVCaptureDevice.default(for: .video)
             guard let camera else {
                 Task { @MainActor [weak self] in
@@ -130,7 +130,9 @@ public final class MirrorCameraController: ObservableObject {
 
             Task { @MainActor [weak self] in
                 guard let self else {
-                    sess.stopRunning()
+                    queue.async {
+                        if sess.isRunning { sess.stopRunning() }
+                    }
                     return
                 }
                 guard self.sessionToken == token, self.isStarting else {

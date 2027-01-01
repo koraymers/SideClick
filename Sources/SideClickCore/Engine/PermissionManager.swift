@@ -89,22 +89,6 @@ public enum PermissionManager {
     public static let filesAndFoldersDestination = SystemSettingsDestination.privacy(anchor: .privacyFilesAndFolders)
     public static let automationDestination = SystemSettingsDestination.privacy(anchor: .privacyAutomation)
 
-    public static func openAccessibilitySettings() {
-        openDestination(accessibilityDestination)
-    }
-
-    public static func openInputMonitoringSettings() {
-        openDestination(inputMonitoringDestination)
-    }
-
-    public static func openFilesAndFoldersSettings() {
-        openDestination(filesAndFoldersDestination)
-    }
-
-    public static func openAutomationSettings() {
-        openDestination(automationDestination)
-    }
-
     /// Kullanıcı Giriş İzleme listesinde SideClick'i göremezse .app paketini Finder'da vurgular.
     public static func revealAppInFinder() {
         let appURL = Bundle.main.bundleURL
@@ -134,9 +118,5 @@ public enum PermissionManager {
         }
         CFMachPortInvalidate(tap)
         return true
-    }
-
-    private static func openDestination(_ destination: SystemSettingsDestination) {
-        NSWorkspace.shared.open(destination.url)
     }
 }

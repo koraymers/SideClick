@@ -63,17 +63,20 @@ public final class CmdTabWindowCatalogService: Sendable {
         }
 
         let spacesByWindowID = bridge.spacesForWindows(allCGWindowIDs)
-        let screenFrames: [(CGDirectDisplayID, CGRect)] = NSScreen.screens.compactMap { screen in
+        let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? 0
+        let screenFramesQuartz: [(CGDirectDisplayID, CGRect)] = NSScreen.screens.compactMap { screen in
             guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else {
                 return nil
             }
-            return (id, screen.frame)
+            let f = screen.frame
+            let quartzFrame = CGRect(x: f.origin.x, y: primaryMaxY - f.maxY, width: f.width, height: f.height)
+            return (id, quartzFrame)
         }
 
         func screenIDForBounds(_ bounds: CGRect) -> CGDirectDisplayID? {
-            guard !screenFrames.isEmpty else { return activeScreenID }
+            guard !screenFramesQuartz.isEmpty else { return activeScreenID }
             let center = CGPoint(x: bounds.midX, y: bounds.midY)
-            for (id, frame) in screenFrames where frame.contains(center) {
+            for (id, frame) in screenFramesQuartz where frame.contains(center) {
                 return id
             }
             return activeScreenID

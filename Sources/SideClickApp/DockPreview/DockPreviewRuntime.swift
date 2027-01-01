@@ -26,11 +26,12 @@ public final class DockPreviewRuntime: ObservableObject {
 
     private var configProvider: (() -> AppConfig)?
     private var hoverDelayTask: Task<Void, Never>?
+    private var previewFetchTask: Task<Void, Never>?
+    private var previewFetchGeneration: UInt64 = 0
     private var thumbnailTask: Task<Void, Never>?
     private var peekTask: Task<Void, Never>?
     private var activeHoverBundleID: String?
     private var activeFolderURL: URL?
-    private var activeFolderRootURL: URL?
     private var folderNavStack: [(url: URL, title: String)] = []
     private var activeFolderSort: DockFolderSortBy = .modified
     private var activeFolderAscending: Bool = false
@@ -67,7 +68,6 @@ public final class DockPreviewRuntime: ObservableObject {
             self?.isCapturingThumbnails = false
             self?.activeHoverBundleID = nil
             self?.activeFolderURL = nil
-            self?.activeFolderRootURL = nil
             self?.folderNavStack.removeAll()
             self?.mediaService.stopLivePolling()
             self?.thumbnailTask?.cancel()
@@ -131,6 +131,9 @@ public final class DockPreviewRuntime: ObservableObject {
         if !active {
             hoverDelayTask?.cancel()
             hoverDelayTask = nil
+            previewFetchTask?.cancel()
+            previewFetchTask = nil
+            previewFetchGeneration &+= 1
             panelController.dismiss(animated: false)
             isPopoverVisible = false
         }
@@ -148,6 +151,9 @@ public final class DockPreviewRuntime: ObservableObject {
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver); self.sleepObserver = nil }
         if let lockObserver { DistributedNotificationCenter.default().removeObserver(lockObserver); self.lockObserver = nil }
         hoverDelayTask?.cancel()
+        previewFetchTask?.cancel()
+        previewFetchTask = nil
+        previewFetchGeneration &+= 1
         thumbnailTask?.cancel()
         peekTask?.cancel()
         axService.stopAll()
@@ -328,6 +334,9 @@ public final class DockPreviewRuntime: ObservableObject {
         let isMusic = (bundleID == DockMediaPlayerApp.appleMusic.rawValue && dCfg.mediaWidget.showAppleMusic)
         let isSpotify = (bundleID == DockMediaPlayerApp.spotify.rawValue && dCfg.mediaWidget.showSpotify)
         if dCfg.mediaWidget.isEnabled && (isMusic || isSpotify) {
+            previewFetchTask?.cancel()
+            previewFetchTask = nil
+            previewFetchGeneration &+= 1
             let player: DockMediaPlayerApp = isMusic ? .appleMusic : .spotify
             mediaService.startLivePolling(player: player)
             mediaService.refreshArtwork(player: player)
@@ -370,6 +379,9 @@ public final class DockPreviewRuntime: ObservableObject {
 
         // Special Widget: Calendar Agenda for Apple Calendar
         if dCfg.calendarWidget.isEnabled && bundleID == "com.apple.iCal" {
+            previewFetchTask?.cancel()
+            previewFetchTask = nil
+            previewFetchGeneration &+= 1
             calendarService.fetchTodayEvents(config: dCfg.calendarWidget)
             calendarAuthStatus = calendarService.authStatus
             let calView = DockCalendarPopoverView(
@@ -393,7 +405,10 @@ public final class DockPreviewRuntime: ObservableObject {
                 content: AnyView(calView),
                 anchorRect: iconFrame,
                 dockEdge: dockEdge,
-                dismissDelayMs: dCfg.hover.dismissDelayMs
+                dismissDelayMs: dCfg.hover.dismissDelayMs,
+                windowBufferPx: dCfg.hover.windowBufferPx,
+                fadeOutDurationMs: dCfg.hover.fadeOutDurationMs,
+                preventReappearDuringFadeOut: dCfg.hover.preventReappearDuringFadeOut
             )
             return
         }
@@ -401,11 +416,17 @@ public final class DockPreviewRuntime: ObservableObject {
         // Standard Window Previews
         let catalog = catalogService
         let hoveredScreenFrame: CGRect? = NSScreen.screens.first(where: { $0.frame.intersects(iconFrame) })?.frame
-        Task { @MainActor [weak self] in
+        previewFetchTask?.cancel()
+        previewFetchGeneration &+= 1
+        let fetchGen = previewFetchGeneration
+        previewFetchTask = Task { @MainActor [weak self] in
             let snapshot = await Task.detached(priority: .userInitiated) {
                 catalog.fetchSnapshot(mruBundleOrder: [bundleID], activeBundleID: bundleID, includeOwnWindow: true)
             }.value
-            guard let self, let liveCfg = self.configProvider?() else { return }
+            guard let self,
+                  !Task.isCancelled,
+                  self.previewFetchGeneration == fetchGen,
+                  let liveCfg = self.configProvider?() else { return }
             let filtered = DockPreviewGeometryEngine.filterDockWindows(
                 snapshot.items,
                 bundleID: bundleID,
@@ -456,13 +477,15 @@ public final class DockPreviewRuntime: ObservableObject {
             guard hasRec, needsCapture else { return }
             self.thumbnailTask?.cancel()
             self.thumbnailTask = Task { @MainActor [weak self] in
-                for idx in models.indices {
-                    let wid = models[idx].item.windowID
+                for model in models {
+                    let wid = model.item.windowID
                     guard !Task.isCancelled, wid != 0 else { continue }
                     if let img = await CmdTabThumbnailCaptureService.shared.captureThumbnail(windowID: wid, maxDimension: 380),
-                       let self, self.activeHoverBundleID == bundleID, idx < self.activeItems.count,
-                       self.activeItems[idx].item.windowID == wid {
-                        self.activeItems[idx] = CmdTabOverlayItemModel(item: self.activeItems[idx].item, appIcon: icon, thumbnail: img)
+                       let self,
+                       self.activeHoverBundleID == bundleID,
+                       let liveIdx = self.activeItems.firstIndex(where: { $0.item.windowID == wid }) {
+                        let current = self.activeItems[liveIdx]
+                        self.activeItems[liveIdx] = CmdTabOverlayItemModel(item: current.item, appIcon: icon, thumbnail: img)
                         let updated = self.makeWindowPopoverView(
                             appName: appName,
                             appIcon: icon,
@@ -494,7 +517,6 @@ public final class DockPreviewRuntime: ObservableObject {
 
     private func presentFolderPreview(url: URL, title: String, iconFrame: CGRect, dockEdge: DockEdge) {
         guard let config = configProvider?(), config.dockPreview.folderPop.isEnabled else { return }
-        activeFolderRootURL = url
         activeFolderURL = url
         folderNavStack = [(url: url, title: title)]
         activeFolderSort = config.dockPreview.folderPop.defaultSort
@@ -553,7 +575,10 @@ public final class DockPreviewRuntime: ObservableObject {
                     content: AnyView(view),
                     anchorRect: iconFrame,
                     dockEdge: dockEdge,
-                    dismissDelayMs: liveCfg.dockPreview.hover.dismissDelayMs
+                    dismissDelayMs: liveCfg.dockPreview.hover.dismissDelayMs,
+                    windowBufferPx: liveCfg.dockPreview.hover.windowBufferPx,
+                    fadeOutDurationMs: liveCfg.dockPreview.hover.fadeOutDurationMs,
+                    preventReappearDuringFadeOut: liveCfg.dockPreview.hover.preventReappearDuringFadeOut
                 )
             } else {
                 self.panelController.updateContentOnly(AnyView(view))

@@ -115,7 +115,8 @@ public enum ProtectionFileAccess {
             panel.message = ProtectionIndicatorStrings.text(.accessLiveActivitySettingsDesc)
         }
 
-        guard panel.runModal() == .OK,
+        let modalResponse = withExtendedLifetime(delegate) { panel.runModal() }
+        guard modalResponse == .OK,
               let picked = panel.url?.standardizedFileURL,
               picked.path == target.path else {
             return false
@@ -379,7 +380,7 @@ public final class ProtectionOverrideRuntime: ObservableObject {
     private var kvoObserver: DisplayInUseStateObserver?
     private var lastSeenClientIDs: Set<String>?
     private var eventTapNotifyToken: Int32 = NOTIFY_TOKEN_INVALID
-    private var workspaceObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
     private final class TimerBox: @unchecked Sendable {
         private let lock = NSLock()
         private var timer: Timer?
@@ -398,7 +399,7 @@ public final class ProtectionOverrideRuntime: ObservableObject {
     }
 
     private let verifyTimer = TimerBox()
-    private var pendingEventWork: [DispatchWorkItem] = []
+    nonisolated(unsafe) private var pendingEventWork: [DispatchWorkItem] = []
 
     private var isMonitoring: Bool = false
     private var wasEnabled: Bool = false
@@ -418,10 +419,10 @@ public final class ProtectionOverrideRuntime: ObservableObject {
     private var lastBlindFlipFinished: Date = .distantPast
     private var lastConnectedAgent: pid_t?
     private var connectedAgent: pid_t?
-    private var replacementRetry: Task<Void, Never>?
+    nonisolated(unsafe) private var replacementRetry: Task<Void, Never>?
 
     private var blindFlipPending: BlindFlipTrigger?
-    private var blindFlipWork: DispatchWorkItem?
+    nonisolated(unsafe) private var blindFlipWork: DispatchWorkItem?
     private var flipSettling: Bool = false
     private var flipSawLogSignal: Bool = false
 
@@ -443,6 +444,12 @@ public final class ProtectionOverrideRuntime: ObservableObject {
         if eventTapNotifyToken != NOTIFY_TOKEN_INVALID {
             notify_cancel(eventTapNotifyToken)
         }
+        for obs in workspaceObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(obs)
+        }
+        replacementRetry?.cancel()
+        pendingEventWork.forEach { $0.cancel() }
+        blindFlipWork?.cancel()
         kvoObserver?.invalidate()
         verifyTimer.invalidate()
     }
@@ -534,10 +541,6 @@ public final class ProtectionOverrideRuntime: ObservableObject {
         if config.isEnabled && controlCenterAccess && preferencesAccess && isSystemAPIAvailable {
             sync(config: config, isPaused: false)
         }
-    }
-
-    public func applyConfig(_ config: ProtectionIndicatorConfig) {
-        sync(config: config, isPaused: false)
     }
 
     /// Manual "Try Again" trigger: restarts `MenuBarAgent` if hiding is active, otherwise re-applies state.
@@ -969,7 +972,7 @@ public final class ProtectionOverrideRuntime: ObservableObject {
             return
         }
         evaluatingUntrusted = true
-        let trustedSet = Set(lastConfig.trustedClientIDs)
+        let trustedSet = Set(lastConfig.trustedClientIDs.map(ProtectionTrustEvaluator.normalizeIdentityKey))
         workQueue.async { [weak self] in
             let clients = Self.readDetectedClients()
             let tapOwners = Set(Self.activeModifyingTapBundleIDs())
@@ -1905,8 +1908,18 @@ public final class ProtectionOverrideRuntime: ObservableObject {
         let defaults = UserDefaults.standard
         var storedLastUsed = (defaults.dictionary(forKey: lastUsedBackupKey) as? [String: Date]) ?? [:]
         var changed = false
+        let cutoff = Date().addingTimeInterval(-30 * 24 * 3600)
+        for (id, date) in storedLastUsed where date < cutoff {
+            storedLastUsed.removeValue(forKey: id)
+            changed = true
+        }
         for (id, date) in seen where date > (storedLastUsed[id] ?? .distantPast).addingTimeInterval(30) {
             storedLastUsed[id] = date
+            changed = true
+        }
+        if storedLastUsed.count > ProtectionIndicatorConfig.maxTrustedClients {
+            let keep = storedLastUsed.sorted { $0.value > $1.value }.prefix(ProtectionIndicatorConfig.maxTrustedClients)
+            storedLastUsed = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
             changed = true
         }
         if changed {

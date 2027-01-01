@@ -28,9 +28,6 @@ public final class CmdTabSkyLightBridge: @unchecked Sendable {
     private typealias CGSCopyManagedDisplaySpacesFn = @convention(c) (UInt32) -> CFArray?
     private typealias CGSManagedDisplayGetCurrentSpaceFn = @convention(c) (UInt32, CFString) -> UInt64
     private typealias CGSCopySpacesForWindowsFn = @convention(c) (UInt32, Int, CFArray) -> CFArray?
-    private typealias CGSCopyWindowsWithOptionsAndTagsFn = @convention(c) (
-        UInt32, Int, CFArray, Int, UnsafeMutablePointer<Int>, UnsafeMutablePointer<Int>
-    ) -> CFArray?
     private typealias CGSSetSymbolicHotKeyEnabledFn = @convention(c) (Int, Bool) -> CGError
     private typealias CGSIsSymbolicHotKeyEnabledFn = @convention(c) (Int) -> Bool
     private typealias CGSHWCaptureWindowListFn = @convention(c) (
@@ -54,7 +51,6 @@ public final class CmdTabSkyLightBridge: @unchecked Sendable {
     private let copyManagedDisplaySpacesFn: CGSCopyManagedDisplaySpacesFn?
     private let getCurrentSpaceFn: CGSManagedDisplayGetCurrentSpaceFn?
     private let copySpacesForWindowsFn: CGSCopySpacesForWindowsFn?
-    private let copyWindowsWithOptionsAndTagsFn: CGSCopyWindowsWithOptionsAndTagsFn?
     private let setSymbolicHotKeyEnabledFn: CGSSetSymbolicHotKeyEnabledFn?
     private let isSymbolicHotKeyEnabledFn: CGSIsSymbolicHotKeyEnabledFn?
     private let hwCaptureWindowListFn: CGSHWCaptureWindowListFn?
@@ -77,7 +73,6 @@ public final class CmdTabSkyLightBridge: @unchecked Sendable {
         self.copyManagedDisplaySpacesFn = load(skyLight, "CGSCopyManagedDisplaySpaces", as: CGSCopyManagedDisplaySpacesFn.self)
         self.getCurrentSpaceFn = load(skyLight, "CGSManagedDisplayGetCurrentSpace", as: CGSManagedDisplayGetCurrentSpaceFn.self)
         self.copySpacesForWindowsFn = load(skyLight, "CGSCopySpacesForWindows", as: CGSCopySpacesForWindowsFn.self)
-        self.copyWindowsWithOptionsAndTagsFn = load(skyLight, "CGSCopyWindowsWithOptionsAndTags", as: CGSCopyWindowsWithOptionsAndTagsFn.self)
         self.setSymbolicHotKeyEnabledFn = load(skyLight, "CGSSetSymbolicHotKeyEnabled", as: CGSSetSymbolicHotKeyEnabledFn.self)
         self.isSymbolicHotKeyEnabledFn = load(skyLight, "CGSIsSymbolicHotKeyEnabled", as: CGSIsSymbolicHotKeyEnabledFn.self)
         self.hwCaptureWindowListFn = load(skyLight, "CGSHWCaptureWindowList", as: CGSHWCaptureWindowListFn.self)
@@ -167,23 +162,6 @@ public final class CmdTabSkyLightBridge: @unchecked Sendable {
             }
         }
         return result
-    }
-
-    public func allSpaceWindowIDs(spaces: [UInt64]) -> [CGWindowID] {
-        guard !spaces.isEmpty,
-              let cid = connectionID(),
-              let copyWindows = copyWindowsWithOptionsAndTagsFn else {
-            return []
-        }
-
-        let spaceNumbers = spaces.map { NSNumber(value: $0) } as CFArray
-        var setTags = 0
-        var clearTags = 0
-        // Options 0x7 = include invisible / all-spaces windows across inactive spaces
-        guard let raw = copyWindows(cid, 0, spaceNumbers, 0x7, &setTags, &clearTags) as? [NSNumber] else {
-            return []
-        }
-        return raw.map { CGWindowID($0.uint32Value) }
     }
 
     private static let overrideActiveKey = "SideClick.CmdTab.nativeOverrideActive"

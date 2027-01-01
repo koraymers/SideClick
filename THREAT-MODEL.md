@@ -89,7 +89,7 @@ SideClick is a local-only, native macOS 13+ (Apple Silicon `arm64`) desktop util
   - I16 **Update Channel & Sleep Hygiene:** `UpdateChecker.evaluateCheckPolicy` makes zero network requests when automatic checks are disabled or when Homebrew Cask management is detected. `ClipboardHistoryManager` clears RAM history on `NSWorkspace.screensDidSleepNotification`, `com.apple.screenIsLocked`, and app quit.
 
 ### S6 Indicator Shield — Disbar Integration (`v1.2.0`, Build 20)
-- paths: `Sources/SideClickCore/ProtectionIndicator/**`, `Sources/SideClickApp/Views/ProtectionIndicatorView.swift`
+- paths: `Sources/SideClickCore/ProtectionIndicator/**`, `Sources/SideClickApp/Views/FocusAndShieldWorkspaceView.swift`
 - reached by: P5 (local macOS user, strictly opt-in)
 - invariants:
   - I17 **Zero Side Effects When Disabled:** `ProtectionIndicatorConfig.isEnabled` defaults to `false` on fresh installs and upgrades. While disabled or paused, SideClick spawns zero `/usr/bin/log` or `/usr/bin/defaults` subprocesses, registers zero `notify` listeners, and makes zero writes to `com.apple.universalaccess` or `group.com.apple.controlcenter`.

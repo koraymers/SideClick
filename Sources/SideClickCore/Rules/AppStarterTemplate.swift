@@ -90,10 +90,8 @@ public enum AppStarterTemplateCatalog {
         "video-editors"
     ]
 
-    /// All available starter templates loaded from disk or decoded from built-in JSON fallback.
-    public static var allTemplates: [AppStarterTemplate] {
-        loadTemplates()
-    }
+    /// All available starter templates loaded from disk or decoded from built-in JSON fallback (cached once).
+    public static let allTemplates: [AppStarterTemplate] = loadTemplates()
 
     /// Decodes a single `AppStarterTemplate` JSON payload through `JSONDecoder`.
     public static func decodeTemplate(from data: Data) throws -> AppStarterTemplate {

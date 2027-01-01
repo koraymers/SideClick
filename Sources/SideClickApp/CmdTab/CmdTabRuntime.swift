@@ -832,7 +832,7 @@ public final class CmdTabRuntime: ObservableObject {
             self.refreshPermissions()
             let hasScreenRec = self.screenRecordingStatus == .granted
             let thumbService = CmdTabThumbnailCaptureService.shared
-            var models = appItems.map { item in
+            let models = appItems.map { item in
                 CmdTabOverlayItemModel(
                     item: item,
                     appIcon: self.resolvedIcon(for: item),
@@ -841,7 +841,7 @@ public final class CmdTabRuntime: ObservableObject {
             }
             self.stripModels = models
 
-            @MainActor func makeStripView(_ items: [CmdTabOverlayItemModel]) -> CmdTabEnhancementStripView {
+            @MainActor func makeEnhancementStripView(items: [CmdTabOverlayItemModel]) -> CmdTabEnhancementStripView {
                 CmdTabEnhancementStripView(
                     switcherHeight: switcherFrame.height,
                     cmdTabSize: liveCfg.cmdTab.appearance.size,
@@ -860,7 +860,17 @@ public final class CmdTabRuntime: ObservableObject {
                         Task.detached(priority: .userInitiated) {
                             _ = CmdTabWindowActionExecutor.close(item: item)
                         }
-                        self?.stripModels.removeAll { $0.item.id == item.id }
+                        guard let self else { return }
+                        self.stripModels.removeAll { $0.item.id == item.id }
+                        if self.stripModels.isEmpty {
+                            self.overlayController.dismissEnhancementStrip(animated: false)
+                        } else {
+                            self.overlayController.showEnhancementStrip(
+                                content: AnyView(makeEnhancementStripView(items: self.stripModels)),
+                                switcherFrame: switcherFrame,
+                                position: liveCfg.cmdTab.enhancementStripPosition
+                            )
+                        }
                     },
                     onMinimize: { item in
                         Task.detached(priority: .userInitiated) { _ = CmdTabWindowActionExecutor.toggleMinimize(item: item) }
@@ -876,7 +886,7 @@ public final class CmdTabRuntime: ObservableObject {
             }
 
             self.overlayController.showEnhancementStrip(
-                content: AnyView(makeStripView(models)),
+                content: AnyView(makeEnhancementStripView(items: self.stripModels)),
                 switcherFrame: switcherFrame,
                 position: liveCfg.cmdTab.enhancementStripPosition
             )
@@ -911,9 +921,8 @@ public final class CmdTabRuntime: ObservableObject {
                     if let img, let liveIdx = self.stripModels.firstIndex(where: { $0.item.windowID == wid }) {
                         let current = self.stripModels[liveIdx]
                         self.stripModels[liveIdx] = CmdTabOverlayItemModel(item: current.item, appIcon: current.appIcon, thumbnail: img)
-                        models = self.stripModels
                         self.overlayController.showEnhancementStrip(
-                            content: AnyView(makeStripView(models)),
+                            content: AnyView(makeEnhancementStripView(items: self.stripModels)),
                             switcherFrame: switcherFrame,
                             position: liveCfg.cmdTab.enhancementStripPosition
                         )
@@ -1138,8 +1147,9 @@ public final class CmdTabRuntime: ObservableObject {
             return event
         }
 
+        let installGen = sessionGeneration
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.session.isActive else { return }
+            guard let self, self.session.isActive, self.sessionGeneration == installGen else { return }
             self.activeOutsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, self.isOverlayVisible, !self.isContextMenuOpen else { return }

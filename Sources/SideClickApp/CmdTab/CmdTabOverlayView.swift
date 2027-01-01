@@ -199,7 +199,12 @@ struct CmdTabOverlayView: View {
                         )
                     }
             } else {
-                AltTabFrostedBackdrop(isDark: isDark, cornerRadius: outerCornerRadius)
+                SCVisualEffectView(
+                    material: isDark ? .hudWindow : .popover,
+                    blendingMode: .behindWindow,
+                    state: .active,
+                    appearanceName: isDark ? .vibrantDark : .vibrantLight
+                )
                 .clipShape(shape)
                 .overlay {
                     shape.strokeBorder(
@@ -1273,33 +1278,6 @@ private struct AltTabSearchField: NSViewRepresentable {
     }
 }
 
-// MARK: - Pure Frosted Vibrancy Backdrop
-
-private struct AltTabFrostedBackdrop: NSViewRepresentable {
-    let isDark: Bool
-    let cornerRadius: CGFloat
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.blendingMode = .behindWindow
-        view.state = .active
-        updateAppearance(view)
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        updateAppearance(nsView)
-    }
-
-    private func updateAppearance(_ view: NSVisualEffectView) {
-        view.material = isDark ? .hudWindow : .popover
-        view.appearance = NSAppearance(named: isDark ? .vibrantDark : .vibrantLight)
-        view.wantsLayer = true
-        view.layer?.cornerRadius = cornerRadius
-        view.layer?.cornerCurve = .continuous
-        view.layer?.masksToBounds = true
-    }
-}
 
 // MARK: - Middle-Click Bridge (shared with Dock Preview cards)
 

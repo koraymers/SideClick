@@ -5,12 +5,12 @@ import SwiftUI
 /// Dwell-triggered floating list of stacked windows sharing the same top-left slot.
 @MainActor
 public final class StackBadgeController {
-    private var dwellTimer: Timer?
+    nonisolated(unsafe) private var dwellTimer: Timer?
     private var lastCursor: CGPoint = .zero
     private var lastMoveTime: TimeInterval = 0
     private var didFireForCurrentDwell: Bool = false
     private var panel: NSPanel?
-    private var clickOutsideMonitor: Any?
+    nonisolated(unsafe) private var clickOutsideMonitor: Any?
     private var visibilityState = StackBadgeVisibilityStateMachine()
 
     private var configProvider: () -> WindowManagerConfig
@@ -20,7 +20,8 @@ public final class StackBadgeController {
     }
 
     deinit {
-        MainActor.assumeIsolated { stop() }
+        dwellTimer?.invalidate()
+        if let clickOutsideMonitor { NSEvent.removeMonitor(clickOutsideMonitor) }
     }
 
     public func sync(shouldRun: Bool) {
@@ -89,6 +90,7 @@ public final class StackBadgeController {
             return
         }
 
+        didFireForCurrentDwell = true
         guard let top = WindowAXBridge.windowUnderCursor(appKitPoint: pt) else {
             if panel?.isVisible == true { dismiss() }
             return
@@ -98,8 +100,6 @@ public final class StackBadgeController {
             pt.y <= top.frameAppKit.maxY &&
             pt.y >= top.frameAppKit.maxY - 52
         guard nearTopLeft else { return }
-
-        didFireForCurrentDwell = true
         let stacked = stackedWindows(matching: top, sameSizeOnly: configProvider().stackSameSizeOnly)
         if stacked.count >= 2 {
             showPanel(for: stacked, near: CGPoint(x: top.frameAppKit.minX + 8, y: top.frameAppKit.maxY - 36))
@@ -168,7 +168,7 @@ public final class StackBadgeController {
         }
         .padding(6)
         .background(
-            VisualEffectGlassView(material: .hudWindow, blendingMode: .behindWindow)
+            SCVisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         )
         .overlay(

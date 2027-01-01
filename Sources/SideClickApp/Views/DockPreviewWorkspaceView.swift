@@ -211,19 +211,24 @@ struct DockPreviewWorkspaceView: View {
             Text(DockPreviewStrings.text(.allButtonsDisabledBody))
         }
         .sheet(isPresented: $showAppPickerSheet) {
-            DockPreviewAppPickerSheet(
-                existingBundleIDs: Set(dCfg.filters.excludedBundleIds.map { $0.lowercased() }),
+            SCAppPickerSheet(
+                title: DockPreviewStrings.text(.pickAppButton),
+                searchPlaceholder: CmdTabStrings.text(.searchPlaceholder),
+                apps: appState.discoveredApplicationsForPicker().map {
+                    FrontmostAppInfo(bundleIdentifier: $0.bundleIdentifier, appName: $0.appName, bundlePath: $0.bundlePath)
+                },
+                isLoading: !appState.hasLoadedInstalledApplications,
+                excludedBundleIDs: Set(dCfg.filters.excludedBundleIds.map { $0.lowercased() }),
                 tokens: tokens,
-                onSelect: { bid in
+                onSelect: { app in
+                    guard let bid = app.bundleIdentifier else { return }
                     appState.updateDockPreviewConfig { cfg in
                         cfg.filters.excludedBundleIds.append(bid)
                     }
                     showAppPickerSheet = false
-                },
-                onCancel: {
-                    showAppPickerSheet = false
                 }
             )
+            .task { await appState.refreshInstalledApplications() }
         }
     }
 
@@ -1585,100 +1590,6 @@ private enum DockPreviewSampleArt {
         ctx.rotate(by: .pi / 2)
         ctx.draw(landscape, in: CGRect(x: 0, y: 0, width: height, height: width))
         return ctx.makeImage()
-    }
-}
-
-// MARK: - App Picker Sheet
-
-private struct DockPreviewAppPickerSheet: View {
-    let existingBundleIDs: Set<String>
-    let tokens: SideClickTokens
-    let onSelect: (String) -> Void
-    let onCancel: () -> Void
-
-    @State private var query: String = ""
-    @State private var apps: [DiscoveredAppInfo] = []
-    @State private var isLoading: Bool = true
-
-    private var filtered: [DiscoveredAppInfo] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return apps }
-        return apps.filter { $0.appName.localizedStandardContains(q) || $0.bundleIdentifier.localizedStandardContains(q) }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(DockPreviewStrings.text(.pickAppButton))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(tokens.textPrimary)
-                Spacer()
-                Button(DockPreviewStrings.text(.cancelButton), action: onCancel)
-                    .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
-            }
-
-            TextField(DockPreviewStrings.text(.excludedTitlesPlaceholder), text: $query)
-                .textFieldStyle(.roundedBorder)
-
-            if isLoading {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 160)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(filtered) { entry in
-                            let already = existingBundleIDs.contains(entry.bundleIdentifier.lowercased())
-                            Button {
-                                guard !already else { return }
-                                onSelect(entry.bundleIdentifier)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    SCAppIconBadge(
-                                        displayName: entry.appName,
-                                        bundleIdentifier: entry.bundleIdentifier,
-                                        filePath: entry.bundlePath,
-                                        size: 22
-                                    )
-                                    Text(entry.appName)
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(already ? tokens.textMuted : tokens.textPrimary)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    if already {
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 11, weight: .semibold))
-                                            .foregroundStyle(tokens.accentText)
-                                    }
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 6)
-                                .background(RoundedRectangle(cornerRadius: 7).fill(tokens.surfaceControl.opacity(0.45)))
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(already)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(20)
-        .frame(width: 400, height: 420)
-        .background(tokens.surfaceCanvas)
-        .task {
-            let ownPID = ProcessInfo.processInfo.processIdentifier
-            let running = NSWorkspace.shared.runningApplications
-                .filter { $0.activationPolicy == .regular && $0.processIdentifier != ownPID }
-                .compactMap { app -> FrontmostAppInfo? in
-                    guard let bid = app.bundleIdentifier else { return nil }
-                    return FrontmostAppInfo(bundleIdentifier: bid, appName: app.localizedName ?? bid, bundlePath: app.bundleURL?.path)
-                }
-            let loaded = await Task.detached(priority: .userInitiated) {
-                let installed = InstalledApplicationScanner.scanInstalledApplications()
-                return InstalledApplicationScanner.merge(running: running, installed: installed)
-            }.value
-            apps = loaded
-            isLoading = false
-        }
     }
 }
 

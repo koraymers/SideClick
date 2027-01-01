@@ -19,9 +19,10 @@ public final class LayoutHelperController {
     }
 
     private var panel: HelperPanel?
-    private var clickOutsideMonitor: Any?
-    private var escMonitor: Any?
-    private var thumbTask: Task<Void, Never>?
+    private var hostingView: NSHostingView<LayoutHelperCardGridView>?
+    nonisolated(unsafe) private var clickOutsideMonitor: Any?
+    nonisolated(unsafe) private var escMonitor: Any?
+    nonisolated(unsafe) private var thumbTask: Task<Void, Never>?
     private var sessionGeneration: UInt64 = 0
     private var items: [CandidateItem] = []
     private var targetRegion: CGRect = .zero
@@ -32,7 +33,9 @@ public final class LayoutHelperController {
     public init() {}
 
     deinit {
-        MainActor.assumeIsolated { dismiss() }
+        thumbTask?.cancel()
+        if let clickOutsideMonitor { NSEvent.removeMonitor(clickOutsideMonitor) }
+        if let escMonitor { NSEvent.removeMonitor(escMonitor) }
     }
 
     public func present(
@@ -178,10 +181,19 @@ public final class LayoutHelperController {
                 SideClickPermissionFlowBridge.shared.requestScreenRecording()
             }
         )
-        let hosting = NSHostingView(rootView: view)
-        hosting.frame = CGRect(origin: .zero, size: panel.frame.size)
-        hosting.autoresizingMask = NSView.AutoresizingMask([.width, .height])
-        panel.contentView = hosting
+        if let hostingView {
+            hostingView.rootView = view
+            if panel.contentView !== hostingView {
+                hostingView.frame = CGRect(origin: .zero, size: panel.frame.size)
+                panel.contentView = hostingView
+            }
+        } else {
+            let hosting = NSHostingView(rootView: view)
+            hosting.frame = CGRect(origin: .zero, size: panel.frame.size)
+            hosting.autoresizingMask = NSView.AutoresizingMask([.width, .height])
+            panel.contentView = hosting
+            self.hostingView = hosting
+        }
     }
 }
 
@@ -289,7 +301,7 @@ private struct LayoutHelperCardGridView: View {
         }
         .padding(14)
         .background(
-            VisualEffectGlassView(material: .hudWindow, blendingMode: .behindWindow)
+            SCVisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         )
         .overlay(
@@ -299,29 +311,5 @@ private struct LayoutHelperCardGridView: View {
                     lineWidth: highContrast ? 1.5 : 1
                 )
         )
-    }
-}
-
-/// Reusable NSVisualEffectView wrapper for macOS 13+ frosted / Liquid Glass panels.
-public struct VisualEffectGlassView: NSViewRepresentable {
-    public var material: NSVisualEffectView.Material
-    public var blendingMode: NSVisualEffectView.BlendingMode
-
-    public init(material: NSVisualEffectView.Material = .hudWindow, blendingMode: NSVisualEffectView.BlendingMode = .behindWindow) {
-        self.material = material
-        self.blendingMode = blendingMode
-    }
-
-    public func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = material
-        v.blendingMode = blendingMode
-        v.state = .active
-        return v
-    }
-
-    public func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = blendingMode
     }
 }

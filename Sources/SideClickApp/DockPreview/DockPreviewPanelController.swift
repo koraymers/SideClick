@@ -20,24 +20,18 @@ public final class DockPreviewPanelController {
     private var activeDismissDelayMs: Int = 220
     private var activeWindowBufferPx: Int = -10
     private var activeFadeOutDurationMs: Int = 400
-    private var activePreventReappearDuringFadeOut: Bool = false
     private(set) var isFadingOut: Bool = false
-    private var dismissOnAnyClickActive: Bool = false
 
-    private var corridorTimer: Timer?
+    nonisolated(unsafe) private var corridorTimer: Timer?
     private var pendingDismissTask: Task<Void, Never>?
     private var isContextMenuOpen: Bool = false
-    private var globalClickDismissMonitor: Any?
-    private var localClickDismissMonitor: Any?
+    nonisolated(unsafe) private var globalClickDismissMonitor: Any?
+    nonisolated(unsafe) private var localClickDismissMonitor: Any?
     nonisolated(unsafe) private var menuBeginObserver: NSObjectProtocol?
     nonisolated(unsafe) private var menuEndObserver: NSObjectProtocol?
 
     public var isVisible: Bool {
         panel?.isVisible == true
-    }
-
-    public var panelFrame: CGRect? {
-        panel?.isVisible == true ? panel?.frame : nil
     }
 
     public var onDismissed: (() -> Void)?
@@ -67,11 +61,10 @@ public final class DockPreviewPanelController {
     deinit {
         if let menuBeginObserver { NotificationCenter.default.removeObserver(menuBeginObserver) }
         if let menuEndObserver { NotificationCenter.default.removeObserver(menuEndObserver) }
-        MainActor.assumeIsolated {
-            corridorTimer?.invalidate()
-            corridorTimer = nil
-            removeClickDismissMonitors()
-        }
+        corridorTimer?.invalidate()
+        corridorTimer = nil
+        if let globalClickDismissMonitor { NSEvent.removeMonitor(globalClickDismissMonitor) }
+        if let localClickDismissMonitor { NSEvent.removeMonitor(localClickDismissMonitor) }
     }
 
     public func setContextMenuOpen(_ open: Bool) {
@@ -102,7 +95,6 @@ public final class DockPreviewPanelController {
         pendingDismissTask = nil
         removeClickDismissMonitors()
         isFadingOut = false
-        dismissOnAnyClickActive = dismissOnAnyClick
 
         activeAnchorRect = anchorRect
         activeDockEdge = dockEdge
@@ -110,7 +102,6 @@ public final class DockPreviewPanelController {
         activeDismissDelayMs = dismissDelayMs
         activeWindowBufferPx = windowBufferPx
         activeFadeOutDurationMs = fadeOutDurationMs
-        activePreventReappearDuringFadeOut = preventReappearDuringFadeOut
 
         guard let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchorRect) })
             ?? NSScreen.main ?? NSScreen.screens.first else {
@@ -228,9 +219,10 @@ public final class DockPreviewPanelController {
             peek.contentView = created
             imgView = created
         }
-        imgView.frame = NSRect(origin: .zero, size: targetBounds.size)
-        imgView.image = NSImage(cgImage: image, size: targetBounds.size)
-        peek.setFrame(targetBounds, display: true)
+        let targetBoundsAppKit = DockCoordinateSpace.quartzToAppKit(rect: targetBounds)
+        imgView.frame = NSRect(origin: .zero, size: targetBoundsAppKit.size)
+        imgView.image = NSImage(cgImage: image, size: targetBoundsAppKit.size)
+        peek.setFrame(targetBoundsAppKit, display: true)
         if let panel, panel.isVisible {
             peek.order(.below, relativeTo: panel.windowNumber)
         } else {
@@ -245,7 +237,6 @@ public final class DockPreviewPanelController {
     public func dismiss(animated: Bool) {
         stopCorridorTimer()
         removeClickDismissMonitors()
-        dismissOnAnyClickActive = false
         pendingDismissTask?.cancel()
         pendingDismissTask = nil
         isContextMenuOpen = false

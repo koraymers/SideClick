@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SideClickCore
 import Testing
@@ -76,7 +77,9 @@ struct DockPreviewTests {
         #expect(migrated.dockPreview.automationEnabled == false)
 
         // Untrusted ConfigStore import resets all consent/network/destructive flags
-        let store = ConfigStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-dock-test.json"))
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("sideclick-dock-test-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        let store = ConfigStore(fileURL: tempURL)
         let imported = try store.importConfig(from: encoded)
         #expect(imported.dockPreview.isEnabled == false)
         #expect(imported.dockPreview.mediaWidget.allowOnlineLyrics == false)
@@ -258,5 +261,63 @@ struct DockPreviewTests {
             let hint = L10n.text(.generalMenuBarHiddenHint, language: lang)
             #expect(hint.contains("sideclick://settings"))
         }
+    }
+
+    @Test("DockPreviewGeometryEngine.filterDockWindows compares Quartz bounds against AppKit screen frame")
+    func filterDockWindowsCoordinateSpace() {
+        let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? 900
+        let quartzBounds = CGRect(x: 100, y: 40, width: 400, height: 300)
+        let primaryAppKitFrame = CGRect(x: 0, y: 0, width: 1440, height: primaryMaxY)
+        let offscreenAppKitFrame = CGRect(x: 0, y: -900, width: 1440, height: 900)
+        let item = CmdTabWindowItem(
+            windowID: 42,
+            ownerPID: 10,
+            bundleIdentifier: "com.apple.Safari",
+            appName: "Safari",
+            title: "Docs",
+            bounds: quartzBounds
+        )
+        var cfg = DockPreviewConfig()
+        cfg.hover.showCurrentMonitorOnly = true
+        cfg.hover.ignoreSingleWindowApps = false
+        cfg.hover.showCurrentSpaceOnly = false
+        let onPrimary = DockPreviewGeometryEngine.filterDockWindows([item], bundleID: "com.apple.Safari", config: cfg, hoveredScreenFrame: primaryAppKitFrame)
+        let onOffscreen = DockPreviewGeometryEngine.filterDockWindows([item], bundleID: "com.apple.Safari", config: cfg, hoveredScreenFrame: offscreenAppKitFrame)
+        #expect(onPrimary.count == 1)
+        #expect(onOffscreen.isEmpty)
+    }
+
+    @Test("DockFolderScanner sorts all entries before truncating and rejects symlink escapes")
+    func folderScannerSortAndSymlinkGuard() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("sideclick-folder-test-\(UUID().uuidString)")
+        let outside = fm.temporaryDirectory.appendingPathComponent("sideclick-folder-outside-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer {
+            try? fm.removeItem(at: root)
+            try? fm.removeItem(at: outside)
+        }
+        let secret = outside.appendingPathComponent("secret.txt")
+        try Data("secret".utf8).write(to: secret)
+        let symlink = root.appendingPathComponent("escape.txt")
+        try? fm.createSymbolicLink(at: symlink, withDestinationURL: secret)
+
+        let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+        for i in 0..<60 {
+            let file = root.appendingPathComponent("file-\(String(format: "%02d", i)).txt")
+            try Data("x".utf8).write(to: file)
+            try fm.setAttributes([.modificationDate: baseDate.addingTimeInterval(Double(i * 10))], ofItemAtPath: file.path)
+        }
+        var cfg = DockFolderPopConfig()
+        cfg.isEnabled = true
+        cfg.maxItems = 10
+        cfg.defaultSort = .modified
+        cfg.sortAscending = false
+        cfg.showHiddenFiles = false
+        let result = DockFolderScanner.scanWithSummary(url: root, rootBoundaryURL: root, config: cfg)
+        #expect(result.items.count == 10)
+        #expect(result.items.contains { $0.name == "file-59.txt" })
+        #expect(!result.items.contains { $0.name == "escape.txt" })
     }
 }

@@ -166,10 +166,11 @@ struct RadialLauncherSettingsView: View {
                     .frame(width: 240, height: 240)
 
                     // Interactive wedge app icons
-                    ForEach(0..<min(items.count, 8), id: \.self) { idx in
+                    ForEach(0..<items.count, id: \.self) { idx in
                         let step = (2.0 * Double.pi) / Double(sliceCount)
                         let mid = -Double.pi / 2.0 + (Double(idx) + 0.5) * step
-                        let r: CGFloat = 76
+                        let r: CGFloat = items.count > 8 ? 82 : 76
+                        let iconSize: CGFloat = items.count > 8 ? 22 : 28
                         let item = items[idx]
                         Button {
                             selectedSliceIndex = idx
@@ -178,7 +179,7 @@ struct RadialLauncherSettingsView: View {
                                 displayName: item.displayName,
                                 bundleIdentifier: item.bundleIdentifier,
                                 filePath: item.path,
-                                size: 28
+                                size: iconSize
                             )
                             .scaleEffect((activeIdx == idx && !reduceMotion) ? 1.08 : 1.0)
                             .animation(
@@ -322,7 +323,7 @@ struct RadialLauncherSettingsView: View {
                     tokens: tokens
                 ) {
                     HStack(spacing: 8) {
-                        if dyn.downloadsRingEnabled && appState.downloadsAccessStatus == .permissionDenied {
+                        if appState.downloadsAccessStatus == .permissionDenied {
                             Button(StudioV2Strings.text(.setupNeeded)) {
                                 appState.grantDownloadsPermissionInline()
                             }

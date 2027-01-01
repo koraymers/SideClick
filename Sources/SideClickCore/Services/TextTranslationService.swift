@@ -242,6 +242,15 @@ public enum TextTranslationService: Sendable {
         return (trimmed, nil)
     }
 
+    private static let sharedSession: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 8
+        cfg.timeoutIntervalForResource = 12
+        cfg.httpShouldSetCookies = false
+        cfg.urlCache = nil
+        return URLSession(configuration: cfg, delegate: NoRedirectSessionDelegate(), delegateQueue: nil)
+    }()
+
     // MARK: - Live Waterfall Execution
 
     public static func translate(
@@ -259,15 +268,7 @@ public enum TextTranslationService: Sendable {
 
         let bounded = String(trimmed.prefix(maxInputLength))
         let localDetected = detectLanguageCode(for: bounded)
-
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 8
-        cfg.timeoutIntervalForResource = 12
-        cfg.httpShouldSetCookies = false
-        cfg.urlCache = nil
-
-        let session = URLSession(configuration: cfg, delegate: NoRedirectSessionDelegate(), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
+        let session = sharedSession
 
         // Engine 1: Google Translate POST (supports multiline & long chunked inputs)
         if let result = await translateViaGooglePost(
@@ -364,15 +365,27 @@ public enum TextTranslationService: Sendable {
         )
     }
 
+    private static let maxResponseBytes = 512 * 1024
+
     private static func fetchOK(request: URLRequest, session: URLSession) async -> Data? {
         do {
-            let (data, response) = try await session.data(for: request)
+            let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse,
-                  http.statusCode == 200,
-                  !data.isEmpty else {
+                  http.statusCode == 200 else {
                 return nil
             }
-            return data
+            if http.expectedContentLength > Int64(maxResponseBytes) {
+                return nil
+            }
+            var data = Data()
+            data.reserveCapacity(min(Int(max(0, http.expectedContentLength)), maxResponseBytes))
+            for try await byte in bytes {
+                if data.count >= maxResponseBytes {
+                    return nil
+                }
+                data.append(byte)
+            }
+            return data.isEmpty ? nil : data
         } catch {
             return nil
         }

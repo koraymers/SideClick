@@ -10,12 +10,15 @@ public final class WindowSnapController {
     private var accentColor: NSColor = .controlAccentColor
     private var isActive: Bool = false
 
-    private var leftDownMonitor: Any?
-    private var leftDragMonitor: Any?
-    private var leftUpMonitor: Any?
-    private var leftDownLocalMonitor: Any?
-    private var leftDragLocalMonitor: Any?
-    private var leftUpLocalMonitor: Any?
+    nonisolated(unsafe) private var leftDownMonitor: Any?
+    nonisolated(unsafe) private var leftDragMonitor: Any?
+    nonisolated(unsafe) private var leftUpMonitor: Any?
+    nonisolated(unsafe) private var leftDownLocalMonitor: Any?
+    nonisolated(unsafe) private var leftDragLocalMonitor: Any?
+    nonisolated(unsafe) private var leftUpLocalMonitor: Any?
+    private let axWriteQueue = DispatchQueue(label: "com.sideclick.window-snap-ax", qos: .userInitiated)
+    private var pendingDragWrite: (frame: CGRect, target: DockWindowSnapExecutor.WindowTarget)?
+    private var isAXWriteInFlight: Bool = false
 
     private enum DragMode {
         case move
@@ -33,7 +36,6 @@ public final class WindowSnapController {
     private var currentSnapRect: CGRect?
 
     private var ghostPanel: NSPanel?
-    private var ghostBlurView: NSVisualEffectView?
     private var ghostTintView: NSView?
     private var tooltipPanel: NSPanel?
     private var tooltipHostingView: NSHostingView<AnyView>?
@@ -43,9 +45,12 @@ public final class WindowSnapController {
     public init() {}
 
     deinit {
-        MainActor.assumeIsolated {
-            stop()
-        }
+        if let leftDownMonitor { NSEvent.removeMonitor(leftDownMonitor) }
+        if let leftDragMonitor { NSEvent.removeMonitor(leftDragMonitor) }
+        if let leftUpMonitor { NSEvent.removeMonitor(leftUpMonitor) }
+        if let leftDownLocalMonitor { NSEvent.removeMonitor(leftDownLocalMonitor) }
+        if let leftDragLocalMonitor { NSEvent.removeMonitor(leftDragLocalMonitor) }
+        if let leftUpLocalMonitor { NSEvent.removeMonitor(leftUpLocalMonitor) }
     }
 
     public func sync(parentEnabled: Bool, config: WindowSnapConfig, accentColor: NSColor) {
@@ -182,9 +187,7 @@ public final class WindowSnapController {
             let now = CFAbsoluteTimeGetCurrent()
             if now - lastFrameWriteTime >= 0.016 {
                 lastFrameWriteTime = now
-                Task.detached(priority: .userInitiated) {
-                    DockWindowSnapExecutor.applyFrameAppKit(nextFrame, to: target)
-                }
+                enqueueAXFrameWrite(nextFrame, to: target)
             }
 
         case .resize:
@@ -199,8 +202,34 @@ public final class WindowSnapController {
             let now = CFAbsoluteTimeGetCurrent()
             if now - lastFrameWriteTime >= 0.016 {
                 lastFrameWriteTime = now
-                Task.detached(priority: .userInitiated) {
-                    DockWindowSnapExecutor.applyFrameAppKit(nextFrame, to: target)
+                enqueueAXFrameWrite(nextFrame, to: target)
+            }
+        }
+    }
+
+    private func enqueueAXFrameWrite(_ frame: CGRect, to target: DockWindowSnapExecutor.WindowTarget) {
+        pendingDragWrite = (frame: frame, target: target)
+        guard !isAXWriteInFlight else { return }
+        drainNextAXFrameWrite()
+    }
+
+    private func drainNextAXFrameWrite() {
+        guard let next = pendingDragWrite else {
+            isAXWriteInFlight = false
+            return
+        }
+        pendingDragWrite = nil
+        isAXWriteInFlight = true
+        axWriteQueue.async { [weak self] in
+            DockWindowSnapExecutor.applyFrameAppKit(next.frame, to: next.target)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isAXWriteInFlight = false
+                if let queued = self.pendingDragWrite,
+                   queued.target.pid == self.activeTarget?.pid {
+                    self.drainNextAXFrameWrite()
+                } else {
+                    self.pendingDragWrite = nil
                 }
             }
         }
@@ -209,7 +238,10 @@ public final class WindowSnapController {
     private func handleMouseUp() {
         defer { cancelDrag() }
         guard let target = activeTarget, let snapRect = currentSnapRect else { return }
-        DockWindowSnapExecutor.applyFrameAppKit(snapRect, to: target)
+        pendingDragWrite = nil
+        axWriteQueue.async {
+            DockWindowSnapExecutor.applyFrameAppKit(snapRect, to: target)
+        }
     }
 
     private func cancelDrag() {
@@ -360,7 +392,6 @@ public final class WindowSnapController {
         root.addSubview(tint)
 
         p.contentView = root
-        self.ghostBlurView = blur
         self.ghostTintView = tint
         self.ghostPanel = p
         return p

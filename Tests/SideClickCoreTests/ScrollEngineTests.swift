@@ -170,4 +170,32 @@ struct ScrollEngineTests {
         #expect(ScrollModifierKey.control.isActive(in: [.shift]) == false)
         #expect(ScrollModifierKey.command.isActive(in: [.command]) == true)
     }
+
+    @Test("Residual accumulation conserves integer-quantized scroll distance across 60Hz and 120Hz")
+    func integerQuantizedDistanceConservation() {
+        for hz in [60, 120] {
+            for target in [10.0, 35.0, 120.0] {
+                for duration in [0.8, 2.2, 5.0] {
+                    var remaining = target
+                    var residual = 0.0
+                    var emittedInt = 0
+                    var frames = 0
+                    while frames < 600 {
+                        let step = ScrollEngine.computeSmoothingStep(remaining: remaining, duration: duration, refreshRateHz: hz)
+                        remaining = step.nextRemaining
+                        let total = residual + step.emit
+                        let intStep = Int(total.rounded())
+                        if step.emit == 0 {
+                            emittedInt += intStep
+                            break
+                        }
+                        emittedInt += intStep
+                        residual = total - Double(intStep)
+                        frames += 1
+                    }
+                    #expect(abs(Double(emittedInt) - target) <= 1.0)
+                }
+            }
+        }
+    }
 }

@@ -978,17 +978,7 @@ struct WindowManagerWorkspaceView: View {
     }
 
     private func sliderRow(label: String, value: Binding<Double>, range: ClosedRange<Double>, formatted: String) -> some View {
-        HStack(spacing: 12) {
-            Text(label)
-                .font(.system(size: 13))
-            Spacer()
-            Slider(value: value, in: range)
-                .frame(width: 180)
-            Text(formatted)
-                .font(.system(size: 12).monospacedDigit())
-                .foregroundStyle(tokens.textSecondary)
-                .frame(width: 60, alignment: .trailing)
-        }
+        SCThinSliderRow(title: label, valueText: formatted, value: value, range: range, tokens: tokens)
     }
 
     private func exportWindowManagerConfig() {

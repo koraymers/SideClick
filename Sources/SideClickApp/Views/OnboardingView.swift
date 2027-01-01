@@ -1,5 +1,4 @@
 import PermissionFlow
-import PermissionFlowStatusStore
 import SideClickCore
 import SwiftUI
 
@@ -8,7 +7,6 @@ import SwiftUI
 /// live Accessibility & Input Monitoring status rows, and single primary CTA.
 struct OnboardingView: View {
     @EnvironmentObject private var appState: AppState
-    @EnvironmentObject private var permissionStatusStore: PermissionFlowStatusStore
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -24,7 +22,8 @@ struct OnboardingView: View {
         ZStack {
             tokens.surfaceCanvas.ignoresSafeArea()
 
-            VStack(alignment: .leading, spacing: 18) {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 18) {
                 // Progress pills
                 HStack(spacing: 6) {
                     Capsule()
@@ -183,6 +182,9 @@ struct OnboardingView: View {
                 x: 0,
                 y: 16
             )
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+            }
         }
         .onAppear {
             appState.refreshPermissions()

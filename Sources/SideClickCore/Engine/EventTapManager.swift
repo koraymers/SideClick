@@ -64,12 +64,22 @@ public final class EventTapManager: @unchecked Sendable {
     public var onStateChanged: (@Sendable (EventTapState) -> Void)?
     public var onHealthChanged: (@Sendable (TapHealthStatus) -> Void)?
 
-    public private(set) var state: EventTapState = .stopped {
-        didSet {
-            let newState = state
-            if let callback = onStateChanged {
+    private var stateStorage: EventTapState = .stopped
+    public private(set) var state: EventTapState {
+        get {
+            lock.lock()
+            let current = stateStorage
+            lock.unlock()
+            return current
+        }
+        set {
+            lock.lock()
+            stateStorage = newValue
+            let callback = onStateChanged
+            lock.unlock()
+            if let callback {
                 DispatchQueue.main.async {
-                    callback(newState)
+                    callback(newValue)
                 }
             }
         }

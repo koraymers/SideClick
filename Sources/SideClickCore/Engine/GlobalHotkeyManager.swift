@@ -74,12 +74,25 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         unregisterAll()
     }
 
+    private static let functionKeyCodes: Set<UInt16> = Set(
+        KeyCodeLookup.functionKeysF1ToF12.map(\.keyCode) + [
+            UInt16(kVK_F13), UInt16(kVK_F14), UInt16(kVK_F15), UInt16(kVK_F16),
+            UInt16(kVK_F17), UInt16(kVK_F18), UInt16(kVK_F19), UInt16(kVK_F20)
+        ]
+    )
+
     /// Global kısayolun tek bir harfi/tuşu ele geçirmemesi için en az bir yardımcı tuş (⌘/⌥/⌃/⇧) ve normal tuş zorunludur.
-    public static func isValidGlobalHotkey(_ combo: KeyCombo) -> Bool {
-        let supportedModifiers = combo.modifiers.intersection(.allSupported)
-        guard !supportedModifiers.isEmpty else { return false }
+    /// When `allowFunctionKeysWithoutModifiers` is true, bare F1–F20 keys are also allowed.
+    public static func isValidGlobalHotkey(
+        _ combo: KeyCombo,
+        allowFunctionKeysWithoutModifiers: Bool = false
+    ) -> Bool {
         guard !KeyCodeLookup.isModifierKeyCode(combo.keyCode) else { return false }
-        return true
+        let supportedModifiers = combo.modifiers.intersection(.allSupported)
+        if !supportedModifiers.isEmpty {
+            return true
+        }
+        return allowFunctionKeysWithoutModifiers && functionKeyCodes.contains(combo.keyCode)
     }
 
     /// SideClick `ModifierFlags` değerini Carbon `RegisterEventHotKey` modifier maskesine dönüştürür.
@@ -131,6 +144,7 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
 
         self.pauseHotKeyRef = newHotKeyRef
         self.registeredCombo = combo
+        invalidateDownstreamHotkeyCaches()
         return true
     }
 
@@ -173,7 +187,15 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
 
         self.appWheelHotKeyRef = newHotKeyRef
         self.registeredAppWheelCombo = combo
+        invalidateDownstreamHotkeyCaches()
         return true
+    }
+
+    private func invalidateDownstreamHotkeyCaches() {
+        requestedTextBarActionCombos = [:]
+        requestedCmdTabSlots = []
+        requestedWindowManagerSignature = ""
+        unregisterCmdTabHotkeysOnly()
     }
 
     /// Global duraklatma kısayolunun kaydını kaldırır (geriye dönük API uyumluluğu).
@@ -199,6 +221,12 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
             (registeredTextBarShowCombo != show) ||
             (registeredTextBarSearchCombo != search) ||
             (registeredTextBarReopenCombo != reopen)
+        var upstreamForTB = Set<KeyCombo>()
+        if let registeredCombo { upstreamForTB.insert(registeredCombo) }
+        if let registeredAppWheelCombo { upstreamForTB.insert(registeredAppWheelCombo) }
+        if let show { upstreamForTB.insert(show) }
+        if let search { upstreamForTB.insert(search) }
+        if let reopen { upstreamForTB.insert(reopen) }
         let actionsChanged = (requestedTextBarActionCombos != individualActions)
 
         if singlesChanged || actionsChanged {
@@ -305,12 +333,21 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
 
     /// Cmd+Tab slot kısayollarını (ileri ve Shift'li geri kombinasyonlarıyla) Carbon `RegisterEventHotKey` üzerinden kaydeder.
     public func registerCmdTabHotkeys(_ slots: [(id: UUID, combo: KeyCombo)]) {
-        if requestedCmdTabSlots.count == slots.count &&
-            zip(requestedCmdTabSlots, slots).allSatisfy({ $0.id == $1.id && $0.combo == $1.combo }) {
+        var currentUpstream = Set<KeyCombo>()
+        if let registeredCombo { currentUpstream.insert(registeredCombo) }
+        if let registeredAppWheelCombo { currentUpstream.insert(registeredAppWheelCombo) }
+        if let registeredTextBarShowCombo { currentUpstream.insert(registeredTextBarShowCombo) }
+        if let registeredTextBarSearchCombo { currentUpstream.insert(registeredTextBarSearchCombo) }
+        if let registeredTextBarReopenCombo { currentUpstream.insert(registeredTextBarReopenCombo) }
+        for (_, entry) in textBarActionHotKeys { currentUpstream.insert(entry.combo) }
+        let sameSlots = requestedCmdTabSlots.count == slots.count &&
+            zip(requestedCmdTabSlots, slots).allSatisfy({ $0.id == $1.id && $0.combo == $1.combo })
+        if !slots.isEmpty && sameSlots {
             return
         }
         unregisterCmdTabHotkeysOnly()
         requestedCmdTabSlots = slots
+        requestedWindowManagerSignature = ""
 
         guard !slots.isEmpty else {
             cleanupHandlerIfIdle()
@@ -372,7 +409,16 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
         allowAnyShortcut: Bool
     ) {
         let sortedPairs = shortcuts.sorted(by: { $0.key.rawValue < $1.key.rawValue })
-        let signature = "\(enabled)|\(allowAnyShortcut)|\(todoToggle?.displayTitle ?? "")|\(todoReflow?.displayTitle ?? "")|\(stackBadgeToggle?.displayTitle ?? "")|"
+        var upstreamCombos = Set<KeyCombo>()
+        if let registeredCombo { upstreamCombos.insert(registeredCombo) }
+        if let registeredAppWheelCombo { upstreamCombos.insert(registeredAppWheelCombo) }
+        if let registeredTextBarShowCombo { upstreamCombos.insert(registeredTextBarShowCombo) }
+        if let registeredTextBarSearchCombo { upstreamCombos.insert(registeredTextBarSearchCombo) }
+        if let registeredTextBarReopenCombo { upstreamCombos.insert(registeredTextBarReopenCombo) }
+        for entry in textBarActionHotKeys.values { upstreamCombos.insert(entry.combo) }
+        for entry in cmdTabHotKeys.values { upstreamCombos.insert(entry.combo) }
+        let upstreamSig = upstreamCombos.map { "\($0.keyCode):\($0.modifiers.rawValue)" }.sorted().joined(separator: ",")
+        let signature = "\(enabled)|\(allowAnyShortcut)|\(upstreamSig)|\(todoToggle?.displayTitle ?? "")|\(todoReflow?.displayTitle ?? "")|\(stackBadgeToggle?.displayTitle ?? "")|"
             + sortedPairs.map { "\($0.key.rawValue)=\($0.value.displayTitle)" }.joined(separator: ",")
         if requestedWindowManagerSignature == signature {
             return
@@ -385,31 +431,11 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
             return
         }
 
-        var usedCombos = Set<KeyCombo>()
-        if let registeredCombo { usedCombos.insert(registeredCombo) }
-        if let registeredAppWheelCombo { usedCombos.insert(registeredAppWheelCombo) }
-        if let registeredTextBarShowCombo { usedCombos.insert(registeredTextBarShowCombo) }
-        if let registeredTextBarSearchCombo { usedCombos.insert(registeredTextBarSearchCombo) }
-        if let registeredTextBarReopenCombo { usedCombos.insert(registeredTextBarReopenCombo) }
-        for entry in textBarActionHotKeys.values { usedCombos.insert(entry.combo) }
-        for entry in cmdTabHotKeys.values { usedCombos.insert(entry.combo) }
-
-        let functionKeyCodes: Set<UInt16> = Set(
-            KeyCodeLookup.functionKeysF1ToF12.map(\.keyCode) + [
-                UInt16(kVK_F13), UInt16(kVK_F14), UInt16(kVK_F15), UInt16(kVK_F16),
-                UInt16(kVK_F17), UInt16(kVK_F18), UInt16(kVK_F19), UInt16(kVK_F20)
-            ]
-        )
+        var usedCombos = upstreamCombos
 
         func canRegister(_ combo: KeyCombo) -> Bool {
-            if allowAnyShortcut {
-                let hasModifier = !combo.modifiers.intersection(.allSupported).isEmpty
-                let isFnKey = functionKeyCodes.contains(combo.keyCode)
-                return !KeyCodeLookup.isModifierKeyCode(combo.keyCode)
-                    && (hasModifier || isFnKey)
-                    && !usedCombos.contains(combo)
-            }
-            return Self.isValidGlobalHotkey(combo) && !usedCombos.contains(combo)
+            Self.isValidGlobalHotkey(combo, allowFunctionKeysWithoutModifiers: allowAnyShortcut)
+                && !usedCombos.contains(combo)
         }
 
         func bindSpecial(_ combo: KeyCombo?, id: UInt32) -> EventHotKeyRef? {
@@ -528,7 +554,10 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
             UnregisterEventHotKey(pauseHotKeyRef)
             self.pauseHotKeyRef = nil
         }
-        self.registeredCombo = nil
+        if self.registeredCombo != nil {
+            self.registeredCombo = nil
+            invalidateDownstreamHotkeyCaches()
+        }
     }
 
     private func unregisterAppWheelHotkeyOnly() {
@@ -536,7 +565,10 @@ public final class GlobalHotkeyManager: @unchecked Sendable {
             UnregisterEventHotKey(appWheelHotKeyRef)
             self.appWheelHotKeyRef = nil
         }
-        self.registeredAppWheelCombo = nil
+        if self.registeredAppWheelCombo != nil {
+            self.registeredAppWheelCombo = nil
+            invalidateDownstreamHotkeyCaches()
+        }
     }
 
     private func ensureEventHandlerInstalled() -> Bool {

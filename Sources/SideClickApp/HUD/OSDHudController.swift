@@ -199,10 +199,10 @@ private struct OSDHudPillView: View {
         .background {
             ZStack {
                 if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency && theme.surfaceStyle.usesFrostedBlur {
-                    VisualEffectBlurView(
+                    SCVisualEffectView(
                         material: .hudWindow,
                         blendingMode: .behindWindow,
-                        isActive: true,
+                        state: .active,
                         appearanceName: blurAppearanceName
                     )
                     Capsule()

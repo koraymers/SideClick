@@ -44,17 +44,46 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
     public func attach(to appState: AppState) {
         self.appState = appState
         cancellables.removeAll()
+        popover.contentViewController = nil
 
+        // @Published willSet aşamasında yayın yaptığı için `appState.config`'i tekrar okumak yerine
+        // doğrudan yayıncının gönderdiği güncel değerleri kullanıyoruz.
+        let appearanceState = appState.$config
+            .map { (cfg: AppConfig) -> [Bool] in [cfg.hideMenuBarIcon, cfg.isPaused] }
+            .removeDuplicates()
+
+        Publishers.CombineLatest4(appearanceState, appState.$permissionStatus, appState.$tapState, appState.$tapHealthStatus)
+            .sink { [weak self] flags, permissionStatus, tapState, tapHealthStatus in
+                self?.applyAppearance(
+                    hideMenuBarIcon: flags[0],
+                    isPaused: flags[1],
+                    permissionStatus: permissionStatus,
+                    tapState: tapState,
+                    tapHealthStatus: tapHealthStatus
+                )
+            }
+            .store(in: &cancellables)
+
+        applyAppearance(
+            hideMenuBarIcon: appState.config.hideMenuBarIcon,
+            isPaused: appState.config.isPaused,
+            permissionStatus: appState.permissionStatus,
+            tapState: appState.tapState,
+            tapHealthStatus: appState.tapHealthStatus
+        )
+    }
+
+    private func makePopoverContentViewController(appState: AppState) -> NSHostingController<AnyView> {
         let popoverRoot = MenuBarConsolePopoverView(
-            onOpenSystemTools: { [weak self] in
+            onOpenSystemTools: { [weak self, weak appState] in
                 self?.closePopover()
-                appState.selectedWorkspace = .macConsole
-                appState.openSettingsWindow()
+                appState?.selectedWorkspace = .macConsole
+                appState?.openSettingsWindow()
             },
-            onOpenSettings: { [weak self] in
+            onOpenSettings: { [weak self, weak appState] in
                 self?.closePopover()
-                appState.selectedWorkspace = .settings
-                appState.openSettingsWindow()
+                appState?.selectedWorkspace = .settings
+                appState?.openSettingsWindow()
             },
             onShowClassicMenu: { [weak self] in
                 self?.closePopover()
@@ -68,34 +97,14 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
             }
         )
         .environmentObject(appState)
-        let host = NSHostingController(rootView: popoverRoot)
-        popover.contentViewController = host
-
-        // @Published willSet aşamasında yayın yaptığı için `appState.config`'i tekrar okumak yerine
-        // doğrudan yayıncının gönderdiği güncel değerleri kullanıyoruz.
-        Publishers.CombineLatest4(appState.$config, appState.$permissionStatus, appState.$tapState, appState.$tapHealthStatus)
-            .sink { [weak self] config, permissionStatus, tapState, tapHealthStatus in
-                self?.applyAppearance(
-                    config: config,
-                    permissionStatus: permissionStatus,
-                    tapState: tapState,
-                    tapHealthStatus: tapHealthStatus
-                )
-            }
-            .store(in: &cancellables)
-
-        applyAppearance(
-            config: appState.config,
-            permissionStatus: appState.permissionStatus,
-            tapState: appState.tapState,
-            tapHealthStatus: appState.tapHealthStatus
-        )
+        return NSHostingController(rootView: AnyView(popoverRoot))
     }
 
     public func updateButtonAppearance() {
         guard let appState else { return }
         applyAppearance(
-            config: appState.config,
+            hideMenuBarIcon: appState.config.hideMenuBarIcon,
+            isPaused: appState.config.isPaused,
             permissionStatus: appState.permissionStatus,
             tapState: appState.tapState,
             tapHealthStatus: appState.tapHealthStatus
@@ -105,13 +114,15 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
     private static let statusItemAutosaveName = "SideClick.MenuBarStatusItem"
 
     private func applyAppearance(
-        config: AppConfig,
+        hideMenuBarIcon: Bool,
+        isPaused: Bool,
         permissionStatus: PermissionStatus,
         tapState: EventTapState,
         tapHealthStatus: TapHealthStatus
     ) {
-        let shouldBeVisible = !config.hideMenuBarIcon
+        let shouldBeVisible = !hideMenuBarIcon
         guard shouldBeVisible else {
+            closePopover()
             if let existing = statusItem {
                 NSStatusBar.system.removeStatusItem(existing)
                 statusItem = nil
@@ -150,7 +161,7 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
             if !permissionStatus.minimumGranted || tapHealthStatus.requiresAttention {
                 symbolName = "exclamationmark.triangle"
                 stateText = L10n.text(.permissionRequired)
-            } else if config.isPaused || tapState != .running {
+            } else if isPaused || tapState != .running {
                 symbolName = "computermouse"
                 stateText = L10n.text(.paused)
             } else {
@@ -159,7 +170,7 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
             }
             let fullDescription = "\(L10n.text(.appName)) — \(stateText)"
             let image: NSImage?
-            if permissionStatus.minimumGranted && !tapHealthStatus.requiresAttention && !config.isPaused && tapState == .running,
+            if permissionStatus.minimumGranted && !tapHealthStatus.requiresAttention && !isPaused && tapState == .running,
                let customIcon = Bundle.main.image(forResource: NSImage.Name("MenuBarIcon"))?.copy() as? NSImage {
                 customIcon.size = NSSize(width: 18, height: 18)
                 customIcon.isTemplate = true
@@ -363,8 +374,7 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
                 case .toggleReverseScroll:
                     appState.toggleReverseScroll()
                 case .openMouseTest:
-                    appState.selectedTab = .monitor
-                    appState.openSettingsWindow()
+                    appState.openMonitorWindow()
                 }
                 return
             }
@@ -376,6 +386,9 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
         if popover.isShown {
             closePopover()
         } else if ProcessInfo.processInfo.systemUptime - lastPopoverCloseUptime >= 0.2 {
+            if popover.contentViewController == nil {
+                popover.contentViewController = makePopoverContentViewController(appState: appState)
+            }
             appState.macConsoleRuntime.beginObserving()
             popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         }
@@ -391,6 +404,7 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
         lastPopoverCloseUptime = ProcessInfo.processInfo.systemUptime
         appState?.mirrorCameraController.stop(from: .popover)
         appState?.macConsoleRuntime.endObserving()
+        popover.contentViewController = nil
     }
 
     private func showClassicMenu() {
@@ -405,12 +419,12 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
     }
 
     @objc private func openPermissionsAction() {
-        appState?.selectedTab = .permissions
+        appState?.selectedWorkspace = .settings
         appState?.openSettingsWindow()
     }
 
     @objc private func openMappingsAction() {
-        appState?.selectedTab = .mappings
+        appState?.selectedWorkspace = .buttons
         appState?.openSettingsWindow()
     }
 
@@ -440,7 +454,7 @@ public final class MenuBarStatusItemController: NSObject, NSMenuDelegate, NSPopo
         if response == .alertFirstButtonReturn {
             appState.refreshPermissions()
         } else if response == .alertSecondButtonReturn {
-            appState.selectedTab = .permissions
+            appState.selectedWorkspace = .settings
             appState.openSettingsWindow()
         }
     }

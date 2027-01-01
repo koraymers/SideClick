@@ -7,7 +7,6 @@ import SwiftUI
 /// Zero side effects while disabled or paused; coordinates cleanly with Preview's Modifier+Drag controller.
 @MainActor
 public final class WindowManagerRuntime: ObservableObject {
-    @Published public private(set) var lastWarningMessage: String?
     @Published public private(set) var isTodoSidebarActive: Bool = false
 
     public let history = WindowHistoryStore()
@@ -24,7 +23,6 @@ public final class WindowManagerRuntime: ObservableObject {
     private var isPausedProvider: (() -> Bool)?
     private var accentNSColorProvider: (() -> NSColor)?
     private var accentColorProvider: (() -> Color)?
-    private var isExternalDragActiveProvider: (() -> Bool)?
     private var onMinSizeWarning: ((String) -> Void)?
     private var onIgnoreStateChanged: (() -> Void)?
 
@@ -81,7 +79,6 @@ public final class WindowManagerRuntime: ObservableObject {
         self.isPausedProvider = isPausedProvider
         self.accentNSColorProvider = accentNSColorProvider
         self.accentColorProvider = accentColorProvider
-        self.isExternalDragActiveProvider = isExternalDragActive
         self.onMinSizeWarning = onMinSizeWarning
         self.onIgnoreStateChanged = onIgnoreStateChanged
 
@@ -344,7 +341,6 @@ public final class WindowManagerRuntime: ObservableObject {
             )
             if hitMin && cfg.showMinimumSizeWarning {
                 let msg = WindowManagerStrings.text(.minSizeWarningToast)
-                self.lastWarningMessage = msg
                 self.onMinSizeWarning?(msg)
             }
         }

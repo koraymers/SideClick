@@ -11,16 +11,18 @@ public final class WindowFrameAnimator {
     public static let minimumDeltaThreshold: CGFloat = 2.0
     public static let maxConsecutiveWriteFailures: Int = 3
 
-    private var timer: Timer?
+    nonisolated(unsafe) private var timer: Timer?
     private var generation: UInt64 = 0
-    private var activeCompletion: (@MainActor @Sendable (CGRect?, Bool) -> Void)?
+    nonisolated(unsafe) private var activeCompletion: (@MainActor @Sendable (CGRect?, Bool) -> Void)?
     private var isAnimating: Bool = false
 
     public init() {}
 
     deinit {
-        MainActor.assumeIsolated {
-            cancel()
+        timer?.invalidate()
+        if let pending = activeCompletion {
+            activeCompletion = nil
+            Task { @MainActor in pending(nil, false) }
         }
     }
 

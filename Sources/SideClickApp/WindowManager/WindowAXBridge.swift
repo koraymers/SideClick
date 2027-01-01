@@ -32,21 +32,9 @@ public final class WindowHistoryStore {
     }
 
     private var records: [CGWindowID: Record] = [:]
-    private var observers: [UUID: (CGWindowID, WindowManagerAction, CGRect) -> Void] = [:]
     public var lastSnappedAnchor: (windowID: CGWindowID, action: WindowManagerAction, frame: CGRect, bounds: CGRect)?
 
     public init() {}
-
-    @discardableResult
-    public func addObserver(_ handler: @escaping (CGWindowID, WindowManagerAction, CGRect) -> Void) -> UUID {
-        let id = UUID()
-        observers[id] = handler
-        return id
-    }
-
-    public func removeObserver(_ id: UUID) {
-        observers.removeValue(forKey: id)
-    }
 
     public func record(for windowID: CGWindowID) -> Record? {
         records[windowID]
@@ -88,9 +76,6 @@ public final class WindowHistoryStore {
         if action.isHalfAction {
             lastSnappedAnchor = (windowID: windowID, action: action, frame: newFrame, bounds: bounds)
         }
-        for handler in observers.values {
-            handler(windowID, action, newFrame)
-        }
     }
 
     public func clearWindow(_ windowID: CGWindowID) {
@@ -98,11 +83,6 @@ public final class WindowHistoryStore {
         if lastSnappedAnchor?.windowID == windowID {
             lastSnappedAnchor = nil
         }
-    }
-
-    public func clearAll() {
-        records.removeAll()
-        lastSnappedAnchor = nil
     }
 
     private func evictIfNeeded() {
@@ -502,15 +482,15 @@ public enum WindowAXBridge {
         }
     }
 
+    private typealias GetWindowFn = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+    private static let cachedGetWindowFn: GetWindowFn? = {
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return nil }
+        return unsafeBitCast(sym, to: GetWindowFn.self)
+    }()
+
     private static func windowID(for element: AXUIElement) -> CGWindowID {
+        guard let fn = cachedGetWindowFn else { return 0 }
         var wid: CGWindowID = 0
-        typealias GetWindowFn = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
-        if let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") {
-            let fn = unsafeBitCast(sym, to: GetWindowFn.self)
-            if fn(element, &wid) == .success {
-                return wid
-            }
-        }
-        return 0
+        return fn(element, &wid) == .success ? wid : 0
     }
 }

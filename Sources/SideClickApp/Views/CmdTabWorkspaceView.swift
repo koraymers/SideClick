@@ -192,21 +192,26 @@ struct CmdTabWorkspaceView: View {
             Text(CmdTabStrings.text(.resetConfirmBody))
         }
         .sheet(isPresented: $showAppPickerSheet) {
-            CmdTabAppPickerSheet(
-                existingBundleIDs: Set(cCfg.exceptions.map { $0.bundleIdentifier.lowercased() }),
+            SCAppPickerSheet(
+                title: CmdTabStrings.text(.pickAppButton),
+                searchPlaceholder: CmdTabStrings.text(.searchPlaceholder),
+                apps: appState.discoveredApplicationsForPicker().map {
+                    FrontmostAppInfo(bundleIdentifier: $0.bundleIdentifier, appName: $0.appName, bundlePath: $0.bundlePath)
+                },
+                isLoading: !appState.hasLoadedInstalledApplications,
+                excludedBundleIDs: Set(cCfg.exceptions.map { $0.bundleIdentifier.lowercased() }),
                 tokens: tokens,
-                onSelect: { bundleID, displayName in
+                onSelect: { app in
+                    guard let bundleID = app.bundleIdentifier else { return }
                     appState.updateCmdTabConfig { cfg in
                         cfg.exceptions.append(
-                            CmdTabAppException(bundleIdentifier: bundleID, displayName: displayName, hidePolicy: .always)
+                            CmdTabAppException(bundleIdentifier: bundleID, displayName: app.appName, hidePolicy: .always)
                         )
                     }
                     showAppPickerSheet = false
-                },
-                onCancel: {
-                    showAppPickerSheet = false
                 }
             )
+            .task { await appState.refreshInstalledApplications() }
         }
     }
 
@@ -1477,131 +1482,6 @@ struct CmdTabWorkspaceView: View {
             self.keyRecordMonitor = nil
         }
         recordingSlotID = nil
-    }
-}
-
-// MARK: - Installed App Picker Sheet (reusing InstalledApplicationScanner)
-
-private struct CmdTabAppPickerSheet: View {
-    let existingBundleIDs: Set<String>
-    let tokens: SideClickTokens
-    let onSelect: (_ bundleID: String, _ displayName: String) -> Void
-    let onCancel: () -> Void
-
-    @State private var query: String = ""
-    @State private var apps: [DiscoveredAppInfo] = []
-    @State private var isLoading: Bool = true
-
-    private var filteredRunning: [DiscoveredAppInfo] {
-        filter(apps.filter(\.isRunning))
-    }
-
-    private var filteredInstalled: [DiscoveredAppInfo] {
-        filter(apps.filter { !$0.isRunning })
-    }
-
-    private func filter(_ list: [DiscoveredAppInfo]) -> [DiscoveredAppInfo] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return list }
-        return list.filter { $0.appName.localizedStandardContains(q) || $0.bundleIdentifier.localizedStandardContains(q) }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(CmdTabStrings.text(.pickAppButton))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(tokens.textPrimary)
-                Spacer()
-                Button(CmdTabStrings.text(.cancelButton), action: onCancel)
-                    .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
-            }
-
-            TextField(CmdTabStrings.text(.searchPlaceholder), text: $query)
-                .textFieldStyle(.roundedBorder)
-
-            if isLoading {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 160)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        if !filteredRunning.isEmpty {
-                            SCSectionOverline(title: CmdTabStrings.text(.runningAppsHeader), tokens: tokens)
-                                .padding(.top, 4)
-                            ForEach(filteredRunning) { entry in
-                                appRow(entry)
-                            }
-                        }
-                        if !filteredInstalled.isEmpty {
-                            SCSectionOverline(title: CmdTabStrings.text(.installedAppsHeader), tokens: tokens)
-                                .padding(.top, 10)
-                            ForEach(filteredInstalled) { entry in
-                                appRow(entry)
-                            }
-                        }
-                        Text(CmdTabStrings.text(.customFolderNote))
-                            .font(.system(size: 11))
-                            .foregroundStyle(tokens.textMuted)
-                            .padding(.top, 10)
-                    }
-                }
-            }
-        }
-        .padding(20)
-        .frame(width: 420, height: 460)
-        .background(tokens.surfaceCanvas)
-        .task {
-            let ownPID = ProcessInfo.processInfo.processIdentifier
-            let running = NSWorkspace.shared.runningApplications
-                .filter { $0.activationPolicy == .regular && $0.processIdentifier != ownPID }
-                .compactMap { app -> FrontmostAppInfo? in
-                    guard let bid = app.bundleIdentifier else { return nil }
-                    return FrontmostAppInfo(
-                        bundleIdentifier: bid,
-                        appName: app.localizedName ?? bid,
-                        bundlePath: app.bundleURL?.path
-                    )
-                }
-            let loaded = await Task.detached(priority: .userInitiated) {
-                let installed = InstalledApplicationScanner.scanInstalledApplications()
-                return InstalledApplicationScanner.merge(running: running, installed: installed)
-            }.value
-            apps = loaded
-            isLoading = false
-        }
-    }
-
-    private func appRow(_ entry: DiscoveredAppInfo) -> some View {
-        let alreadyAdded = existingBundleIDs.contains(entry.bundleIdentifier.lowercased())
-        return Button {
-            guard !alreadyAdded else { return }
-            onSelect(entry.bundleIdentifier, entry.appName)
-        } label: {
-            HStack(spacing: 10) {
-                SCAppIconBadge(
-                    displayName: entry.appName,
-                    bundleIdentifier: entry.bundleIdentifier,
-                    filePath: entry.bundlePath,
-                    size: 22
-                )
-                Text(entry.appName)
-                    .font(.system(size: 13))
-                    .foregroundStyle(alreadyAdded ? tokens.textMuted : tokens.textPrimary)
-                    .lineLimit(1)
-                Spacer()
-                if alreadyAdded {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(tokens.accentText)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 7).fill(tokens.surfaceControl.opacity(0.45)))
-        }
-        .buttonStyle(.plain)
-        .disabled(alreadyAdded)
     }
 }
 

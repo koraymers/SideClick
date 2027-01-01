@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 import Testing
@@ -149,6 +150,31 @@ struct WindowManagerTests {
             #expect(restored.windowManager.doubleClickTitleBar == false)
             #expect(restored.windowManager.greenButtonMaximizes == false)
         }
+    }
+
+    @Test("allowAnyShortcut preserves bare F13 and rejects it when disabled")
+    func allowAnyShortcutFunctionKey() {
+        let bareF13 = KeyCombo(keyCode: UInt16(kVK_F13), modifiers: [])
+        var cfg = WindowManagerConfig()
+        cfg.allowAnyShortcut = false
+        cfg.shortcuts[.leftHalf] = bareF13
+        #expect(WindowManagerConfigSanitizer.sanitize(cfg).shortcuts[.leftHalf] == nil)
+
+        cfg.allowAnyShortcut = true
+        cfg.shortcuts[.leftHalf] = bareF13
+        #expect(WindowManagerConfigSanitizer.sanitize(cfg).shortcuts[.leftHalf] == bareF13)
+    }
+
+    @Test("LayoutHelperRegionEngine mirrors dense right-side grids to the left column")
+    func layoutHelperDenseGridMirroring() {
+        let bounds = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let leftRemaining = LayoutHelperRegionEngine.remainingRegions(for: .topLeftEighth, in: bounds, gap: 10, includeDenseGrids: true)
+        let rightRemaining = LayoutHelperRegionEngine.remainingRegions(for: .topRightEighth, in: bounds, gap: 10, includeDenseGrids: true)
+        #expect(leftRemaining.count == 1)
+        #expect(rightRemaining.count == 1)
+        #expect(leftRemaining[0].minX > bounds.midX)
+        #expect(rightRemaining[0].maxX < bounds.midX)
+        #expect(abs(rightRemaining[0].height - leftRemaining[0].height) < 0.01)
     }
 
     @Test("All 8 languages are non-empty and free of forbidden brand terms")
