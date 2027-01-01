@@ -297,7 +297,8 @@ VERSION=2.3.0 ./Scripts/create_dmg.sh
 
 Built by **Koray Mersinli**.
 
-- **Email / Feedback:** [koray.mers@outlook.com](mailto:koray.mers@outlook.com) *(or via **Settings → About & Contact** inside the app)*
+- **Feedback & Bug Reports:** [GitHub Issues](https://github.com/koraymers/SideClick/issues) & [Pull Requests](https://github.com/koraymers/SideClick/pulls)
+- **Website:** [sideclick.pages.dev](https://sideclick.pages.dev)
 - **Support Development (Non-Profit):** [Buy Me a Coffee](https://buymeacoffee.com/koraymers) — helps cover the AI and tooling costs behind keeping SideClick free and open-source.
 
 ## License
