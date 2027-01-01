@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Resolve a monotonic CFBundleVersion.
 # Source of truth is Resources/BUILD_NUMBER.
+# AUTO_INCREMENT=1 (DMG-only releases) uses the published build + 1 when the file was not raised.
 # Never use GitHub Actions github.run_number as the build version.
 set -euo pipefail
 
@@ -8,6 +9,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_FILE="${ROOT_DIR}/Resources/BUILD_NUMBER"
 MIN_EXCLUSIVE=34
 REQUIRE_PUBLISHED_CHECK="${REQUIRE_PUBLISHED_CHECK:-0}"
+AUTO_INCREMENT="${AUTO_INCREMENT:-0}"
 
 if [[ ! -f "${BUILD_FILE}" ]]; then
     echo "HATA: ${BUILD_FILE} bulunamadi." >&2
@@ -61,6 +63,9 @@ if [[ "${REQUIRE_PUBLISHED_CHECK}" == "1" ]]; then
     if [[ ! "${PUBLISHED}" =~ ^[0-9]+$ ]]; then
         echo "HATA: Yayinlanan CFBundleVersion okunamadi: ${PUBLISHED}" >&2
         exit 1
+    fi
+    if [[ "${AUTO_INCREMENT}" == "1" ]] && (( RESOLVED <= PUBLISHED )); then
+        RESOLVED=$((PUBLISHED + 1))
     fi
     if (( RESOLVED <= PUBLISHED )); then
         echo "HATA: BUILD_NUMBER ${RESOLVED} son yayinlanan build ${PUBLISHED} degerinden buyuk olmali." >&2

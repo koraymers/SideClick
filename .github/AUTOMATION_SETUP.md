@@ -34,7 +34,8 @@ You can connect Spacefast in either of two ways:
 | `ironbee.yml` (`IronBee QA & Security`) | PR, weekly Mon 07:00 UTC, manual | IronBee AI QA & security verification (active once `IRONBEE_API_KEY` is set) |
 | `auto-merge.yml` (`Auto-Merge PR`) | PR events | Enables GitHub native Squash Auto-Merge on same-repo, non-draft PRs (skip via `do-not-merge` label) |
 | `deploy.yml` (`Post-Merge Build & Spacefast Deploy`) | Push to `main`, manual | Builds DMG artifact on `macos-26` + deploys to Spacefast (when `SPACEFAST_GIT_URL` is set) |
-| `release.yml` (`Build & Release SideClick DMG`) | Manual `workflow_dispatch` | Builds DMG/zip, signs Sparkle appcast in `sparkle-release`, publishes only when `publish=true` and `ALLOW_PRODUCTION_RELEASE=true` |
+| `release.yml` (`Build & Release SideClick DMG`) | Manual `workflow_dispatch` | Publishes a DMG & SHA-256 release by default. Signed in-app updates are opt-in (`sparkle`) and need extra setup; see [RELEASE.md](../docs/RELEASE.md) |
+| `update-feed-check.yml` (`Update Feed Check`) | Release changes, manual | Fails if the latest release would break in-app updates for existing users |
 
 ## Bypassing Auto-Merge on a PR
 - Keep the PR as **Draft**, or

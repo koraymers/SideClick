@@ -46,3 +46,5 @@ Physical-device, sleep/wake, ProMotion 120 Hz, and multi-monitor verification ch
 25. [ ] Settings → Updates: in-app updates are off on a fresh install and after "Reset to Defaults"; a Homebrew install shows only the Homebrew instructions.
 26. [ ] Build the DMG on an unlocked Mac with `DMG_LAYOUT=finder` and check the background, icon positions and Applications shortcut in Light and Dark Mode.
 27. [ ] Repeat items 20–24 on macOS 13, with the app in `/Applications` and downloaded through a browser.
+28. [ ] Before the first Sparkle release: run the release workflow with only a version on a test fork; the release contains just the DMG and `.sha256`, and the app's Settings → Updates only announces new versions.
+29. [ ] On a test fork with a published Sparkle release, publish a DMG release: it contains the same `appcast.xml`, and a check in the older Sparkle app finishes without an error.

@@ -14,6 +14,16 @@ RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 SIDECLICK_SPARKLE="${SIDECLICK_SPARKLE:-0}"
 REQUIRE_PRODUCTION_CONFIG="${REQUIRE_PRODUCTION_CONFIG:-0}"
 
+# Sparkle acikca secilir: 0 = yalnizca DMG, 1 = uygulama ici guncelleme. Yanlis bir deger sessizce Sparkle'siz derlemeye donusmemeli.
+if [[ "${SIDECLICK_SPARKLE}" != "0" && "${SIDECLICK_SPARKLE}" != "1" ]]; then
+    echo "HATA: SIDECLICK_SPARKLE 0 veya 1 olmali: ${SIDECLICK_SPARKLE}" >&2
+    exit 1
+fi
+if [[ "${SIDECLICK_SPARKLE}" == "0" && -n "${SPARKLE_PUBLIC_ED_KEY:-}" ]]; then
+    echo "HATA: SPARKLE_PUBLIC_ED_KEY verildi ama SIDECLICK_SPARKLE=1 degil." >&2
+    exit 1
+fi
+# REQUIRE_PRODUCTION_CONFIG=1 yalnizca Sparkle yayinlari icindir; DMG yayini sertifika gerektirmez.
 if [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" && -z "${SPARKLE_PUBLIC_ED_KEY:-}" ]]; then
     echo "HATA: Uretim yapilandirmasi SPARKLE_PUBLIC_ED_KEY olmadan devam edemez." >&2
     exit 1
@@ -153,6 +163,9 @@ if [[ "${SIDECLICK_SPARKLE}" == "1" ]]; then
     else
         "${ROOT_DIR}/Scripts/verify_sparkle_bundle.sh" "${APP_BUNDLE}" --allow-unconfigured
     fi
+elif [[ -e "${MACOS_DIR}/Autoupdate" || -e "${MACOS_DIR}/Updater.app" ]] || grep -aq SPUUpdater "${MACOS_DIR}/${APP_NAME}"; then
+    echo "HATA: Sparkle'siz derleme Sparkle parcalari iceriyor." >&2
+    exit 1
 fi
 
 echo "==> Hazir: ${APP_BUNDLE}"

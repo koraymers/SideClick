@@ -34,6 +34,7 @@ Sparkle 2.11.2 is built from pinned, unmodified source and linked **statically**
 - **Consent**: stored per device in `UserDefaults` (`SideClick.inAppUpdatesEnabled`, default off), never in `AppConfig`, exports or imports. There is no config schema change.
 - **Launch checks only**: `checkForUpdatesOnLaunch` controls the check after launch. Sparkle's own timer, automatic downloads and system profiling stay off.
 - **One quit path**: menu quit, system quit and Sparkle's relaunch all end in `applicationWillTerminate`, which saves pending settings and stops the runtimes. Open sheets are closed first because AppKit does not quit while one is attached.
+- **Two release kinds**: a DMG release has no Sparkle code and needs no certificate; a Sparkle release is chosen explicitly and fails if its signing setup is incomplete. DMG releases carry the last signed feed along so that installed copies can still check for updates ([`docs/RELEASE.md`](docs/RELEASE.md)).
 - **Contracts**: import, packaging, integrity, licensing and upgrades are defined in [`docs/SPARKLE_DEPENDENCY.md`](docs/SPARKLE_DEPENDENCY.md).
 
 ---
