@@ -1970,6 +1970,8 @@ public final class AppState: ObservableObject {
             config = merged
             persistAndSync()
             statusMessage = BackupStrings.text(.backupImportedSuccessfully)
+        } catch SideClickBackupError.fileTooLarge {
+            statusMessage = BackupStrings.text(.errorFileTooLarge)
         } catch {
             statusMessage = BackupStrings.text(.invalidBackupFile)
         }

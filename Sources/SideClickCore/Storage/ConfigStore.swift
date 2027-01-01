@@ -159,17 +159,19 @@ public final class ConfigStore: @unchecked Sendable {
         let directory = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        let sanitized = Self.sanitize(config)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(sanitized)
+        let data = try Self.encodedForStorage(config)
         try data.write(to: fileURL, options: [.atomic])
     }
 
     public func exportData(for config: AppConfig) throws -> Data {
+        try Self.encodedForStorage(config)
+    }
+
+    /// `save(_:)` çağrısının diske yazdığı baytları üretir; boyut denetimleri de aynı çıktıyı ölçer.
+    static func encodedForStorage(_ config: AppConfig) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(Self.sanitize(config))
+        return try encoder.encode(sanitize(config))
     }
 
     public func importConfig(from data: Data) throws -> AppConfig {
