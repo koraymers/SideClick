@@ -34,6 +34,9 @@ struct SideClickApp: App {
         .defaultSize(width: 1040, height: 700)
         .windowResizability(.contentMinSize)
         .commands {
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesCommand(updates: appState.updates)
+            }
             CommandGroup(replacing: .appTermination) {
                 Button(L10n.text(.quitApp)) {
                     appState.shutdownAndQuit()
@@ -53,6 +56,15 @@ struct SideClickApp: App {
         }
         .defaultSize(width: 600, height: 480)
         .windowResizability(.contentMinSize)
+    }
+}
+
+private struct CheckForUpdatesCommand: View {
+    @ObservedObject var updates: UpdateCoordinator
+
+    var body: some View {
+        Button(L10n.text(.updateCheckButton)) { updates.checkManually() }
+            .disabled(updates.isChecking)
     }
 }
 

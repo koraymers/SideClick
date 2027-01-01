@@ -978,6 +978,15 @@ do {
         "UpdateChecker: evaluates newer release, up-to-date release & ignores draft releases"
     )
 
+    let updateStringsOK = UpdateStringKey.allCases.allSatisfy { key in
+        AppLanguage.allCases.allSatisfy { language in
+            let value = UpdateStrings.text(key, language: language).trimmingCharacters(in: .whitespacesAndNewlines)
+            return !value.isEmpty && !PlatformStrings.bannedTechnicalJargon.contains {
+                value.localizedCaseInsensitiveContains($0)
+            }
+        }
+    }
+    check(updateStringsOK, "Update settings are complete and jargon-free in all eight languages")
     let updateMessagesOk = AppLanguage.allCases.allSatisfy { lang in
         !L10n.updateAvailableMessage(latestVersion: "1.0.5", currentVersion: "1.0.4", language: lang).isEmpty &&
         !L10n.text(.updateUpToDateMessage, language: lang).isEmpty

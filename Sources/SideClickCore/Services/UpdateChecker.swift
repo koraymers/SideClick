@@ -68,6 +68,18 @@ public enum UpdateChecker {
     public static let fallbackReleasesPageURL = URL(string: "https://github.com/koraymers/SideClick/releases/latest")!
     public static let maxResponseBytes = 512 * 1024
 
+    /// Only offer in-app installation with a configured, confirmation-only updater.
+    package static func supportsInAppUpdates(info: [String: Any]) -> Bool {
+        guard let feed = info["SUFeedURL"] as? String,
+              let url = URL(string: feed), url.scheme == "https", url.host?.isEmpty == false,
+              url.user == nil, url.password == nil,
+              let key = info["SUPublicEDKey"] as? String,
+              let bytes = Data(base64Encoded: key), bytes.count == 32, bytes.contains(where: { $0 != 0 }),
+              info["SUEnableAutomaticChecks"] as? Bool == false,
+              info["SUAllowsAutomaticUpdates"] as? Bool == false else { return false }
+        return true
+    }
+
     public static let homebrewAppleSiliconCaskroomPath = "/opt/homebrew/Caskroom/sideclick"
     public static let homebrewIntelCaskroomPath = "/usr/local/Caskroom/sideclick"
     public static let defaultHomebrewCaskroomRoots: [String] = [
@@ -180,7 +192,7 @@ public enum UpdateChecker {
         autoCheckEnabled: Bool,
         bundlePath: String = Bundle.main.bundlePath,
         caskroomRoots: [String] = defaultHomebrewCaskroomRoots,
-        session: URLSession = .shared,
+        session: URLSession? = nil,
         language: AppLanguage = .current
     ) async -> UpdateEvaluationOutcome {
         let channel = distributionChannel(
