@@ -1,7 +1,7 @@
 import Foundation
 import SideClickCore
 
-#if canImport(Sparkle)
+#if SIDECLICK_SPARKLE
 import Sparkle
 #endif
 
@@ -9,7 +9,7 @@ import Sparkle
 enum InAppUpdates {
     /// An unconfigured or notification-only build must not offer installation.
     static var factory: UpdateCoordinator.Factory? {
-        #if canImport(Sparkle)
+        #if SIDECLICK_SPARKLE
         guard let info = Bundle.main.infoDictionary,
               UpdateChecker.supportsInAppUpdates(info: info) else { return nil }
         return { SparkleUpdateBackend() }
@@ -19,7 +19,7 @@ enum InAppUpdates {
     }
 }
 
-#if canImport(Sparkle)
+#if SIDECLICK_SPARKLE
 @MainActor
 private final class SparkleUpdateBackend: NSObject, UpdateBackend, SPUUpdaterDelegate {
     private var updater: SPUUpdater?
@@ -49,20 +49,30 @@ private final class SparkleUpdateBackend: NSObject, UpdateBackend, SPUUpdaterDel
         // SideClick owns launch-only checks. A stale Sparkle preference must not start a timer.
         _ = updater.clearFeedURLFromUserDefaults()
         if updater.automaticallyChecksForUpdates { updater.automaticallyChecksForUpdates = false }
-        guard !updater.automaticallyChecksForUpdates, !updater.allowsAutomaticUpdates else {
-            throw CocoaError(.featureUnsupported)
-        }
+        if updater.sendsSystemProfile { updater.sendsSystemProfile = false }
+        try validateSettings(updater)
         try updater.start()
         self.updater = updater
         return updater
     }
 
+    private func validateSettings(_ updater: SPUUpdater) throws {
+        guard updater.feedURL?.absoluteString == UpdateChecker.approvedFeedURL,
+              !updater.automaticallyChecksForUpdates, !updater.allowsAutomaticUpdates,
+              !updater.automaticallyDownloadsUpdates, !updater.sendsSystemProfile else {
+            throw CocoaError(.featureUnsupported)
+        }
+    }
+
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         guard completion != nil else { throw CancellationError() }
+        // Sparkle can read overrides from user defaults after startup.
+        try validateSettings(updater)
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
-        // The standard driver owns success, cancellation and failure UI.
+        // The driver owns cancellation and failure UI. A completed check may still
+        // leave an install scheduled for quit, so never initiate a relaunch here.
         let finish = completion
         completion = nil
         finish?(nil)

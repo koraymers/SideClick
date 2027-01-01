@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 @testable import SideClickCore
 import Testing
@@ -235,12 +236,15 @@ struct UpdateCoordinatorTests {
         }
     }
 
-    @Test func terminationCancelsLaunchAndIgnoresLateReplies() throws {
+    @Test(arguments: [true, false])
+    func terminationCancelsLaunchAndIgnoresLateReplies(inApp: Bool) throws {
         try withDefaults { defaults, log in
+            let backend = inApp ? log.sparkle : log.github
             for busy in [false, true] {
                 var flushCount = 0
                 let coordinator = log.coordinator(defaults)
                 coordinator.start(checkOnLaunch: true)
+                coordinator.setInAppEnabled(inApp)
                 if busy { coordinator.checkManually() }
                 coordinator.prepareForTermination {
                     flushCount += 1
@@ -249,12 +253,13 @@ struct UpdateCoordinatorTests {
                 coordinator.prepareForTermination { flushCount += 1 }
                 coordinator.launchDue()
                 coordinator.checkManually()
-                log.github.replies.last?(.failed("late"))
+                backend.replies.last?(.failed("late"))
                 #expect(flushCount == 1)
                 #expect(!coordinator.isChecking)
             }
-            #expect(log.github.detachCount == 1)
-            #expect(log.github.checks == [.manual])
+            #expect(log.created == [inApp ? .inApp : .notifyOnly])
+            #expect(backend.detachCount == 1)
+            #expect(backend.checks == [.manual])
             #expect(log.notices.isEmpty)
         }
     }
@@ -296,29 +301,64 @@ extension UpdateCoordinatorTests {
         #expect(release.releaseURL == UpdateChecker.fallbackReleasesPageURL)
     }
 
-    @Test func incompleteOrUnsafeBundleCannotOfferInstallation() {
-        let valid: [String: Any] = [
-            "SUFeedURL": "https://updates.example.org/appcast.xml",
-            "SUPublicEDKey": Data(repeating: 1, count: 32).base64EncodedString(),
+    private var validBundle: [String: Any] {
+        [
+            "SUFeedURL": "https://github.com/koraymers/SideClick/releases/latest/download/appcast.xml",
+            "SUPublicEDKey": Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString(),
+            "SURequireSignedFeed": true,
+            "SUVerifyUpdateBeforeExtraction": true,
+            "SURequireFeedBundleIdentifier": true,
             "SUEnableAutomaticChecks": false,
             "SUAllowsAutomaticUpdates": false
         ]
-        #expect(UpdateChecker.supportsInAppUpdates(info: valid))
-        for key in valid.keys {
-            var missing = valid
-            missing.removeValue(forKey: key)
-            #expect(!UpdateChecker.supportsInAppUpdates(info: missing))
+    }
+
+    @Test func installationRequiresCompleteTypedPlist() throws {
+        let data = try PropertyListSerialization.data(fromPropertyList: validBundle, format: .binary, options: 0)
+        let info = try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        #expect(UpdateChecker.supportsInAppUpdates(info: info))
+        for (key, value) in info {
+            var changed = info
+            changed.removeValue(forKey: key)
+            #expect(!UpdateChecker.supportsInAppUpdates(info: changed), "Missing \(key)")
+            guard let expected = value as? Bool else { continue }
+            let invalid: [Any] = [!expected, String(expected), NSNumber(value: expected ? 1 : 0)]
+            for replacement in invalid {
+                changed[key] = replacement
+                #expect(!UpdateChecker.supportsInAppUpdates(info: changed), "Invalid \(key) = \(replacement)")
+            }
         }
-        let rejected: [String: Any] = [
-            "SUFeedURL": "http://updates.example.org/appcast.xml",
-            "SUPublicEDKey": "placeholder",
-            "SUEnableAutomaticChecks": true,
-            "SUAllowsAutomaticUpdates": true
+    }
+
+    @Test func installationRejectsUnapprovedFeeds() {
+        var info = validBundle
+        let feed = UpdateChecker.approvedFeedURL
+        let rejected: [Any] = [
+            "", false, "appcast.xml", feed.replacingOccurrences(of: "https:", with: "http:"),
+            feed.replacingOccurrences(of: "github.com", with: "github.com.invalid"),
+            feed.replacingOccurrences(of: "github.com", with: "user@github.com"),
+            feed.replacingOccurrences(of: "koraymers", with: "another-owner"),
+            feed.replacingOccurrences(of: "github.com", with: "github.com:8443"),
+            feed + "?redirect=1", feed + "#fragment", feed + "/other.xml"
         ]
-        for (key, value) in rejected {
-            var unsafe = valid
-            unsafe[key] = value
-            #expect(!UpdateChecker.supportsInAppUpdates(info: unsafe))
+        for value in rejected {
+            info["SUFeedURL"] = value
+            #expect(!UpdateChecker.supportsInAppUpdates(info: info), "Unexpected feed accepted: \(value)")
+        }
+    }
+
+    @Test func installationRejectsMalformedPublicKeys() {
+        var info = validBundle
+        let rejected: [Any] = [
+            "", false, "placeholder", Data(repeating: 0, count: 32).base64EncodedString(),
+            Data(repeating: 1, count: 31).base64EncodedString(),
+            Data(repeating: 1, count: 33).base64EncodedString(),
+            Data(repeating: 1, count: 32).base64EncodedString() + "\n",
+            String(repeating: "B", count: 43) + "=" // Noncanonical Base64 padding bits.
+        ]
+        for value in rejected {
+            info["SUPublicEDKey"] = value
+            #expect(!UpdateChecker.supportsInAppUpdates(info: info))
         }
     }
 }
