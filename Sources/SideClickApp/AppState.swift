@@ -1944,7 +1944,7 @@ public final class AppState: ObservableObject {
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let data = try configStore.readBoundedData(from: url)
+            let data = try configStore.readBoundedData(from: url, maxBytes: SideClickBackupEnvelope.maxBackupBytes)
             let inspection = try SideClickBackupCodec.inspectImport(from: data)
             var confirmed = !inspection.requiresExplicitConfirmation
             if inspection.requiresExplicitConfirmation {

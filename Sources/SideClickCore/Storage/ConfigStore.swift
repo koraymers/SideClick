@@ -71,20 +71,20 @@ public final class ConfigStore: @unchecked Sendable {
     }
 
     /// Yalnızca düzenli dosyaları (regular file) ve izin verilen boyut sınırını aşmayan veriyi okur.
-    public func readBoundedData(from url: URL) throws -> Data {
+    public func readBoundedData(from url: URL, maxBytes: Int = ConfigStore.maxConfigFileBytes) throws -> Data {
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isSymbolicLink != true, values.isRegularFile == true else {
             throw ConfigStoreError.fileNotRegular
         }
-        if let fileSize = values.fileSize, fileSize > Self.maxConfigFileBytes {
-            throw ConfigStoreError.fileTooLarge(maxBytes: Self.maxConfigFileBytes)
+        if let fileSize = values.fileSize, fileSize > maxBytes {
+            throw ConfigStoreError.fileTooLarge(maxBytes: maxBytes)
         }
 
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        let data = try handle.read(upToCount: Self.maxConfigFileBytes + 1) ?? Data()
-        if data.count > Self.maxConfigFileBytes {
-            throw ConfigStoreError.fileTooLarge(maxBytes: Self.maxConfigFileBytes)
+        let data = try handle.read(upToCount: maxBytes + 1) ?? Data()
+        if data.count > maxBytes {
+            throw ConfigStoreError.fileTooLarge(maxBytes: maxBytes)
         }
         return data
     }

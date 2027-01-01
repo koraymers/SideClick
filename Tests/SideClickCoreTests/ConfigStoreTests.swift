@@ -254,6 +254,47 @@ struct ConfigStoreTests {
         #expect(decision == .emitDirectLine(deltaY: -10_000, deltaX: -10_000, isDashActive: true, isHorizontalToggled: false))
     }
 
+    @Test("readBoundedData enforces the 1 MiB default and the 2 MiB backup limit at exact boundaries")
+    func readBoundedDataHonorsExactLimits() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = ConfigStore(fileURL: dir.appendingPathComponent("config.json"))
+        let configLimit = 1_048_576
+        let backupLimit = 2_097_152
+        #expect(ConfigStore.maxConfigFileBytes == configLimit)
+        #expect(SideClickBackupEnvelope.maxBackupBytes == backupLimit)
+
+        func makeFile(bytes: Int) throws -> URL {
+            let url = dir.appendingPathComponent("sized-\(bytes).json")
+            try Data(repeating: 0x20, count: bytes).write(to: url)
+            return url
+        }
+
+        let atConfigLimit = try makeFile(bytes: configLimit)
+        let overConfigLimit = try makeFile(bytes: configLimit + 1)
+        let atBackupLimit = try makeFile(bytes: backupLimit)
+        let overBackupLimit = try makeFile(bytes: backupLimit + 1)
+
+        // Default limit
+        #expect(try store.readBoundedData(from: atConfigLimit).count == configLimit)
+        #expect(throws: ConfigStoreError.fileTooLarge(maxBytes: configLimit)) {
+            _ = try store.readBoundedData(from: overConfigLimit)
+        }
+
+        // Backup limit
+        #expect(try store.readBoundedData(from: overConfigLimit, maxBytes: backupLimit).count == configLimit + 1)
+        #expect(try store.readBoundedData(from: atBackupLimit, maxBytes: backupLimit).count == backupLimit)
+        #expect(throws: ConfigStoreError.fileTooLarge(maxBytes: backupLimit)) {
+            _ = try store.readBoundedData(from: overBackupLimit, maxBytes: backupLimit)
+        }
+
+        // A larger limit never relaxes the regular-file check.
+        #expect(throws: ConfigStoreError.fileNotRegular) {
+            _ = try store.readBoundedData(from: dir, maxBytes: backupLimit)
+        }
+    }
+
     @Test("ShortcutCaptureSession refuses capture when inactive or Secure Event Input is active")
     func shortcutCaptureSecurityGuards() {
         #expect(ShortcutCaptureSession.shouldAcceptCapture(isAppActive: true, isSecureInputEnabled: false) == true)
