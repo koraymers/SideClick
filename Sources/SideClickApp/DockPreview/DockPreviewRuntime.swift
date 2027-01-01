@@ -403,7 +403,7 @@ public final class DockPreviewRuntime: ObservableObject {
         let hoveredScreenFrame: CGRect? = NSScreen.screens.first(where: { $0.frame.intersects(iconFrame) })?.frame
         Task { @MainActor [weak self] in
             let snapshot = await Task.detached(priority: .userInitiated) {
-                catalog.fetchSnapshot(mruBundleOrder: [bundleID], activeBundleID: bundleID, includeOwnWindow: false)
+                catalog.fetchSnapshot(mruBundleOrder: [bundleID], activeBundleID: bundleID, includeOwnWindow: true)
             }.value
             guard let self, let liveCfg = self.configProvider?() else { return }
             let filtered = DockPreviewGeometryEngine.filterDockWindows(

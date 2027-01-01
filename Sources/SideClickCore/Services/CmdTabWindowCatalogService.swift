@@ -12,7 +12,7 @@ public final class CmdTabWindowCatalogService: Sendable {
     public func fetchSnapshot(
         mruBundleOrder: [String],
         activeBundleID: String?,
-        includeOwnWindow: Bool = false
+        includeOwnWindow: Bool = true
     ) -> (items: [CmdTabWindowItem], activeSpaceID: UInt64?, activeScreenID: CGDirectDisplayID?) {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let bridge = CmdTabSkyLightBridge.shared
@@ -91,7 +91,11 @@ public final class CmdTabWindowCatalogService: Sendable {
             let records = cgRecordsByPID[pid] ?? []
 
             if axTrusted {
-                let axWindows = fetchAXWindows(pid: pid, fallbackRecords: records)
+                let axWindows = fetchAXWindows(
+                    pid: pid,
+                    isOwnProcess: (pid == ownPID),
+                    fallbackRecords: records
+                )
                 if !axWindows.isEmpty {
                     appsWithWindows.insert(pid)
                     for (localIdx, win) in axWindows.enumerated() {
@@ -124,9 +128,12 @@ public final class CmdTabWindowCatalogService: Sendable {
             }
 
             // Fallback when AX is unavailable or app returned zero AX windows: use CGWindowList
-            if !records.isEmpty {
+            let cgCandidates = (pid == ownPID)
+                ? records.filter { !$0.title.isEmpty || ($0.bounds.width >= 320 && $0.bounds.height >= 240) }
+                : records
+            if !cgCandidates.isEmpty {
                 appsWithWindows.insert(pid)
-                for (localIdx, rec) in records.prefix(12).enumerated() {
+                for (localIdx, rec) in cgCandidates.prefix(12).enumerated() {
                     let spaceIDs = spacesByWindowID[rec.id] ?? []
                     let spaceID = spaceIDs.first
                     let spaceNumber = spaceID.flatMap { topology.spaceNumberByID[$0] }
@@ -208,6 +215,7 @@ public final class CmdTabWindowCatalogService: Sendable {
 
     private func fetchAXWindows(
         pid: pid_t,
+        isOwnProcess: Bool = false,
         fallbackRecords: [(id: CGWindowID, title: String, bounds: CGRect, order: Int)]
     ) -> [AXWindowSnapshot] {
         let appElement = AXUIElementCreateApplication(pid)
@@ -229,7 +237,9 @@ public final class CmdTabWindowCatalogService: Sendable {
             let role = copyStringAttr(element, kAXRoleAttribute as CFString)
             if let role, role != (kAXWindowRole as String) { continue }
             let subrole = copyStringAttr(element, kAXSubroleAttribute as CFString)
-            if let subrole, subrole != (kAXStandardWindowSubrole as String), subrole != (kAXDialogSubrole as String) {
+            if isOwnProcess {
+                guard subrole == (kAXStandardWindowSubrole as String) else { continue }
+            } else if let subrole, subrole != (kAXStandardWindowSubrole as String), subrole != (kAXDialogSubrole as String) {
                 continue
             }
 
@@ -239,6 +249,9 @@ public final class CmdTabWindowCatalogService: Sendable {
             let pos = copyPointAttr(element, kAXPositionAttribute as CFString) ?? .zero
             let size = copySizeAttr(element, kAXSizeAttribute as CFString) ?? .zero
             let bounds = CGRect(origin: pos, size: size)
+            if isOwnProcess && !isMinimized && (bounds.width < 200 || bounds.height < 150) {
+                continue
+            }
             let hasParentWindow = hasAXParentWindow(element)
             let hasMinimizeButton = hasAXAttributeElement(element, kAXMinimizeButtonAttribute as CFString)
 
@@ -441,10 +454,39 @@ public final class CmdTabWindowCatalogService: Sendable {
 
 /// Executes focus, close, minimize, fullscreen, hide, and quit actions on Cmd+Tab items.
 public enum CmdTabWindowActionExecutor: Sendable {
+    private static func isOwn(_ item: CmdTabWindowItem) -> Bool {
+        item.ownerPID == ProcessInfo.processInfo.processIdentifier
+    }
+
+    @MainActor
+    private static func findOwnWindow(for windowID: CGWindowID) -> NSWindow? {
+        let standard = NSApp.windows.filter { !($0 is NSPanel) && $0.styleMask.contains(.titled) }
+        if windowID != 0, let exact = standard.first(where: { CGWindowID($0.windowNumber) == windowID }) {
+            return exact
+        }
+        return standard.first(where: { $0.isMainWindow || $0.isKeyWindow }) ?? standard.first
+    }
+
     public static func focus(
         item: CmdTabWindowItem,
         cursorFollowFocus: CmdTabCursorFollowFocus
     ) {
+        if isOwn(item) {
+            let wid = item.windowID
+            let isMin = item.isMinimized
+            DispatchQueue.main.async {
+                if NSApp.isHidden { NSApp.unhide(nil) }
+                if let win = findOwnWindow(for: wid) {
+                    if isMin || win.isMiniaturized { win.deminiaturize(nil) }
+                    win.makeKeyAndOrderFront(nil)
+                } else {
+                    NotificationCenter.default.post(name: Notification.Name("SideClick.reopenSettingsRequested"), object: nil)
+                }
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            maybeWarpCursor(to: item, policy: cursorFollowFocus)
+            return
+        }
         guard let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return }
         if app.isHidden {
             app.unhide()
@@ -475,8 +517,15 @@ public enum CmdTabWindowActionExecutor: Sendable {
 
     @discardableResult
     public static func close(item: CmdTabWindowItem) -> Bool {
-        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
-              !item.isWindowlessApp,
+        if isOwn(item) {
+            guard !item.isWindowlessApp else { return false }
+            let wid = item.windowID
+            DispatchQueue.main.async {
+                findOwnWindow(for: wid)?.performClose(nil)
+            }
+            return true
+        }
+        guard !item.isWindowlessApp,
               let element = findAXWindowElement(for: item) else { return false }
         AXUIElementSetMessagingTimeout(element, 0.20)
         var closeBtn: CFTypeRef?
@@ -489,8 +538,21 @@ public enum CmdTabWindowActionExecutor: Sendable {
 
     @discardableResult
     public static func toggleMinimize(item: CmdTabWindowItem) -> Bool {
-        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
-              !item.isWindowlessApp,
+        if isOwn(item) {
+            guard !item.isWindowlessApp else { return false }
+            let wid = item.windowID
+            let isMin = item.isMinimized
+            DispatchQueue.main.async {
+                guard let win = findOwnWindow(for: wid) else { return }
+                if isMin || win.isMiniaturized {
+                    win.deminiaturize(nil)
+                } else {
+                    win.miniaturize(nil)
+                }
+            }
+            return true
+        }
+        guard !item.isWindowlessApp,
               let element = findAXWindowElement(for: item) else { return false }
         AXUIElementSetMessagingTimeout(element, 0.20)
         let target: CFBoolean = item.isMinimized ? kCFBooleanFalse : kCFBooleanTrue
@@ -499,8 +561,15 @@ public enum CmdTabWindowActionExecutor: Sendable {
 
     @discardableResult
     public static func toggleFullscreen(item: CmdTabWindowItem) -> Bool {
-        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
-              !item.isWindowlessApp,
+        if isOwn(item) {
+            guard !item.isWindowlessApp else { return false }
+            let wid = item.windowID
+            DispatchQueue.main.async {
+                findOwnWindow(for: wid)?.toggleFullScreen(nil)
+            }
+            return true
+        }
+        guard !item.isWindowlessApp,
               let element = findAXWindowElement(for: item) else { return false }
         AXUIElementSetMessagingTimeout(element, 0.20)
         let target: CFBoolean = item.isFullscreen ? kCFBooleanFalse : kCFBooleanTrue
@@ -509,22 +578,38 @@ public enum CmdTabWindowActionExecutor: Sendable {
 
     @discardableResult
     public static func toggleHideApp(item: CmdTabWindowItem) -> Bool {
-        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
-              let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
+        if isOwn(item) {
+            let isHid = item.isHidden
+            DispatchQueue.main.async {
+                if isHid || NSApp.isHidden {
+                    NSApp.unhide(nil)
+                } else {
+                    NSApp.hide(nil)
+                }
+            }
+            return true
+        }
+        guard let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
         return item.isHidden ? app.unhide() : app.hide()
     }
 
     @discardableResult
     public static func quitApp(item: CmdTabWindowItem) -> Bool {
-        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
-              let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
+        if isOwn(item) {
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+            return true
+        }
+        guard let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
         return app.terminate()
     }
 
     @discardableResult
     public static func forceQuitApp(item: CmdTabWindowItem) -> Bool {
-        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
-              let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
+        if isOwn(item) {
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+            return true
+        }
+        guard let app = NSRunningApplication(processIdentifier: item.ownerPID) else { return false }
         return app.forceTerminate()
     }
 
@@ -547,8 +632,19 @@ public enum CmdTabWindowActionExecutor: Sendable {
 
     @discardableResult
     public static func maximize(item: CmdTabWindowItem) -> Bool {
-        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier,
-              !item.isWindowlessApp,
+        if isOwn(item) {
+            guard !item.isWindowlessApp else { return false }
+            let wid = item.windowID
+            DispatchQueue.main.async {
+                guard let win = findOwnWindow(for: wid),
+                      let screen = win.screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
+                if win.isMiniaturized { win.deminiaturize(nil) }
+                win.setFrame(screen.visibleFrame, display: true)
+                win.makeKeyAndOrderFront(nil)
+            }
+            return true
+        }
+        guard !item.isWindowlessApp,
               AXIsProcessTrusted(),
               let element = findAXWindowElement(for: item) else { return false }
         AXUIElementSetMessagingTimeout(element, 0.20)
@@ -578,7 +674,20 @@ public enum CmdTabWindowActionExecutor: Sendable {
     /// Performs a macOS Dock-click-style reopen on a windowless or background app so it restores
     /// its main window cleanly. Optionally triggers a New Window fallback when requested.
     public static func reopenApp(item: CmdTabWindowItem, openNewWindowFallback: Bool = false) {
-        guard item.ownerPID != ProcessInfo.processInfo.processIdentifier else { return }
+        if isOwn(item) {
+            let wid = item.windowID
+            DispatchQueue.main.async {
+                if NSApp.isHidden { NSApp.unhide(nil) }
+                if let win = findOwnWindow(for: wid) {
+                    if win.isMiniaturized { win.deminiaturize(nil) }
+                    win.makeKeyAndOrderFront(nil)
+                } else {
+                    NotificationCenter.default.post(name: Notification.Name("SideClick.reopenSettingsRequested"), object: nil)
+                }
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            return
+        }
         let runningApp = NSRunningApplication(processIdentifier: item.ownerPID)
             ?? NSRunningApplication.runningApplications(withBundleIdentifier: item.bundleIdentifier).first
         if let runningApp, runningApp.isHidden {
@@ -673,8 +782,24 @@ public enum CmdTabWindowActionExecutor: Sendable {
     }
 
     public static func cycleWindows(forPID pid: pid_t, reverse: Bool) {
-        guard pid != ProcessInfo.processInfo.processIdentifier,
-              AXIsProcessTrusted() else { return }
+        if pid == ProcessInfo.processInfo.processIdentifier {
+            DispatchQueue.main.async {
+                let standard = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0.styleMask.contains(.titled) }
+                guard standard.count > 1 else {
+                    if let first = standard.first {
+                        first.makeKeyAndOrderFront(nil)
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                    return
+                }
+                let target = reverse ? standard.last! : standard[1]
+                if target.isMiniaturized { target.deminiaturize(nil) }
+                target.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            return
+        }
+        guard AXIsProcessTrusted() else { return }
         let appElement = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(appElement, 0.20)
         var rawWindows: CFTypeRef?

@@ -241,14 +241,14 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
 
     public init(
         style: CmdTabAppearanceStyle = .thumbnails,
-        size: CmdTabAppearanceSize = .auto,
+        size: CmdTabAppearanceSize = .medium,
         theme: CmdTabThemeMode = .system,
         showOnScreen: CmdTabShowOnScreen = .active,
-        titleDisplay: CmdTabTitleDisplay = .windowTitle,
-        titleTruncation: CmdTabTitleTruncation = .end,
+        titleDisplay: CmdTabTitleDisplay = .appName,
+        titleTruncation: CmdTabTitleTruncation = .middle,
         showStatusIcons: Bool = true,
         showSpaceBadges: Bool = true,
-        showTrafficLightsOnHover: Bool = true,
+        showTrafficLightsOnHover: Bool = false,
         previewSelectedWindow: Bool = false,
         fadeOutAnimation: Bool = true,
         panelAnimations: Bool = true,
@@ -258,7 +258,7 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         backgroundPrewarm: Bool = true,
         listPanelWidthScale: Double = 1.0,
         customChromiumBrowserBundleIDs: [String] = [],
-        windowDisplayDelayMs: Int = 100,
+        windowDisplayDelayMs: Int = 80,
         autoCompactThreshold: Int? = nil
     ) {
         self.style = style
@@ -295,14 +295,14 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.style = try c.decodeIfPresent(CmdTabAppearanceStyle.self, forKey: .style) ?? .thumbnails
-        self.size = try c.decodeIfPresent(CmdTabAppearanceSize.self, forKey: .size) ?? .auto
+        self.size = try c.decodeIfPresent(CmdTabAppearanceSize.self, forKey: .size) ?? .medium
         self.theme = try c.decodeIfPresent(CmdTabThemeMode.self, forKey: .theme) ?? .system
         self.showOnScreen = try c.decodeIfPresent(CmdTabShowOnScreen.self, forKey: .showOnScreen) ?? .active
-        self.titleDisplay = try c.decodeIfPresent(CmdTabTitleDisplay.self, forKey: .titleDisplay) ?? .windowTitle
-        self.titleTruncation = try c.decodeIfPresent(CmdTabTitleTruncation.self, forKey: .titleTruncation) ?? .end
+        self.titleDisplay = try c.decodeIfPresent(CmdTabTitleDisplay.self, forKey: .titleDisplay) ?? .appName
+        self.titleTruncation = try c.decodeIfPresent(CmdTabTitleTruncation.self, forKey: .titleTruncation) ?? .middle
         self.showStatusIcons = try c.decodeIfPresent(Bool.self, forKey: .showStatusIcons) ?? true
         self.showSpaceBadges = try c.decodeIfPresent(Bool.self, forKey: .showSpaceBadges) ?? true
-        self.showTrafficLightsOnHover = try c.decodeIfPresent(Bool.self, forKey: .showTrafficLightsOnHover) ?? true
+        self.showTrafficLightsOnHover = try c.decodeIfPresent(Bool.self, forKey: .showTrafficLightsOnHover) ?? false
         self.previewSelectedWindow = try c.decodeIfPresent(Bool.self, forKey: .previewSelectedWindow) ?? false
         self.fadeOutAnimation = try c.decodeIfPresent(Bool.self, forKey: .fadeOutAnimation) ?? true
         self.panelAnimations = try c.decodeIfPresent(Bool.self, forKey: .panelAnimations) ?? true
@@ -314,7 +314,7 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         self.listPanelWidthScale = min(max(rawScale, Self.minListPanelWidthScale), Self.maxListPanelWidthScale)
         let rawCustomIDs = try c.decodeIfPresent([String].self, forKey: .customChromiumBrowserBundleIDs) ?? []
         self.customChromiumBrowserBundleIDs = CmdTabBrowserTabsService.sanitizeCustomBundleIDs(rawCustomIDs)
-        self.windowDisplayDelayMs = try c.decodeIfPresent(Int.self, forKey: .windowDisplayDelayMs) ?? 100
+        self.windowDisplayDelayMs = try c.decodeIfPresent(Int.self, forKey: .windowDisplayDelayMs) ?? 80
         self.autoCompactThreshold = try c.decodeIfPresent(Int.self, forKey: .autoCompactThreshold)
     }
 }

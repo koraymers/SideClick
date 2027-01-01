@@ -333,7 +333,7 @@ public final class CmdTabRuntime: ObservableObject {
         initialReverse: Bool,
         holdModifiers: ModifierFlags,
         forceImmediate: Bool,
-        includeOwnWindow: Bool = false,
+        includeOwnWindow: Bool = true,
         isPreviewDemo: Bool = false
     ) {
         guard configProvider?() != nil else { return }
@@ -817,7 +817,7 @@ public final class CmdTabRuntime: ObservableObject {
 
         stripTask = Task { @MainActor [weak self] in
             let snapshot = await Task.detached(priority: .userInitiated) {
-                catalog.fetchSnapshot(mruBundleOrder: mruCopy, activeBundleID: targetBundle, includeOwnWindow: false)
+                catalog.fetchSnapshot(mruBundleOrder: mruCopy, activeBundleID: targetBundle, includeOwnWindow: true)
             }.value
             guard !Task.isCancelled, let self, let liveCfg = self.configProvider?(), liveCfg.cmdTab.nativeMode == .enhance else { return }
 
@@ -1400,7 +1400,7 @@ public final class CmdTabRuntime: ObservableObject {
                 return
             }
             let targetWID: CGWindowID? = await Task.detached(priority: .utility) {
-                let snapshot = catalog.fetchSnapshot(mruBundleOrder: mruCopy, activeBundleID: mruCopy.first, includeOwnWindow: false)
+                let snapshot = catalog.fetchSnapshot(mruBundleOrder: mruCopy, activeBundleID: mruCopy.first, includeOwnWindow: true)
                 return snapshot.items.first(where: {
                     !$0.isWindowlessApp && $0.windowID != 0 && $0.bundleIdentifier.caseInsensitiveCompare(bundleID) == .orderedSame
                 })?.windowID

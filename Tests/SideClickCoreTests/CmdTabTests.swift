@@ -443,4 +443,27 @@ struct CmdTabTests {
         #expect(decoded.listPanelWidthScale == CmdTabAppearanceConfig.minListPanelWidthScale)
         #expect(decoded.customChromiumBrowserBundleIDs == ["org.example.MyChromium"])
     }
+
+    @Test("Default Cmd+Tab appearance matches requested production presets")
+    func defaultAppearancePresets() {
+        let defaults = CmdTabAppearanceConfig()
+        #expect(defaults.style == .thumbnails)
+        #expect(defaults.size == .medium)
+        #expect(defaults.theme == .system)
+        #expect(defaults.showOnScreen == .active)
+        #expect(defaults.titleDisplay == .appName)
+        #expect(defaults.titleTruncation == .middle)
+        #expect(defaults.windowDisplayDelayMs == 80)
+        #expect(defaults.autoCompactThreshold == nil)
+        #expect(defaults.showStatusIcons == true)
+        #expect(defaults.showSpaceBadges == true)
+        #expect(defaults.showTrafficLightsOnHover == false)
+        #expect(defaults.previewSelectedWindow == false)
+        #expect(defaults.fadeOutAnimation == true)
+        #expect(defaults.panelAnimations == true)
+        #expect(defaults.showDockBadges == true)
+        #expect(defaults.liveThumbnailRefresh == true)
+        #expect(defaults.backgroundPrewarm == true)
+        #expect(defaults.searchBrowserTabs == false)
+    }
 }
