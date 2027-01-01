@@ -258,7 +258,6 @@ public struct DockHoverPreviewConfig: Codable, Equatable, Sendable {
     // Advanced tuning
     public var showSmallWindowsUnder100px: Bool
     public var openNewWindowOnWindowlessClick: Bool
-    public var hideEmptyPreviews: Bool
     public var imageCacheLifespanSec: Int
 
     public var effectiveTrafficLightVisibility: DockTrafficLightVisibility {
@@ -327,7 +326,6 @@ public struct DockHoverPreviewConfig: Codable, Equatable, Sendable {
         hoverHighlightOpacity: Double = 0.40,
         showSmallWindowsUnder100px: Bool = false,
         openNewWindowOnWindowlessClick: Bool = false,
-        hideEmptyPreviews: Bool = false,
         imageCacheLifespanSec: Int = 30
     ) {
         self.displayMode = displayMode
@@ -391,7 +389,6 @@ public struct DockHoverPreviewConfig: Codable, Equatable, Sendable {
         self.hoverHighlightOpacity = hoverHighlightOpacity
         self.showSmallWindowsUnder100px = showSmallWindowsUnder100px
         self.openNewWindowOnWindowlessClick = openNewWindowOnWindowlessClick
-        self.hideEmptyPreviews = hideEmptyPreviews
         self.imageCacheLifespanSec = imageCacheLifespanSec
     }
 
@@ -415,7 +412,7 @@ public struct DockHoverPreviewConfig: Codable, Equatable, Sendable {
         case hideHoverContainerBackground, showActiveWindowBorder, compactItemSize
         case compactTitleFormat, hideCompactTrafficLights, useCustomHoverHighlight
         case hoverHighlightOpacity, showSmallWindowsUnder100px, openNewWindowOnWindowlessClick
-        case hideEmptyPreviews, imageCacheLifespanSec
+        case imageCacheLifespanSec
     }
 
     public init(from decoder: Decoder) throws {
@@ -485,7 +482,6 @@ public struct DockHoverPreviewConfig: Codable, Equatable, Sendable {
 
         self.showSmallWindowsUnder100px = try c.decodeIfPresent(Bool.self, forKey: .showSmallWindowsUnder100px) ?? false
         self.openNewWindowOnWindowlessClick = try c.decodeIfPresent(Bool.self, forKey: .openNewWindowOnWindowlessClick) ?? false
-        self.hideEmptyPreviews = try c.decodeIfPresent(Bool.self, forKey: .hideEmptyPreviews) ?? false
         self.imageCacheLifespanSec = try c.decodeIfPresent(Int.self, forKey: .imageCacheLifespanSec) ?? 30
     }
 }

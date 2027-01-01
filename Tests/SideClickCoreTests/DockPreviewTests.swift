@@ -259,16 +259,4 @@ struct DockPreviewTests {
             #expect(hint.contains("sideclick://settings"))
         }
     }
-
-    @Test("hideEmptyPreviews defaults to false and decodes cleanly from legacy JSON")
-    func hideEmptyPreviewsConfigRoundTrip() throws {
-        let legacy = try JSONDecoder().decode(DockHoverPreviewConfig.self, from: Data("{}".utf8))
-        #expect(legacy.hideEmptyPreviews == false)
-
-        var cfg = DockHoverPreviewConfig()
-        cfg.hideEmptyPreviews = true
-        let encoded = try JSONEncoder().encode(cfg)
-        let decoded = try JSONDecoder().decode(DockHoverPreviewConfig.self, from: encoded)
-        #expect(decoded.hideEmptyPreviews == true)
-    }
 }

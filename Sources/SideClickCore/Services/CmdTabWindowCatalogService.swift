@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
@@ -604,8 +605,8 @@ public enum CmdTabWindowActionExecutor: Sendable {
                             }
                             return !wins.isEmpty
                         }()
-                        if !hasWindow {
-                            _ = openNewWindow(item: item)
+                        if !hasWindow && !openNewWindow(item: item) {
+                            sendCommandN(to: item.ownerPID)
                         }
                     }
                 }
@@ -613,6 +614,19 @@ public enum CmdTabWindowActionExecutor: Sendable {
         } else {
             focus(item: item, cursorFollowFocus: .never)
         }
+    }
+
+    private static func sendCommandN(to pid: pid_t) {
+        guard AXIsProcessTrusted(),
+              let source = CGEventSource(stateID: .hidSystemState),
+              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_N), keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_N), keyDown: false) else {
+            return
+        }
+        keyDown.flags = .maskCommand
+        keyUp.flags = .maskCommand
+        keyDown.postToPid(pid)
+        keyUp.postToPid(pid)
     }
 
     @discardableResult

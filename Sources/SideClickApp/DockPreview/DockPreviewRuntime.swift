@@ -418,12 +418,6 @@ public final class DockPreviewRuntime: ObservableObject {
             }
 
             let hasRec = self.screenRecordingStatus == .granted
-            let allWindowless = filtered.allSatisfy(\.isWindowlessApp)
-            if liveCfg.dockPreview.hover.hideEmptyPreviews && allWindowless {
-                self.panelController.dismiss(animated: true)
-                return
-            }
-
             let icon = self.resolvedIcon(bundleID: bundleID, pid: pid)
             let models = filtered.map { item in
                 CmdTabOverlayItemModel(
@@ -433,10 +427,6 @@ public final class DockPreviewRuntime: ObservableObject {
                 )
             }
             let needsCapture = hasRec && models.contains(where: { !$0.item.isWindowlessApp && $0.item.windowID != 0 && $0.thumbnail == nil })
-            if liveCfg.dockPreview.hover.hideEmptyPreviews && hasRec && !needsCapture && models.allSatisfy({ $0.thumbnail == nil }) {
-                self.panelController.dismiss(animated: true)
-                return
-            }
 
             self.activeHoverBundleID = bundleID
             self.activeItems = models
@@ -488,11 +478,6 @@ public final class DockPreviewRuntime: ObservableObject {
                 guard !Task.isCancelled, let self, self.activeHoverBundleID == bundleID else { return }
                 self.isCapturingThumbnails = false
                 let latestCfg = self.configProvider?() ?? liveCfg
-                let hasAnyThumbnail = self.activeItems.contains { $0.thumbnail != nil }
-                if !hasAnyThumbnail && latestCfg.dockPreview.hover.hideEmptyPreviews {
-                    self.panelController.dismiss(animated: true)
-                    return
-                }
                 let finalView = self.makeWindowPopoverView(
                     appName: appName,
                     appIcon: icon,

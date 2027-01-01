@@ -590,18 +590,6 @@ struct DockPreviewWorkspaceView: View {
                     SCHairlineDivider(tokens: tokens)
                     toggleRow(DockPreviewStrings.text(.showWindowlessLabel), isOn: Binding(get: { dCfg.hover.showWindowlessApps }, set: { v in appState.updateDockPreviewConfig { $0.hover.showWindowlessApps = v } }))
                     SCHairlineDivider(tokens: tokens)
-                    SCSettingRow(
-                        title: DockPreviewStrings.text(.hideEmptyPreviewsTitle),
-                        subtitle: DockPreviewStrings.text(.hideEmptyPreviewsDesc),
-                        tokens: tokens
-                    ) {
-                        Toggle("", isOn: Binding(get: { dCfg.hover.hideEmptyPreviews }, set: { v in appState.updateDockPreviewConfig { $0.hover.hideEmptyPreviews = v } }))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                            .accessibilityLabel(DockPreviewStrings.text(.hideEmptyPreviewsTitle))
-                    }
-                    SCHairlineDivider(tokens: tokens)
                     toggleRow(DockPreviewStrings.text(.ignoreSingleWindowLabel), isOn: Binding(get: { dCfg.hover.ignoreSingleWindowApps }, set: { v in appState.updateDockPreviewConfig { $0.hover.ignoreSingleWindowApps = v } }))
                     SCHairlineDivider(tokens: tokens)
                     SCSettingRow(title: DockPreviewStrings.text(.windowSortOrderLabel), tokens: tokens) {
