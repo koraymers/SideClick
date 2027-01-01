@@ -36,6 +36,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Refuse to overwrite a published version
+        if: ${{ inputs.publish == true }}
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          MATCHES="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v${VERSION}" --jq "map(select(.ref == \"refs/tags/v${VERSION}\")) | length")"
+          if [[ "${MATCHES}" != "0" ]]; then
+            echo "v${VERSION} already exists. Choose a new version." >&2
+            exit 1
+          fi
+
       - name: Resolve monotonic build number
         env:
           REQUIRE_PUBLISHED_CHECK: "1"
@@ -52,6 +64,9 @@ jobs:
       - name: Run SideClickVerify
         run: swift run --disable-sandbox SideClickVerify
 
+      - name: Install create-dmg
+        run: brew install create-dmg
+
       - name: Prepare static Sparkle 2.11.2
         run: ./Scripts/prepare_sparkle.sh
 
@@ -62,6 +77,9 @@ jobs:
           SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
           REQUIRE_PRODUCTION_CONFIG: ${{ inputs.publish == true && '1' || '0' }}
         run: ./Scripts/build_app.sh
+
+      - name: Test a real update with disposable keys
+        run: ./Scripts/test_sparkle_update.sh
 
       - name: Create DMG, zip and SHA-256
         env:

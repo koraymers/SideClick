@@ -41,3 +41,8 @@ Physical-device, sleep/wake, ProMotion 120 Hz, and multi-monitor verification ch
 20. [ ] On a Mac, install `dist/SideClick.app` from the DMG by dragging to Applications, then confirm Accessibility and Input Monitoring still match the pre-update grants after a later Sparkle update.
 21. [ ] Confirm Gatekeeper first-launch behavior for the ad-hoc DMG, then confirm a Sparkle zip update relaunches without a second quarantine prompt.
 22. [ ] Confirm the packaged app loads with Hardened Runtime and embedded Sparkle helpers (`Autoupdate`, `Updater.app`) after inside-out signing.
+23. [ ] With Settings open and a sheet showing (for example a shortcut editor), choose Quit from the menu bar: the app quits, and a setting changed a moment earlier is still there after reopening.
+24. [ ] Accept an in-app update while a sheet is open in Settings: the sheet closes and the new version opens.
+25. [ ] Settings → Updates: in-app updates are off on a fresh install and after "Reset to Defaults"; a Homebrew install shows only the Homebrew instructions.
+26. [ ] Build the DMG on an unlocked Mac with `DMG_LAYOUT=finder` and check the background, icon positions and Applications shortcut in Light and Dark Mode.
+27. [ ] Repeat items 20–24 on macOS 13, with the app in `/Applications` and downloaded through a browser.

@@ -87,6 +87,7 @@ public enum UpdateChecker {
               flag("SURequireFeedBundleIdentifier", equals: true),
               flag("SUEnableAutomaticChecks", equals: false),
               flag("SUAllowsAutomaticUpdates", equals: false),
+              flag("SUAllowsPackageUpdates", equals: false),
               let key = info["SUPublicEDKey"] as? String,
               let bytes = Data(base64Encoded: key), bytes.count == 32,
               bytes.base64EncodedString() == key, bytes.contains(where: { $0 != 0 }),

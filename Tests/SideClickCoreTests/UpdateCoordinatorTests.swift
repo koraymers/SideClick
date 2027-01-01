@@ -309,7 +309,8 @@ extension UpdateCoordinatorTests {
             "SUVerifyUpdateBeforeExtraction": true,
             "SURequireFeedBundleIdentifier": true,
             "SUEnableAutomaticChecks": false,
-            "SUAllowsAutomaticUpdates": false
+            "SUAllowsAutomaticUpdates": false,
+            "SUAllowsPackageUpdates": false
         ]
     }
 
@@ -359,6 +360,74 @@ extension UpdateCoordinatorTests {
         for value in rejected {
             info["SUPublicEDKey"] = value
             #expect(!UpdateChecker.supportsInAppUpdates(info: info))
+        }
+    }
+}
+
+/// The release scripts and the running app must agree on which builds may install updates.
+struct UpdateConfigurationParityTests {
+    private static let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+    private func scriptAccepts(_ info: [String: Any], _ options: String...) throws -> Bool {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".plist")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: file)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = [Self.root.appendingPathComponent("Scripts/check_update_config.py").path, file.path] + options
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        try #require([0, 1].contains(process.terminationStatus), "The checker itself failed")
+        return process.terminationStatus == 0
+    }
+
+    private func repositoryInfo() throws -> [String: Any] {
+        let data = try Data(contentsOf: Self.root.appendingPathComponent("Resources/Info.plist"))
+        return try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+    }
+
+    @Test func repositoryPlistIsSafeWithoutKeyAndCompleteWithOne() throws {
+        var info = try repositoryInfo()
+        #expect(!UpdateChecker.supportsInAppUpdates(info: info))
+        #expect(try !scriptAccepts(info))
+        #expect(try scriptAccepts(info, "--allow-missing-key"))
+        info["SUPublicEDKey"] = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
+        #expect(UpdateChecker.supportsInAppUpdates(info: info))
+        #expect(try scriptAccepts(info))
+
+        let build = try String(contentsOf: Self.root.appendingPathComponent("Resources/BUILD_NUMBER"), encoding: .utf8)
+        #expect(info["CFBundleVersion"] as? String == build.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    @Test func scriptAndAppRejectTheSameConfigurations() throws {
+        var valid = try repositoryInfo()
+        valid["SUPublicEDKey"] = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
+        let key = try #require(valid["SUPublicEDKey"] as? String)
+        var cases: [(String, Any?)] = [
+            ("SUFeedURL", nil), ("SUFeedURL", ""), ("SUFeedURL", UpdateChecker.approvedFeedURL + "?x=1"),
+            ("SUFeedURL", UpdateChecker.approvedFeedURL.replacingOccurrences(of: "https:", with: "http:")),
+            ("SUPublicEDKey", false), ("SUPublicEDKey", "placeholder"), ("SUPublicEDKey", key + "\n"),
+            ("SUPublicEDKey", Data(repeating: 0, count: 32).base64EncodedString()),
+            ("SUPublicEDKey", Data(repeating: 1, count: 31).base64EncodedString()),
+            ("SUPublicEDKey", String(repeating: "B", count: 43) + "=")
+        ]
+        for (flag, expected) in [
+            ("SURequireSignedFeed", true), ("SUVerifyUpdateBeforeExtraction", true), ("SURequireFeedBundleIdentifier", true),
+            ("SUEnableAutomaticChecks", false), ("SUAllowsAutomaticUpdates", false), ("SUAllowsPackageUpdates", false)
+        ] {
+            cases += [(flag, nil), (flag, !expected), (flag, String(expected)), (flag, expected ? 1 : 0)]
+        }
+        for (name, value) in cases {
+            var info = valid
+            info[name] = value
+            let label = "\(name) = \(value.map { "\($0)" } ?? "missing")"
+            #expect(!UpdateChecker.supportsInAppUpdates(info: info), "App accepts \(label)")
+            #expect(try !scriptAccepts(info), "Script accepts \(label)")
+            // The staging exception covers an empty key only, never a wrong value.
+            #expect(try !scriptAccepts(info, "--allow-missing-key"), "Staging accepts \(label)")
         }
     }
 }

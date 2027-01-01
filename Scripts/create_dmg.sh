@@ -31,6 +31,12 @@ BG_2X="${BG_TMP_DIR}/background-2x.png"
 BG_TIFF="${BG_TMP_DIR}/background.tiff"
 MOUNT_DIR=""
 DEVICE=""
+# finder: duzenli kurulum penceresi (yayin). plain: Finder gerektirmez; kilitli ekran ve staging icin.
+DMG_LAYOUT="${DMG_LAYOUT:-finder}"
+if [[ "${DMG_LAYOUT}" != "finder" && "${DMG_LAYOUT}" != "plain" ]]; then
+    echo "HATA: DMG_LAYOUT finder veya plain olmali: ${DMG_LAYOUT}" >&2
+    exit 1
+fi
 
 cleanup() {
     if [[ -n "${MOUNT_DIR}" ]] && mount | grep -Fq "on ${MOUNT_DIR} "; then
@@ -62,7 +68,15 @@ cp "${BG_IMAGE}" "${BG_1X}"
 sips -z 412 660 -s dpiWidth 72 -s dpiHeight 72 "${BG_1X}" >/dev/null
 tiffutil -cathidpicheck "${BG_1X}" "${BG_2X}" -out "${BG_TIFF}" >/dev/null
 
-if command -v create-dmg >/dev/null 2>&1; then
+if [[ "${DMG_LAYOUT}" == "plain" ]]; then
+    echo "==> Finder duzeni olmadan DMG olusturuluyor (DMG_LAYOUT=plain)..."
+    rm -rf "${STAGING_DIR}"
+    mkdir -p "${STAGING_DIR}"
+    ditto "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
+    ln -s /Applications "${STAGING_DIR}/Applications"
+    hdiutil create -volname "${VOL_NAME}" -srcfolder "${STAGING_DIR}" -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "${DMG_PATH}"
+    hdiutil verify -quiet "${DMG_PATH}"
+elif command -v create-dmg >/dev/null 2>&1; then
     echo "==> create-dmg ile surukle-birak DMG kurulum paketi olusturuluyor..."
     rm -rf "${STAGING_DIR}"
     mkdir -p "${STAGING_DIR}"
@@ -83,6 +97,11 @@ if command -v create-dmg >/dev/null 2>&1; then
         "${STAGING_DIR}"
 else
     echo "==> Yerel macOS Finder duzenli (surukle-birak) DMG kurulum paketi olusturuluyor..."
+    # Finder yanit vermiyorsa (orn. ekran kilitli) 120 sn beklemek yerine basta ve acik bir mesajla dur.
+    if ! osascript -e 'with timeout of 20 seconds' -e 'tell application "Finder" to get name of startup disk' -e 'end timeout' >/dev/null; then
+        echo "HATA: Finder yanit vermiyor. Ekran kilidini acip tekrar deneyin veya staging icin DMG_LAYOUT=plain kullanin." >&2
+        exit 1
+    fi
     rm -rf "${STAGING_DIR}" "${RW_DMG}"
     mkdir -p "${STAGING_DIR}/.background"
 

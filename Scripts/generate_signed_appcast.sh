@@ -26,15 +26,18 @@ if [[ ! -x "${GENERATE_APPCAST}" || ! -x "${SIGN_UPDATE}" ]]; then
     exit 1
 fi
 
-ARCHIVE_COUNT="$(find "${ARCHIVES_DIR}" -maxdepth 1 \( -name '*.zip' -o -name '*.dmg' \) | wc -l | tr -d ' ')"
+ARCHIVE_COUNT="$(find "${ARCHIVES_DIR}" -maxdepth 1 -name '*.zip' | wc -l | tr -d ' ')"
 if [[ "${ARCHIVE_COUNT}" != "1" ]]; then
-    echo "HATA: Appcast klasorunde tam bir zip veya dmg olmali. generate_appcast ayni surum icin iki arsivi reddeder." >&2
+    echo "HATA: Appcast klasorunde tam bir zip olmali. generate_appcast ayni surum icin iki arsivi reddeder." >&2
     exit 1
 fi
 
 KEY_ARGS=()
 TMP_KEY=""
+VERIFIED=0
 cleanup() {
+    # Dogrulanmamis bir appcast geride kalmasin.
+    [[ "${VERIFIED}" == "1" ]] || rm -f "${ARCHIVES_DIR}/appcast.xml"
     if [[ -n "${TMP_KEY}" && -f "${TMP_KEY}" ]]; then
         rm -f "${TMP_KEY}"
     fi
@@ -81,7 +84,7 @@ fi
 
 "${SIGN_UPDATE}" --verify "${KEY_ARGS[@]}" "${ARCHIVES_DIR}/appcast.xml"
 
-ARCHIVE_PATH="$(find "${ARCHIVES_DIR}" -maxdepth 1 \( -name '*.zip' -o -name '*.dmg' \) | head -n 1)"
+ARCHIVE_PATH="$(find "${ARCHIVES_DIR}" -maxdepth 1 -name '*.zip' | head -n 1)"
 SIG="$(python3 - "${ARCHIVES_DIR}/appcast.xml" <<'PY'
 import sys, xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
@@ -99,5 +102,9 @@ print(sig)
 PY
 )"
 "${SIGN_UPDATE}" --verify "${KEY_ARGS[@]}" "${ARCHIVE_PATH}" "${SIG}"
+
+# Ozel anahtarla kontrol yetmez: kullanicidaki uygulamanin icindeki acik anahtarla da dogrula.
+"${ROOT_DIR}/Scripts/verify_release_update.sh" "${ARCHIVE_PATH}" "${ARCHIVES_DIR}/appcast.xml" "${VERSION}"
+VERIFIED=1
 
 echo "==> Imzali appcast hazir: ${ARCHIVES_DIR}/appcast.xml"

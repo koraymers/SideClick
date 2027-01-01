@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Fails unless a signed app contains a complete, hardened, statically linked Sparkle and safe updater settings.
+# --allow-unconfigured accepts a missing public key for staging builds; every other check still applies.
 # Signature checks alone are not enough: run Scripts/test_sparkle_update.sh as well.
 set -euo pipefail
 
 [[ $# -ge 1 && -d "$1/Contents/MacOS" ]] || { echo "Usage: Scripts/verify_sparkle_bundle.sh <App.app> [--allow-unconfigured]" >&2; exit 2; }
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$1"
 ALLOW_UNCONFIGURED="${2:-}"
+[[ -z "${ALLOW_UNCONFIGURED}" || "${ALLOW_UNCONFIGURED}" == "--allow-unconfigured" ]] || { echo "Unknown option: ${ALLOW_UNCONFIGURED}" >&2; exit 2; }
 PLIST="${APP}/Contents/Info.plist"
 FAILED=0
 fail() { echo "FAIL: $*" >&2; FAILED=1; }
@@ -16,17 +19,24 @@ MAIN="${APP}/Contents/MacOS/$(plist CFBundleExecutable)"
 
 codesign --verify --deep --strict "${APP}" || fail "code signature is invalid"
 
+# Exactly these programs, so a stray or misplaced executable cannot ship unnoticed.
+EXPECTED="$(printf '%s\n' "Contents/MacOS/$(plist CFBundleExecutable)" Contents/MacOS/Autoupdate Contents/MacOS/Updater.app/Contents/MacOS/Updater | LC_ALL=C sort)"
+FOUND=""
 BINARIES=0
 while IFS= read -r -d '' file; do
     file -b "${file}" | grep -q "^Mach-O" || continue
     BINARIES=$((BINARIES + 1))
     name="${file#"${APP}/"}"
+    FOUND+="${name}"$'\n'
     details="$(codesign -d --verbose=2 "${file}" 2>&1 || true)"
     grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<<"${details}" || fail "${name}: Hardened Runtime is off"
     [[ -z "$(codesign -d --entitlements - --xml "${file}" 2>/dev/null)" ]] || fail "${name}: has entitlements; SideClick ships none"
     if otool -L "${file}" | grep -q "Sparkle.framework"; then fail "${name}: loads Sparkle dynamically"; fi
 done < <(find "${APP}" -type f -print0)
-[[ ${BINARIES} -ge 3 ]] || fail "expected at least 3 executables, found ${BINARIES}"
+[[ "$(LC_ALL=C sort <<<"${FOUND%$'\n'}")" == "${EXPECTED}" ]] || fail "unexpected set of executables: $(tr '\n' ' ' <<<"${FOUND}")"
+identifier() { codesign -d --verbose=2 "$1" 2>&1 | sed -n 's/^Identifier=//p'; }
+[[ "$(identifier "${APP}")" == "${APP_ID}" ]] || fail "the app is signed with the wrong identifier"
+[[ "$(identifier "${APP}/Contents/MacOS/Autoupdate")" == "${APP_ID}.Autoupdate" ]] || fail "Autoupdate is signed with the wrong identifier"
 
 # Guards against a build made without SIDECLICK_SPARKLE=1, which has no updater at all.
 SYMBOLS="$(strings -a "${MAIN}")"
@@ -39,18 +49,9 @@ for resource in SUUpdateAlert.nib SUUpdatePermissionPrompt.nib ReleaseNotesColor
     [[ -e "${APP}/Contents/Resources/${resource}" ]] || fail "missing resource ${resource}"
 done
 
-if [[ -z "$(plist SUFeedURL)" && -z "$(plist SUPublicEDKey)" && "${ALLOW_UNCONFIGURED}" == "--allow-unconfigured" ]]; then
-    echo "NOTE: no update feed or public key is configured; in-app updates must stay unavailable."
-else
-    [[ "$(plist SUFeedURL)" == https://* ]] || fail "SUFeedURL must use https"
-    [[ "$(plist SUPublicEDKey | base64 -D 2>/dev/null | wc -c | tr -d ' ')" == 32 ]] || fail "SUPublicEDKey is missing or invalid"
-    for key in SURequireSignedFeed SUVerifyUpdateBeforeExtraction SURequireFeedBundleIdentifier; do
-        [[ "$(plist "${key}")" == true ]] || fail "${key} must be true"
-    done
-    for key in SUEnableAutomaticChecks SUAllowsAutomaticUpdates; do
-        [[ "$(plist "${key}")" == false ]] || fail "${key} must be false"
-    done
-fi
+CONFIG_ARGS=()
+[[ "${ALLOW_UNCONFIGURED}" != "--allow-unconfigured" ]] || CONFIG_ARGS=(--allow-missing-key)
+python3 "${ROOT_DIR}/Scripts/check_update_config.py" "${PLIST}" ${CONFIG_ARGS[@]+"${CONFIG_ARGS[@]}"} || FAILED=1
 
 [[ ${FAILED} == 0 ]] || exit 1
 echo "PASS: ${BINARIES} executables hardened, no entitlements, Sparkle linked statically"

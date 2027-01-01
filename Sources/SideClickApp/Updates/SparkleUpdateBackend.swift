@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import SideClickCore
 
 #if SIDECLICK_SPARKLE
@@ -68,6 +68,11 @@ private final class SparkleUpdateBackend: NSObject, UpdateBackend, SPUUpdaterDel
         guard completion != nil else { throw CancellationError() }
         // Sparkle can read overrides from user defaults after startup.
         try validateSettings(updater)
+    }
+
+    func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
+        // An open sheet would block the quit that the accepted installation needs.
+        NSApp.endAttachedSheets()
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {

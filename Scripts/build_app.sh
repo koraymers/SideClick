@@ -18,6 +18,15 @@ if [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" && -z "${SPARKLE_PUBLIC_ED_KEY:-}" ]
     echo "HATA: Uretim yapilandirmasi SPARKLE_PUBLIC_ED_KEY olmadan devam edemez." >&2
     exit 1
 fi
+# Ad-hoc imza her derlemede degisir; guncellemeden sonra kullanicinin verdigi izinler kaybolur.
+if [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" && "${SIGN_IDENTITY}" == "-" ]]; then
+    echo "HATA: Uretim derlemesi sabit bir SIGN_IDENTITY gerektirir (ad-hoc imza kabul edilmez)." >&2
+    exit 1
+fi
+if [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" && "${SIDECLICK_SPARKLE}" != "1" ]]; then
+    echo "HATA: Uretim derlemesi SIDECLICK_SPARKLE=1 gerektirir." >&2
+    exit 1
+fi
 
 echo "==> SideClick ${VERSION} (${BUILD_NUMBER}) derleniyor (arm64)..."
 if [[ "${SIDECLICK_SPARKLE}" == "1" ]]; then

@@ -1,52 +1,65 @@
 # SideClick release pipeline
 
-Production publishing stays disabled until the maintainer approves a staging run.
+Publishing is **not ready**. A run with `publish=true` stops on purpose until the [release gates](#before-the-first-production-release) are done. Staging runs work without any credentials.
 
-## Sparkle contract
+How Sparkle is built, staged and signed is defined in [SPARKLE_DEPENDENCY.md](SPARKLE_DEPENDENCY.md).
 
-Release builds use Claude's static Sparkle 2.11.2 dependency.
+## Staging
 
-1. `Scripts/prepare_sparkle.sh`
-2. `SIDECLICK_SPARKLE=1` on every `swift build`
-3. `Scripts/stage_sparkle.sh` before signing
-4. Sign `Contents/MacOS/Autoupdate`, `Contents/MacOS/Updater.app`, then the host
-5. `Scripts/verify_sparkle_bundle.sh`
+In GitHub Actions, run **Build & Release SideClick DMG** with `publish=false`. Locally:
 
-Do not embed `Sparkle.framework`. Do not add an rpath.
+```bash
+export SIDECLICK_SPARKLE=1 VERSION=2.3.1
+Scripts/prepare_sparkle.sh
+Scripts/build_app.sh
+Scripts/test_sparkle_update.sh
+DMG_LAYOUT=plain Scripts/create_dmg.sh
+Scripts/package_release_archives.sh
+```
 
-## Versioning
+- Without `SPARKLE_PUBLIC_ED_KEY`, the build passes verification but does not offer in-app updates. Every other setting must still be correct.
+- A real update is tested with disposable keys and a separate test app.
 
-- `CFBundleVersion` comes from `Resources/BUILD_NUMBER`.
-- Current value is `35`.
-- Never use `github.run_number`.
-- Release builds require the number to be higher than the latest published `CFBundleVersion`.
-- Published `v2.3.0` currently reports build `4` because an earlier workflow stamped `github.run_number`.
+### DMG layouts
+
+| `DMG_LAYOUT` | Use |
+|---|---|
+| `finder` (default) | Styled window for releases. Uses `create-dmg` if installed, otherwise Finder scripting. |
+| `plain` | App and Applications shortcut without styling. Needs no Finder; use it for staging on a locked or remote Mac. |
+
+`AppleEvent timed out (-1712)` means Finder did not answer, for example because the screen is locked. Unlock the Mac, or use `plain`.
 
 ## Artifacts
 
-- `SideClick-<version>.dmg`
-- `SideClick-<version>.dmg.sha256`
-- `SideClick-<version>.zip`
-- `SideClick-<version>.zip.sha256`
-- `appcast.xml`
+- `SideClick-<version>.dmg` and `.dmg.sha256`: first installation
+- `SideClick-<version>.zip` and `.zip.sha256`: in-app updates
+- `appcast.xml`: signed feed, served from `https://github.com/koraymers/SideClick/releases/latest/download/appcast.xml`
 
-Feed URL:
+Every published release needs all five. The feed address always points to the latest release, so a release without `appcast.xml` breaks in-app update checks.
 
-`https://github.com/koraymers/SideClick/releases/latest/download/appcast.xml`
+## Versioning
 
-## Staging and production
+- `CFBundleVersion` comes from `Resources/BUILD_NUMBER`, never from `github.run_number`. Increase it for every release; a test keeps `Resources/Info.plist` in step.
+- The build stops unless the number is higher than the one in the latest published release. Only the latest release is compared.
+- Published `v2.3.0` reports build `4` because an earlier workflow used `github.run_number`. Source builds had already reached 34, so releases continue from 35.
+- A publishing run stops if the version's tag already exists.
 
-- Staging (`publish=false`) builds DMG and zip with no production secrets.
-- Production signing uses environment `sparkle-release` and `SPARKLE_ED25519_PRIVATE_KEY`.
-- Production builds fail if `SPARKLE_PUBLIC_ED_KEY` is missing.
-- Publish also requires `ALLOW_PRODUCTION_RELEASE=true`.
+## Production checks
 
-## Info.plist
+With `publish=true`, a run stops if any of these is not met:
 
-- `SUFeedURL`
-- `SUPublicEDKey`
-- `SURequireSignedFeed=true`
-- `SUVerifyUpdateBeforeExtraction=true`
-- `SURequireFeedBundleIdentifier=true`
-- `SUEnableAutomaticChecks=false`
-- `SUAllowsAutomaticUpdates=false`
+1. The version is new and the build number is higher than the published one.
+2. Sparkle is included, `SPARKLE_PUBLIC_ED_KEY` is valid and `SIGN_IDENTITY` is a stable identity, not ad-hoc.
+3. All executables are hardened, without entitlements, and the update settings match exactly.
+4. The zip and the appcast verify with the public key **inside the packaged app**, and the appcast describes that exact app. This catches a private key that does not belong to the shipped public key.
+5. `ALLOW_PRODUCTION_RELEASE=true`. The result is a draft release that a maintainer publishes.
+
+Only the signing job, in the `sparkle-release` environment, can read `SPARKLE_ED25519_PRIVATE_KEY`.
+
+## Before the first production release
+
+- [ ] Create a stable signing certificate and add a workflow step that imports it and sets `SIGN_IDENTITY`. This step does not exist yet.
+- [ ] Name an owner for the certificate and the private update key, with an offline backup of both.
+- [ ] Add required reviewers to the `sparkle-release` environment.
+- [ ] Complete a staging run in GitHub Actions.
+- [ ] Complete items 20–27 in [MANUAL_QA_QUEUE.md](../MANUAL_QA_QUEUE.md) and the gates in [SPARKLE_DEPENDENCY.md](SPARKLE_DEPENDENCY.md#release-gates).

@@ -85,6 +85,15 @@ public enum AutomationsSubtab: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Uygulamanın merkezi durumu; UI ile EventTapManager / ScrollEngine / ActiveAppObserver / ConfigStore köprüsü.
+extension NSApplication {
+    /// AppKit ignores `terminate` while a sheet is open, for user quits and updater relaunches alike.
+    func endAttachedSheets() {
+        for window in windows {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+        }
+    }
+}
+
 @MainActor
 public final class AppState: ObservableObject {
     @Published public var config: AppConfig
@@ -373,6 +382,7 @@ public final class AppState: ObservableObject {
     }
 
     public func shutdownAndQuit() {
+        NSApp.endAttachedSheets()
         NSApp.terminate(nil)
     }
 

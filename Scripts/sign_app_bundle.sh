@@ -25,7 +25,7 @@ require_runtime() {
     local target="$1"
     local info
     info="$(codesign -dv --verbose=4 "${target}" 2>&1 || true)"
-    if ! grep -q "runtime" <<<"${info}"; then
+    if ! grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<<"${info}"; then
         echo "HATA: Hardened Runtime yok: ${target}" >&2
         echo "${info}" >&2
         exit 1

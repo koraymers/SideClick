@@ -59,7 +59,7 @@ make_app() { # build number
         plutil -insert "${pair%%=*}" -string "${pair#*=}" "${plist}"
     done
     for pair in LSUIElement=YES SURequireSignedFeed=YES SUVerifyUpdateBeforeExtraction=YES SURequireFeedBundleIdentifier=YES \
-        SUEnableAutomaticChecks=NO SUAllowsAutomaticUpdates=NO; do
+        SUEnableAutomaticChecks=NO SUAllowsAutomaticUpdates=NO SUAllowsPackageUpdates=NO; do
         plutil -insert "${pair%%=*}" -bool "${pair#*=}" "${plist}"
     done
     plutil -insert NSAppTransportSecurity -json '{"NSExceptionDomains":{"localhost":{"NSExceptionAllowsInsecureHTTPLoads":true}}}' "${plist}"
@@ -71,22 +71,23 @@ make_app() { # build number
 make_app 1
 make_app 2
 
-# The only expected failure is the local http feed; every other bundle check must pass.
+# The only expected failure is the local test feed; every other bundle check must pass.
 REPORT="$("${ROOT_DIR}/Scripts/verify_sparkle_bundle.sh" "${WORK}/v1/Smoke.app" 2>&1 || true)"
-[[ "$(grep -c FAIL <<<"${REPORT}")" == 1 && "${REPORT}" == *"SUFeedURL must use https"* ]] || die "bundle verification: ${REPORT}"
+[[ "$(grep -c FAIL <<<"${REPORT}")" == 1 && "${REPORT}" == *"SUFeedURL is not the approved feed"* ]] || die "bundle verification: ${REPORT}"
 
 publish() { # key name
     rm -rf "${WORK}/serve" && mkdir -p "${WORK}/serve"
-    hdiutil create -quiet -volname Smoke -srcfolder "${WORK}/v2" -format UDZO "${WORK}/serve/Smoke.dmg"
+    # Same archive format and options as Scripts/package_release_archives.sh.
+    ditto -c -k --sequesterRsrc --keepParent "${WORK}/v2/Smoke.app" "${WORK}/serve/Smoke.zip"
     local signature length
-    signature="$("${ARTIFACTS}/bin/sign_update" -p --ed-key-file "${WORK}/$1.key" "${WORK}/serve/Smoke.dmg")"
-    length="$(stat -f %z "${WORK}/serve/Smoke.dmg")"
+    signature="$("${ARTIFACTS}/bin/sign_update" -p --ed-key-file "${WORK}/$1.key" "${WORK}/serve/Smoke.zip")"
+    length="$(stat -f %z "${WORK}/serve/Smoke.zip")"
     cat > "${WORK}/serve/appcast.xml" <<XML
 <?xml version="1.0"?>
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>Smoke</title>
 <sparkle:bundleIdentifier>${TEST_ID}</sparkle:bundleIdentifier>
 <item><title>0.2</title><sparkle:version>2</sparkle:version><sparkle:shortVersionString>0.2</sparkle:shortVersionString>
-<enclosure url="http://localhost:${PORT}/Smoke.dmg" length="${length}" type="application/octet-stream" sparkle:edSignature="${signature}"/></item></channel></rss>
+<enclosure url="http://localhost:${PORT}/Smoke.zip" length="${length}" type="application/octet-stream" sparkle:edSignature="${signature}"/></item></channel></rss>
 XML
     "${ARTIFACTS}/bin/sign_update" --ed-key-file "${WORK}/$1.key" "${WORK}/serve/appcast.xml" >/dev/null
 }
@@ -127,7 +128,7 @@ if grep -q UNEXPECTED "${LOG}"; then die "Sparkle asked for permission on its ow
 echo "PASS: hardened in-place update 1 -> 2"
 
 publish good
-python3 -I -c 'import sys; p=sys.argv[1]; b=bytearray(open(p,"rb").read()); b[len(b)//2]^=1; open(p,"wb").write(b)' "${WORK}/serve/Smoke.dmg"
+python3 -I -c 'import sys; p=sys.argv[1]; b=bytearray(open(p,"rb").read()); b[len(b)//2]^=1; open(p,"wb").write(b)' "${WORK}/serve/Smoke.zip"
 expect_rejected "altered download" 4005
 publish good
 sed -i '' 's/<title>0.2/<title>0.3/' "${WORK}/serve/appcast.xml"

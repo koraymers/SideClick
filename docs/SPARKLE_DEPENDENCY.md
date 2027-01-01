@@ -42,10 +42,10 @@ LICENSE  BUILD-INFO  MANIFEST.sha256
 
 1. Put coordinator, modes and the `UpdateBackend` protocol in `SideClickCore`, without Sparkle, so tests run on a fresh checkout.
 2. Put Sparkle code in one `SideClickApp` file, wrapped in `#if SIDECLICK_SPARKLE`. Do not use `canImport(Sparkle)`; stale build output can make it true.
-3. Without the flag, or if `SUFeedURL` or `SUPublicEDKey` is missing, in-app updates are unavailable: fall back to `notifyOnly`.
-4. Create `SPUStandardUpdaterController(startingUpdater: false, …)` only in `inApp` mode and after consent, then call `updater.start()`. Never create it in `homebrew` or `notifyOnly`.
-5. After starting, set `automaticallyChecksForUpdates` from the user's consent. Leave automatic downloads and system profiling off.
-6. Sparkle quits through `applicationWillTerminate`, not `AppState.shutdownAndQuit()`. Share the cleanup (pending settings, pointer, event tap).
+3. Without the flag, or if any `Info.plist` value differs from the table below, in-app updates are unavailable: fall back to `notifyOnly`.
+4. Create `SPUUpdater` only in `inApp` mode and after consent, then call `start()`. Never create it in `homebrew` or `notifyOnly`.
+5. Keep `automaticallyChecksForUpdates`, automatic downloads and system profiling off. SideClick runs the check after launch itself, so Sparkle needs no timer.
+6. Sparkle quits through `applicationWillTerminate`, not `AppState.shutdownAndQuit()`, so cleanup (pending settings, pointer, event tap) belongs there. Close open sheets before an installation; an attached sheet blocks the quit.
 7. Sparkle's window follows the macOS language order, not SideClick's own language setting.
 
 ## Packaging contract (build and release)
@@ -61,18 +61,20 @@ LICENSE  BUILD-INFO  MANIFEST.sha256
    codesign --force --options runtime --sign "$ID" "$APP"
    ```
 
-5. Run `Scripts/verify_sparkle_bundle.sh`, adding `--allow-unconfigured` only until a feed and key exist. Also run `Scripts/test_sparkle_update.sh` in CI: signature checks pass even on apps that crash at launch.
+5. Run `Scripts/verify_sparkle_bundle.sh`, adding `--allow-unconfigured` only for staging builds without a key. It excuses a missing or empty `SUPublicEDKey` and nothing else. Also run `Scripts/test_sparkle_update.sh` in CI: signature checks pass even on apps that crash at launch.
 6. `Info.plist` needs these keys:
 
    | Key | Value |
    |---|---|
-   | `SUFeedURL` | `https://…` |
-   | `SUPublicEDKey` | public key from the release owner |
+   | `SUFeedURL` | exactly `https://github.com/koraymers/SideClick/releases/latest/download/appcast.xml` |
+   | `SUPublicEDKey` | public key from the release owner (32 bytes, standard Base64) |
    | `SURequireSignedFeed`, `SUVerifyUpdateBeforeExtraction`, `SURequireFeedBundleIdentifier` | `true` |
-   | `SUEnableAutomaticChecks`, `SUAllowsAutomaticUpdates` | `false` |
+   | `SUEnableAutomaticChecks`, `SUAllowsAutomaticUpdates`, `SUAllowsPackageUpdates` | `false` |
 
-7. The feed needs `<sparkle:bundleIdentifier>com.sideclick.app</sparkle:bundleIdentifier>` and must be signed after its last edit. Pass the private key to `sign_update` with `--ed-key-file -`, never as an argument.
-8. `CFBundleVersion` must increase with every release and be higher than 34.
+   Flags must be real booleans; `1`, `0` and text are rejected. `Scripts/check_update_config.py` holds these rules for packaging and `UpdateChecker.supportsInAppUpdates` for the app. Change both together; a test compares them.
+
+7. The feed needs `<sparkle:bundleIdentifier>com.sideclick.app</sparkle:bundleIdentifier>` and must be signed after its last edit. Pass the private key to `sign_update` with `--ed-key-file -`, never as an argument. Then run `Scripts/verify_release_update.sh <zip> <appcast> <version>`, which checks both with the public key inside the packaged app.
+8. `CFBundleVersion` must increase with every release (see [RELEASE.md](RELEASE.md#versioning)).
 
 The bundle identifier is compiled into Sparkle. It must equal `CFBundleIdentifier`, or installation fails; `stage_sparkle.sh` checks this.
 
