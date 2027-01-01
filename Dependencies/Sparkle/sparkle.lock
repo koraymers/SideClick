@@ -1,0 +1,9 @@
+# Pinned Sparkle source. Shell KEY=VALUE, read by Scripts/prepare_sparkle.sh.
+# Upgrade procedure: docs/SPARKLE_DEPENDENCY.md
+SPARKLE_VERSION=2.11.2
+SPARKLE_REPOSITORY=https://github.com/sparkle-project/Sparkle.git
+SPARKLE_COMMIT=436ee087635f9632a2337e3f8ad0d91a6daeff65
+# SHA-256 over the SHA-256 of every tracked file, so integrity does not rest on git's SHA-1 alone.
+SPARKLE_SOURCE_SHA256=22b871625540380018c5e110d69551b27077fec1845b1411cb35248b67a696de
+# Must equal CFBundleIdentifier in Resources/Info.plist.
+SPARKLE_HOST_BUNDLE_ID=com.sideclick.app

@@ -16,6 +16,27 @@ SideClick is built as a single Swift Package (`Package.swift`, `swift-tools-vers
 | `SideClickVerify` | `Tests/SideClickVerify/` | Executable | Zero-XCTest standalone deterministic verification harness (`swift run --disable-sandbox SideClickVerify`) covering 12 test suites. |
 | `SideClickCoreTests` | `Tests/SideClickCoreTests/` | Test Target | Swift Testing (`@Test`) unit suite covering `SideClickCore`. |
 
+### 1.1 Optional Sparkle Dependency (In-App Updates)
+
+Sparkle 2.11.2 is built from pinned, unmodified source and linked **statically** into `SideClickApp` only when `SIDECLICK_SPARKLE=1`. Without it, a fresh checkout builds and tests with no Sparkle code. `SideClickCore` never depends on Sparkle.
+
+- **Hardened Runtime everywhere**: the app, `Contents/MacOS/Autoupdate` and `Contents/MacOS/Updater.app` are all hardened and carry no entitlements. Sparkle is never loaded as a dynamic framework.
+- **Fail closed**: an enabled build stops if Sparkle is not prepared, and `Scripts/verify_sparkle_bundle.sh` rejects an incomplete bundle.
+- **Same settings check twice**: `UpdateChecker.supportsInAppUpdates` (app, at run time) and `Scripts/check_update_config.py` (packaging) enforce the same feed address, key format and boolean flags. `UpdateConfigurationParityTests` runs both on the same cases.
+- **One coordinator**: `UpdateCoordinator` (`SideClickCore`, `@MainActor`) lives as long as the app and runs at most one check at a time. It picks one `UpdateBackend` from its mode:
+
+  | Mode | When | Behavior |
+  |---|---|---|
+  | `homebrew` | Installed with Homebrew | No backend, no network. Shows the Homebrew instructions. |
+  | `notifyOnly` | Default | `GitHubUpdateBackend` reports a new release and links to it. |
+  | `inApp` | Configured Sparkle build **and** user consent | `SparkleUpdateBackend` checks, and installs after the user confirms. |
+
+- **Consent**: stored per device in `UserDefaults` (`SideClick.inAppUpdatesEnabled`, default off), never in `AppConfig`, exports or imports. There is no config schema change.
+- **Launch checks only**: `checkForUpdatesOnLaunch` controls the check after launch. Sparkle's own timer, automatic downloads and system profiling stay off.
+- **One quit path**: menu quit, system quit and Sparkle's relaunch all end in `applicationWillTerminate`, which saves pending settings and stops the runtimes. Open sheets are closed first because AppKit does not quit while one is attached.
+- **Two release kinds**: a DMG release has no Sparkle code and needs no certificate; a Sparkle release is chosen explicitly and fails if its signing setup is incomplete. DMG releases carry the last signed feed along so that installed copies can still check for updates ([`docs/RELEASE.md`](docs/RELEASE.md)).
+- **Contracts**: import, packaging, integrity, licensing and upgrades are defined in [`docs/SPARKLE_DEPENDENCY.md`](docs/SPARKLE_DEPENDENCY.md).
+
 ---
 
 ## 2. Core Event Pipeline

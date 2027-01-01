@@ -1,7 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
 import Combine
-import Darwin
 import Foundation
 import SideClickCore
 import UniformTypeIdentifiers
@@ -86,6 +85,15 @@ public enum AutomationsSubtab: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Uygulamanın merkezi durumu; UI ile EventTapManager / ScrollEngine / ActiveAppObserver / ConfigStore köprüsü.
+extension NSApplication {
+    /// AppKit ignores `terminate` while a sheet is open, for user quits and updater relaunches alike.
+    func endAttachedSheets() {
+        for window in windows {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+        }
+    }
+}
+
 @MainActor
 public final class AppState: ObservableObject {
     @Published public var config: AppConfig
@@ -115,7 +123,8 @@ public final class AppState: ObservableObject {
     @Published public var isMonitorPaused: Bool = false
     @Published public var monitorOpenRequestCount: Int = 0
     @Published public var livePressedButtons: Set<Int> = []
-    @Published public var isCheckingForUpdates: Bool = false
+    let updates: UpdateCoordinator
+    private var terminationObserver: AnyCancellable?
     @Published public private(set) var installedApplications: [FrontmostAppInfo] = []
     @Published public private(set) var hasLoadedInstalledApplications: Bool = false
     @Published public var clipboardEntries: [ClipboardHistoryEntry] = []
@@ -176,7 +185,19 @@ public final class AppState: ObservableObject {
     private let maxScrollSamples = 120
     private let maxMonitorEntries = 80
 
-    public init(configStore: ConfigStore = ConfigStore(), startLiveRuntimes: Bool = true) {
+    public convenience init(configStore: ConfigStore = ConfigStore(), startLiveRuntimes: Bool = true) {
+        let channel = UpdateChecker.distributionChannel()
+        let updates = UpdateCoordinator(
+            channel: channel,
+            defaults: .standard,
+            makeNotification: { GitHubUpdateBackend(version: AppState.currentAppVersion) },
+            makeInApp: startLiveRuntimes && channel == .direct ? InAppUpdates.factory : nil
+        )
+        self.init(configStore: configStore, startLiveRuntimes: startLiveRuntimes, updates: updates)
+    }
+
+    init(configStore: ConfigStore, startLiveRuntimes: Bool, updates: UpdateCoordinator) {
+        self.updates = updates
         self.configStore = configStore
         let loaded = configStore.load()
         AppLanguage.setOverride(loaded.theme.languageOverride)
@@ -322,13 +343,14 @@ public final class AppState: ObservableObject {
                 self?.refreshPermissions()
             }
 
-            // Kullanıcı ayarı açıksa her açılışta sessizce GitHub Releases güncelleme kontrolü yap.
-            if loaded.checkForUpdatesOnLaunch {
-                Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(1500))
-                    self?.checkForUpdates(userInitiated: false)
+            updates.onNotice = { [weak self] notice in self?.presentUpdateNotice(notice) }
+            updates.start(checkOnLaunch: loaded.checkForUpdatesOnLaunch)
+            // AppKit posts this synchronously for both user quits and updater-driven relaunches.
+            terminationObserver = NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    self.updates.prepareForTermination { self.stopRuntimes() }
                 }
-            }
         }
     }
 
@@ -359,8 +381,12 @@ public final class AppState: ObservableObject {
         showOnboarding = true
     }
 
-    /// Tüm event tap ve arka plan görevlerini temizleyip süreci Activity Monitor'de kalmayacak şekilde kapatır.
     public func shutdownAndQuit() {
+        NSApp.endAttachedSheets()
+        NSApp.terminate(nil)
+    }
+
+    private func stopRuntimes() {
         permissionPollTask?.cancel()
         if pendingSaveTask != nil {
             pendingSaveTask?.cancel()
@@ -396,24 +422,6 @@ public final class AppState: ObservableObject {
         windowManagerRuntime.shutdown()
         hudController.dismiss(animated: false)
         eventTapManager.stop()
-
-        for window in NSApp.windows {
-            if let sheet = window.attachedSheet {
-                window.endSheet(sheet)
-            }
-            window.orderOut(nil)
-        }
-
-        Task { @MainActor in
-            await Task.yield()
-            NSApp.terminate(nil)
-        }
-
-        // macOS MenuBarExtra / sheet durumunda terminate yutulursa çekirdek düzeyinde kesin sonlandır.
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(150))
-            Darwin._exit(0)
-        }
     }
 
     public var activeMappingsCount: Int {
@@ -1016,65 +1024,34 @@ public final class AppState: ObservableObject {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
     }
 
-    /// GitHub Releases üzerinden yeni sürüm kontrolü yapar.
-    /// `userInitiated == true` ise güncel/hata durumlarında da popup gösterir;
-    /// açılıştaki otomatik kontrolde yalnızca yeni sürüm bulunduğunda popup çıkarır.
-    public func checkForUpdates(userInitiated: Bool) {
-        guard !isCheckingForUpdates else { return }
+    func setCheckForUpdatesOnLaunch(_ enabled: Bool) {
+        guard config.checkForUpdatesOnLaunch != enabled else { return }
+        config.checkForUpdatesOnLaunch = enabled
+        persistAndSync()
+    }
 
-        let policy = UpdateChecker.evaluateCheckPolicy(
-            userInitiated: userInitiated,
-            autoCheckEnabled: config.checkForUpdatesOnLaunch
-        )
-        switch policy {
-        case .skippedAutoCheckDisabled:
+    private func presentUpdateNotice(_ notice: UpdateNotice) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        switch notice {
+        case .homebrew:
+            let notice = UpdateChecker.homebrewUpdateNotice()
+            alert.messageText = notice.title
+            alert.informativeText = notice.message
+        case .available(let info):
+            presentUpdateAvailableAlert(info)
             return
-        case .managedByHomebrew(let title, let message, _):
-            guard userInitiated else { return }
-            let alert = NSAlert()
-            alert.alertStyle = .informational
-            alert.messageText = title
+        case .current:
+            alert.messageText = L10n.text(.updateUpToDateTitle)
+            alert.informativeText = L10n.text(.updateUpToDateMessage)
+        case .failed(let message):
+            alert.alertStyle = .warning
+            alert.messageText = L10n.text(.updateErrorTitle)
             alert.informativeText = message
-            alert.addButton(withTitle: L10n.text(.close))
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
-            return
-        case .performNetworkCheck:
-            break
         }
-
-        isCheckingForUpdates = true
-
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let result = await UpdateChecker.checkLatestRelease(currentVersion: Self.currentAppVersion)
-            self.isCheckingForUpdates = false
-
-            switch result {
-            case .updateAvailable(let info):
-                self.presentUpdateAvailableAlert(info)
-
-            case .upToDate:
-                guard userInitiated else { return }
-                let alert = NSAlert()
-                alert.alertStyle = .informational
-                alert.messageText = L10n.text(.updateUpToDateTitle)
-                alert.informativeText = L10n.text(.updateUpToDateMessage)
-                alert.addButton(withTitle: L10n.text(.close))
-                NSApp.activate(ignoringOtherApps: true)
-                alert.runModal()
-
-            case .failed(let message):
-                guard userInitiated else { return }
-                let alert = NSAlert()
-                alert.alertStyle = .warning
-                alert.messageText = L10n.text(.updateErrorTitle)
-                alert.informativeText = message
-                alert.addButton(withTitle: L10n.text(.close))
-                NSApp.activate(ignoringOtherApps: true)
-                alert.runModal()
-            }
-        }
+        alert.addButton(withTitle: L10n.text(.close))
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     private func presentUpdateAvailableAlert(_ info: GitHubReleaseInfo) {
@@ -1573,12 +1550,14 @@ public final class AppState: ObservableObject {
     // MARK: - Persistence & Import/Export
 
     public func resetToDefaults() {
+        updates.resetConsent()
         config = AppConfig()
         persistAndSync()
         statusMessage = L10n.text(.statusDefaultsRestored)
     }
 
     private func syncRuntimeOnly() {
+        if !config.checkForUpdatesOnLaunch { updates.cancelPendingLaunch() }
         UserDefaults.standard.set(!config.hideMenuBarIcon, forKey: Self.showMenuBarIconKey)
         eventTapManager.updateConfig(config)
         _ = globalHotkeyManager.register(config.pauseHotkey)

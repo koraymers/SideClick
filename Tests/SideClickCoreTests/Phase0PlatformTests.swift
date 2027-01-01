@@ -350,22 +350,24 @@ struct Phase0PlatformTests {
         #expect(CountingURLProtocol.requestCount == 0)
 
         // 2. Installed via Homebrew -> zero network calls + clear "Update via Homebrew" notice
-        let homebrewOutcome = await UpdateChecker.checkForUpdates(
-            currentVersion: "1.1.3",
-            userInitiated: true,
-            autoCheckEnabled: true,
-            bundlePath: "/opt/homebrew/Caskroom/sideclick/1.1.3/SideClick.app",
-            session: session,
-            language: .english
-        )
-        #expect(
-            homebrewOutcome == .homebrewManaged(
-                title: "Update via Homebrew",
-                message: PlatformStrings.text(.updateViaHomebrewMessage, language: .english),
-                command: "brew upgrade --cask sideclick"
+        for manual in [false, true] {
+            let homebrewOutcome = await UpdateChecker.checkForUpdates(
+                currentVersion: "1.1.3",
+                userInitiated: manual,
+                autoCheckEnabled: true,
+                bundlePath: "/opt/homebrew/Caskroom/sideclick/1.1.3/SideClick.app",
+                session: session,
+                language: .english
             )
-        )
-        #expect(CountingURLProtocol.requestCount == 0)
+            #expect(
+                homebrewOutcome == .homebrewManaged(
+                    title: "Update via Homebrew",
+                    message: PlatformStrings.text(.updateViaHomebrewMessage, language: .english),
+                    command: "brew upgrade --cask sideclick"
+                )
+            )
+            #expect(CountingURLProtocol.requestCount == 0)
+        }
 
         // 3. Direct install + user-initiated check -> allowed to perform network call
         let directPolicy = UpdateChecker.evaluateCheckPolicy(

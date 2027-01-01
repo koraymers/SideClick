@@ -4,12 +4,30 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 1.0.1)"
+        description: "Release version (e.g. 2.3.0)"
         required: true
         type: string
+      sparkle:
+        description: "Include signed in-app updates (Sparkle). Needs the signing setup in docs/RELEASE.md. Off: DMG only, as before."
+        required: false
+        type: boolean
+        default: false
+      publish:
+        description: "Create the GitHub Release (a draft with Sparkle). Turn off for a test build."
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
+
+# One DMG release at a time: each takes the published build number + 1, so two at once would publish the same number.
+# "queue: max" keeps waiting releases; the default would cancel all but the newest. Test builds and Sparkle releases
+# run independently, so a Sparkle release that waits for approval does not hold up a DMG release.
+concurrency:
+  group: ${{ inputs.publish && !inputs.sparkle && 'dmg-release' || github.run_id }}
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
@@ -31,24 +49,79 @@ jobs:
         with:
           persist-credentials: false
 
+      # A Sparkle release stops here if anything is missing. It never falls back to a DMG-only release.
+      - name: Check the Sparkle release setup
+        if: ${{ inputs.sparkle && inputs.publish }}
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVED: ${{ vars.ALLOW_PRODUCTION_RELEASE }}
+          SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
+        run: |
+          if [[ "${RELEASE_APPROVED}" != "true" || -z "${SPARKLE_PUBLIC_ED_KEY}" ]]; then
+            echo "Sparkle releases are not set up: ALLOW_PRODUCTION_RELEASE=true and SPARKLE_PUBLIC_ED_KEY are required. See docs/RELEASE.md." >&2
+            exit 1
+          fi
+          MATCHES="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v${VERSION}" --jq "map(select(.ref == \"refs/tags/v${VERSION}\")) | length")"
+          if [[ "${MATCHES}" != "0" ]]; then
+            echo "v${VERSION} already exists. Choose a new version." >&2
+            exit 1
+          fi
+
+      - name: Resolve monotonic build number
+        env:
+          REQUIRE_PUBLISHED_CHECK: "1"
+          AUTO_INCREMENT: ${{ inputs.sparkle && '0' || '1' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x Scripts/*.sh
+          BUILD_NUMBER="$(./Scripts/resolve_build_number.sh)"
+          echo "BUILD_NUMBER=${BUILD_NUMBER}" >> "$GITHUB_ENV"
+          echo "Resolved CFBundleVersion ${BUILD_NUMBER}"
+
       - name: Run unit tests
-        run: swift test
+        run: swift test --disable-sandbox
+
+      - name: Run SideClickVerify
+        run: swift run --disable-sandbox SideClickVerify
 
       - name: Install create-dmg
         run: brew install create-dmg
 
+      - name: Prepare static Sparkle 2.11.2
+        if: ${{ inputs.sparkle }}
+        run: ./Scripts/prepare_sparkle.sh
+
       - name: Build .app bundle
         env:
           VERSION: ${{ inputs.version }}
-          BUILD_NUMBER: ${{ github.run_number }}
-        run: |
-          chmod +x Scripts/*.sh
-          ./Scripts/build_app.sh
+          SIDECLICK_SPARKLE: ${{ inputs.sparkle && '1' || '0' }}
+          SPARKLE_PUBLIC_ED_KEY: ${{ inputs.sparkle && vars.SPARKLE_PUBLIC_ED_KEY || '' }}
+          REQUIRE_PRODUCTION_CONFIG: ${{ inputs.sparkle && inputs.publish && '1' || '0' }}
+        run: ./Scripts/build_app.sh
+
+      - name: Test a real update with disposable keys
+        if: ${{ inputs.sparkle }}
+        run: ./Scripts/test_sparkle_update.sh
 
       - name: Create DMG & SHA-256
         env:
           VERSION: ${{ inputs.version }}
         run: ./Scripts/create_dmg.sh
+
+      - name: Create update zip & SHA-256
+        if: ${{ inputs.sparkle }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: ./Scripts/package_release_archives.sh
+
+      - name: Keep the update feed of earlier Sparkle releases
+        if: ${{ !inputs.sparkle }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
+          GITHUB_REPO: ${{ github.event.repository.name }}
+        run: ./Scripts/update_feed.sh keep dist
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -57,22 +130,22 @@ jobs:
           path: |
             dist/SideClick-${{ inputs.version }}.dmg
             dist/SideClick-${{ inputs.version }}.dmg.sha256
+            dist/SideClick-${{ inputs.version }}.zip
+            dist/SideClick-${{ inputs.version }}.zip.sha256
+            dist/appcast.xml
           if-no-files-found: error
 
-  publish:
+  publish-dmg:
     needs: build
+    if: ${{ inputs.publish && !inputs.sparkle }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Validate release version format
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid version format (expected X.Y.Z): ${INPUT_VERSION}" >&2
-            exit 1
-          fi
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Download release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -87,6 +160,15 @@ jobs:
           cd dist
           sha256sum -c "SideClick-${VERSION}.dmg.sha256"
 
+      - name: Refuse to break in-app updates for existing users
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
+          GITHUB_REPO: ${{ github.event.repository.name }}
+        run: ./Scripts/update_feed.sh guard "${VERSION}" dist
+
+      # dist/appcast.xml exists only if an earlier release offers in-app updates.
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
@@ -94,4 +176,117 @@ jobs:
           files: |
             dist/SideClick-${{ inputs.version }}.dmg
             dist/SideClick-${{ inputs.version }}.dmg.sha256
+            dist/appcast.xml
+          generate_release_notes: true
+
+      # A maintainer may have published a Sparkle draft since the check above. Releases made with the workflow token
+      # do not start update-feed-check.yml, so check here.
+      - name: Check the update feed after publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
+          GITHUB_REPO: ${{ github.event.repository.name }}
+        run: ./Scripts/update_feed.sh check
+
+  sign-sparkle:
+    needs: build
+    if: ${{ inputs.publish && inputs.sparkle }}
+    runs-on: macos-26
+    environment: sparkle-release
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Download unsigned artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sideclick-release-dist
+          path: dist
+
+      - name: Verify checksums
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          cd dist
+          shasum -a 256 -c "SideClick-${VERSION}.dmg.sha256"
+          shasum -a 256 -c "SideClick-${VERSION}.zip.sha256"
+
+      - name: Prepare static Sparkle tools
+        run: |
+          chmod +x Scripts/*.sh
+          ./Scripts/prepare_sparkle.sh
+
+      - name: Generate signed appcast
+        env:
+          VERSION: ${{ inputs.version }}
+          SPARKLE_ED25519_PRIVATE_KEY: ${{ secrets.SPARKLE_ED25519_PRIVATE_KEY }}
+        run: |
+          if [[ -z "${SPARKLE_ED25519_PRIVATE_KEY}" ]]; then
+            echo "SPARKLE_ED25519_PRIVATE_KEY is not configured on environment sparkle-release." >&2
+            exit 1
+          fi
+          mkdir -p dist/appcast-input
+          cp "dist/SideClick-${VERSION}.zip" dist/appcast-input/
+          ./Scripts/generate_signed_appcast.sh dist/appcast-input "${VERSION}"
+          cp dist/appcast-input/appcast.xml dist/appcast.xml
+
+      - name: Upload signed release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sideclick-release-signed
+          path: |
+            dist/SideClick-${{ inputs.version }}.dmg
+            dist/SideClick-${{ inputs.version }}.dmg.sha256
+            dist/SideClick-${{ inputs.version }}.zip
+            dist/SideClick-${{ inputs.version }}.zip.sha256
+            dist/appcast.xml
+          if-no-files-found: error
+
+  publish-sparkle:
+    needs: sign-sparkle
+    if: ${{ inputs.publish && inputs.sparkle && vars.ALLOW_PRODUCTION_RELEASE == 'true' }}
+    runs-on: ubuntu-latest
+    environment: sparkle-release
+    permissions:
+      contents: write
+    steps:
+      - name: Validate release version format
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version format (expected X.Y.Z): ${INPUT_VERSION}" >&2
+            exit 1
+          fi
+
+      - name: Download signed artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sideclick-release-signed
+          path: dist
+
+      - name: Verify checksums
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          cd dist
+          sha256sum -c "SideClick-${VERSION}.dmg.sha256"
+          sha256sum -c "SideClick-${VERSION}.zip.sha256"
+          test -s appcast.xml
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          tag_name: v${{ inputs.version }}
+          draft: true
+          files: |
+            dist/SideClick-${{ inputs.version }}.dmg
+            dist/SideClick-${{ inputs.version }}.dmg.sha256
+            dist/SideClick-${{ inputs.version }}.zip
+            dist/SideClick-${{ inputs.version }}.zip.sha256
+            dist/appcast.xml
           generate_release_notes: true

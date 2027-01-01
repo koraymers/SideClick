@@ -36,3 +36,15 @@ Physical-device, sleep/wake, ProMotion 120 Hz, and multi-monitor verification ch
 17. [ ] Devices tab (with a Logitech mouse connected): confirm non-intrusive opt-in banner appears while module is OFF; test enabling Thumb Wheel, Gesture Button, Restore After Sleep, and Bluetooth Multi-Device Compatibility.
 18. [ ] Settings → Backup: test Full Backup and Selective Export (`.sideclick.json`); import a backup containing `Type Text` or `Lock Screen` and verify the warning confirmation dialog lists the sensitive actions before applying, and confirm exported JSON contains zero clipboard/downloads entries.
 19. [ ] Launch `open dist/SideClick.app`, verify menu bar icon, Light/Dark/High Contrast/Reduce Motion, and language switching across all 8 languages (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`).
+
+## Release packaging — Sparkle pipeline
+20. [ ] On a Mac, install `dist/SideClick.app` from the DMG by dragging to Applications, then confirm Accessibility and Input Monitoring still match the pre-update grants after a later Sparkle update.
+21. [ ] Confirm Gatekeeper first-launch behavior for the ad-hoc DMG, then confirm a Sparkle zip update relaunches without a second quarantine prompt.
+22. [ ] Confirm the packaged app loads with Hardened Runtime and embedded Sparkle helpers (`Autoupdate`, `Updater.app`) after inside-out signing.
+23. [ ] With Settings open and a sheet showing (for example a shortcut editor), choose Quit from the menu bar: the app quits, and a setting changed a moment earlier is still there after reopening.
+24. [ ] Accept an in-app update while a sheet is open in Settings: the sheet closes and the new version opens.
+25. [ ] Settings → Updates: in-app updates are off on a fresh install and after "Reset to Defaults"; a Homebrew install shows only the Homebrew instructions.
+26. [ ] Build the DMG on an unlocked Mac with `DMG_LAYOUT=finder` and check the background, icon positions and Applications shortcut in Light and Dark Mode.
+27. [ ] Repeat items 20–24 on macOS 13, with the app in `/Applications` and downloaded through a browser.
+28. [ ] Before the first Sparkle release: run the release workflow with only a version on a test fork; the release contains just the DMG and `.sha256`, and the app's Settings → Updates only announces new versions.
+29. [ ] On a test fork with a published Sparkle release, publish a DMG release: it contains the same `appcast.xml`, and a check in the older Sparkle app finishes without an error.

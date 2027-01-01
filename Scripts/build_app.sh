@@ -4,15 +4,47 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
 VERSION="${VERSION:-2.3.0}"
-BUILD_NUMBER="${BUILD_NUMBER:-34}"
+BUILD_NUMBER="$("${ROOT_DIR}/Scripts/resolve_build_number.sh")"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
+SIDECLICK_SPARKLE="${SIDECLICK_SPARKLE:-0}"
+REQUIRE_PRODUCTION_CONFIG="${REQUIRE_PRODUCTION_CONFIG:-0}"
+
+# Sparkle acikca secilir: 0 = yalnizca DMG, 1 = uygulama ici guncelleme. Yanlis bir deger sessizce Sparkle'siz derlemeye donusmemeli.
+if [[ "${SIDECLICK_SPARKLE}" != "0" && "${SIDECLICK_SPARKLE}" != "1" ]]; then
+    echo "HATA: SIDECLICK_SPARKLE 0 veya 1 olmali: ${SIDECLICK_SPARKLE}" >&2
+    exit 1
+fi
+if [[ "${SIDECLICK_SPARKLE}" == "0" && -n "${SPARKLE_PUBLIC_ED_KEY:-}" ]]; then
+    echo "HATA: SPARKLE_PUBLIC_ED_KEY verildi ama SIDECLICK_SPARKLE=1 degil." >&2
+    exit 1
+fi
+# REQUIRE_PRODUCTION_CONFIG=1 yalnizca Sparkle yayinlari icindir; DMG yayini sertifika gerektirmez.
+if [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" && -z "${SPARKLE_PUBLIC_ED_KEY:-}" ]]; then
+    echo "HATA: Uretim yapilandirmasi SPARKLE_PUBLIC_ED_KEY olmadan devam edemez." >&2
+    exit 1
+fi
+# Ad-hoc imza her derlemede degisir; guncellemeden sonra kullanicinin verdigi izinler kaybolur.
+if [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" && "${SIGN_IDENTITY}" == "-" ]]; then
+    echo "HATA: Uretim derlemesi sabit bir SIGN_IDENTITY gerektirir (ad-hoc imza kabul edilmez)." >&2
+    exit 1
+fi
+if [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" && "${SIDECLICK_SPARKLE}" != "1" ]]; then
+    echo "HATA: Uretim derlemesi SIDECLICK_SPARKLE=1 gerektirir." >&2
+    exit 1
+fi
 
 echo "==> SideClick ${VERSION} (${BUILD_NUMBER}) derleniyor (arm64)..."
+if [[ "${SIDECLICK_SPARKLE}" == "1" ]]; then
+    "${ROOT_DIR}/Scripts/prepare_sparkle.sh"
+fi
+
+# SIDECLICK_SPARKLE must be set for every swift build call, including --show-bin-path.
+export SIDECLICK_SPARKLE
 swift build \
     --disable-sandbox \
     --package-path "${ROOT_DIR}" \
@@ -65,6 +97,18 @@ cp "${ROOT_DIR}/Resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString \"${VERSION}\"" "${CONTENTS_DIR}/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion \"${BUILD_NUMBER}\"" "${CONTENTS_DIR}/Info.plist"
 
+if [[ -n "${SPARKLE_PUBLIC_ED_KEY:-}" ]]; then
+    KEY_BYTES="$(printf '%s' "${SPARKLE_PUBLIC_ED_KEY}" | base64 -D 2>/dev/null | wc -c | tr -d ' ')"
+    if [[ "${KEY_BYTES}" != "32" ]]; then
+        echo "HATA: SPARKLE_PUBLIC_ED_KEY gecersiz." >&2
+        exit 1
+    fi
+    /usr/libexec/PlistBuddy -c "Set :SUPublicEDKey \"${SPARKLE_PUBLIC_ED_KEY}\"" "${CONTENTS_DIR}/Info.plist"
+elif [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" ]]; then
+    echo "HATA: Uretim yapilandirmasi SPARKLE_PUBLIC_ED_KEY olmadan devam edemez." >&2
+    exit 1
+fi
+
 # Baslangic sablonlarini paket icine kopyala (Resources/Templates)
 if [[ -d "${ROOT_DIR}/Resources/Templates" ]]; then
     mkdir -p "${RESOURCES_DIR}/Templates"
@@ -105,15 +149,23 @@ else
     swift "${ROOT_DIR}/Resources/generate_icon.swift" "${RESOURCES_DIR}/AppIcon.icns"
 fi
 
-# Kod imzalama (Ad-Hoc dahil Hardened Runtime '--options runtime' etkinlestirilir; DYLD_INSERT_LIBRARIES engellenir)
-echo "==> Kod imzalaniyor (kimlik: ${SIGN_IDENTITY})..."
-if [[ "${SIGN_IDENTITY}" == "-" ]]; then
-    codesign --force --deep --options runtime --sign - "${APP_BUNDLE}"
-else
-    codesign --force --deep --options runtime --timestamp --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
+if [[ "${SIDECLICK_SPARKLE}" == "1" ]]; then
+    "${ROOT_DIR}/Scripts/stage_sparkle.sh" "${APP_BUNDLE}"
 fi
 
-echo "==> Imza dogrulaniyor..."
-codesign --verify --deep --strict "${APP_BUNDLE}"
+# Kod imzalama: Autoupdate, Updater.app, sonra host. --deep ile imza yok.
+echo "==> Kod imzalaniyor (kimlik: ${SIGN_IDENTITY})..."
+SIGN_IDENTITY="${SIGN_IDENTITY}" "${ROOT_DIR}/Scripts/sign_app_bundle.sh" "${APP_BUNDLE}"
+
+if [[ "${SIDECLICK_SPARKLE}" == "1" ]]; then
+    if [[ "${REQUIRE_PRODUCTION_CONFIG}" == "1" ]]; then
+        "${ROOT_DIR}/Scripts/verify_sparkle_bundle.sh" "${APP_BUNDLE}"
+    else
+        "${ROOT_DIR}/Scripts/verify_sparkle_bundle.sh" "${APP_BUNDLE}" --allow-unconfigured
+    fi
+elif [[ -e "${MACOS_DIR}/Autoupdate" || -e "${MACOS_DIR}/Updater.app" ]] || grep -aq SPUUpdater "${MACOS_DIR}/${APP_NAME}"; then
+    echo "HATA: Sparkle'siz derleme Sparkle parcalari iceriyor." >&2
+    exit 1
+fi
 
 echo "==> Hazir: ${APP_BUNDLE}"

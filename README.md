@@ -285,7 +285,7 @@ swift run --disable-sandbox SideClickVerify
 
 # 3. Build & ad-hoc sign dist/SideClick.app
 chmod +x Scripts/*.sh
-VERSION=2.3.0 BUILD_NUMBER=34 ./Scripts/build_app.sh
+VERSION=2.3.0 ./Scripts/build_app.sh
 
 # 4. Create drag-and-drop installer dist/SideClick-2.3.0.dmg + SHA-256
 VERSION=2.3.0 ./Scripts/create_dmg.sh
