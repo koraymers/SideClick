@@ -378,6 +378,52 @@ struct Phase5BackupTests {
 
     // MARK: - Size, Format Version & Structural Validation Tests
 
+    @Test("applyImport rejects backups whose merged settings could not be reloaded after saving", arguments: [
+        BackupExportScope.fullBackup, .macrosOnly
+    ])
+    func applyImportRejectsSettingsAboveStorageLimit(scope: BackupExportScope) throws {
+        func makeConfig(macroCount: Int) -> AppConfig {
+            let text = String(repeating: "a", count: MacroStepKind.maxTypeTextLength)
+            var config = AppConfig()
+            config.macros = MacroConfig(
+                isEnabled: true,
+                macros: (0..<macroCount).map { index in
+                    MacroDefinition(
+                        name: "Macro \(index)",
+                        steps: (0..<MacroDefinition.maxSteps).map { _ in MacroStepItem(kind: .typeText(text)) }
+                    )
+                }
+            )
+            return config
+        }
+
+        // Valid as a backup (<= 2 MiB), but above the 1 MiB settings file limit once merged.
+        let oversized = try SideClickBackupCodec.exportBackup(from: makeConfig(macroCount: 44), scope: scope)
+        #expect(oversized.count > ConfigStore.maxConfigFileBytes)
+        let oversizedInspection = try SideClickBackupCodec.inspectImport(from: oversized)
+        #expect(throws: SideClickBackupError.fileTooLarge) {
+            _ = try SideClickBackupCodec.applyImport(
+                oversizedInspection,
+                onto: AppConfig(),
+                userConfirmedDangerousActions: true
+            )
+        }
+
+        // Large settings below the limit still import and survive a save and reload.
+        let accepted = try SideClickBackupCodec.exportBackup(from: makeConfig(macroCount: 20), scope: scope)
+        let applied = try SideClickBackupCodec.applyImport(
+            SideClickBackupCodec.inspectImport(from: accepted),
+            onto: AppConfig(),
+            userConfirmedDangerousActions: true
+        )
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigStore(fileURL: dir.appendingPathComponent("config.json"))
+        try store.save(applied)
+        #expect(store.load() == applied)
+        #expect(store.lastCorruptBackupURL == nil)
+    }
+
     @Test("inspectImport rejects oversized (> 2 MB), future-version, invalid, and missing-payload envelopes")
     func validationRejectsUnsafeEnvelopes() throws {
         // 1. Oversized (> 2 MB)

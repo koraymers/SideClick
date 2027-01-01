@@ -3,7 +3,8 @@ import Foundation
 import SideClickCore
 import Testing
 
-@Suite("Phase 0: Tap Resilience, ProMotion Scroll & Clipboard Privacy")
+// Serialized: the sleep notification is process-wide, so parallel clipboard tests would wipe each other's history.
+@Suite("Phase 0: Tap Resilience, ProMotion Scroll & Clipboard Privacy", .serialized)
 struct Phase0TapResilienceTests {
     @Test("Simulated tap disable events recover deterministically and increment count")
     func tapDisableRecoverySimulation() {
@@ -131,6 +132,66 @@ struct Phase0TapResilienceTests {
 
         manager.stopMonitoring()
         #expect(manager.isMonitoring == false)
+    }
+
+    @Test("Paused ClipboardHistoryManager keeps history until screen sleep wipes it, including after restart")
+    func clipboardPrivacyWipeOnSleepWhilePaused() {
+        // Counts near Int.max can never collide with the real pasteboard baseline.
+        func snapshot(_ offset: Int) -> PasteboardSnapshot {
+            PasteboardSnapshot(
+                changeCount: Int.max - offset,
+                types: ["public.utf8-plain-text"],
+                plainText: "Synthetic note \(offset)"
+            )
+        }
+        func postScreenSleep() {
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+        }
+
+        let manager = ClipboardHistoryManager(maxItems: 8)
+        defer { manager.stopMonitoring() }
+
+        manager.startMonitoring(pollIntervalSeconds: 60.0)
+        #expect(manager.ingestSnapshot(snapshot(1)) == true)
+
+        // Pausing stops polling only; history is preserved.
+        manager.stopMonitoring()
+        #expect(manager.isMonitoring == false)
+        #expect(manager.entries.count == 1)
+
+        // Screen sleep while paused must still wipe RAM history.
+        postScreenSleep()
+        #expect(manager.entries.isEmpty)
+
+        // Wiping keeps working after a restart.
+        manager.startMonitoring(pollIntervalSeconds: 60.0)
+        #expect(manager.isMonitoring == true)
+        #expect(manager.ingestSnapshot(snapshot(2)) == true)
+        #expect(manager.entries.count == 1)
+        postScreenSleep()
+        #expect(manager.entries.isEmpty)
+
+        // The lock handler also wipes while paused.
+        #expect(manager.ingestSnapshot(snapshot(3)) == true)
+        manager.stopMonitoring()
+        #expect(manager.entries.count == 1)
+        manager.handleSessionSleepOrLock()
+        #expect(manager.entries.isEmpty)
+    }
+
+    @Test("ClipboardHistoryManager clear() wipes RAM history while paused")
+    func clipboardClearWhilePaused() {
+        let manager = ClipboardHistoryManager(maxItems: 8)
+        manager.startMonitoring(pollIntervalSeconds: 60.0)
+        let snap = PasteboardSnapshot(changeCount: Int.max, types: ["public.utf8-plain-text"], plainText: "Synthetic note")
+        #expect(manager.ingestSnapshot(snap) == true)
+
+        manager.stopMonitoring()
+        #expect(manager.isMonitoring == false)
+        #expect(manager.entries.count == 1)
+
+        manager.clear()
+        #expect(manager.entries.isEmpty)
     }
 
     @Test("CoreResilienceStrings covers all 8 languages with zero technical jargon")

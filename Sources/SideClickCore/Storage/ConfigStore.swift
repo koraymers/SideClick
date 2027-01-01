@@ -71,20 +71,20 @@ public final class ConfigStore: @unchecked Sendable {
     }
 
     /// Yalnızca düzenli dosyaları (regular file) ve izin verilen boyut sınırını aşmayan veriyi okur.
-    public func readBoundedData(from url: URL) throws -> Data {
+    public func readBoundedData(from url: URL, maxBytes: Int = ConfigStore.maxConfigFileBytes) throws -> Data {
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isSymbolicLink != true, values.isRegularFile == true else {
             throw ConfigStoreError.fileNotRegular
         }
-        if let fileSize = values.fileSize, fileSize > Self.maxConfigFileBytes {
-            throw ConfigStoreError.fileTooLarge(maxBytes: Self.maxConfigFileBytes)
+        if let fileSize = values.fileSize, fileSize > maxBytes {
+            throw ConfigStoreError.fileTooLarge(maxBytes: maxBytes)
         }
 
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        let data = try handle.read(upToCount: Self.maxConfigFileBytes + 1) ?? Data()
-        if data.count > Self.maxConfigFileBytes {
-            throw ConfigStoreError.fileTooLarge(maxBytes: Self.maxConfigFileBytes)
+        let data = try handle.read(upToCount: maxBytes + 1) ?? Data()
+        if data.count > maxBytes {
+            throw ConfigStoreError.fileTooLarge(maxBytes: maxBytes)
         }
         return data
     }
@@ -159,17 +159,19 @@ public final class ConfigStore: @unchecked Sendable {
         let directory = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        let sanitized = Self.sanitize(config)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(sanitized)
+        let data = try Self.encodedForStorage(config)
         try data.write(to: fileURL, options: [.atomic])
     }
 
     public func exportData(for config: AppConfig) throws -> Data {
+        try Self.encodedForStorage(config)
+    }
+
+    /// `save(_:)` çağrısının diske yazdığı baytları üretir; boyut denetimleri de aynı çıktıyı ölçer.
+    static func encodedForStorage(_ config: AppConfig) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(Self.sanitize(config))
+        return try encoder.encode(sanitize(config))
     }
 
     public func importConfig(from data: Data) throws -> AppConfig {

@@ -286,6 +286,7 @@ public enum SideClickBackupCodec: Sendable {
 
     /// Applies an inspected backup onto `current`, enforcing explicit confirmation for sensitive actions,
     /// full sanitization, and local privacy opt-in safety for Clipboard and Downloads rings.
+    /// Throws `fileTooLarge` when the merged settings could not be loaded again after being saved.
     public static func applyImport(
         _ inspection: BackupImportInspection,
         onto current: AppConfig,
@@ -307,6 +308,7 @@ public enum SideClickBackupCodec: Sendable {
             throw SideClickBackupError.dangerousActionsConfirmationRequired
         }
 
+        let merged: AppConfig
         switch envelope.scope {
         case .fullBackup:
             guard var imported = envelope.config else {
@@ -328,7 +330,7 @@ public enum SideClickBackupCodec: Sendable {
             imported.cmdTab.appearance.searchBrowserTabs = false
             DockPreviewConfigSanitizer.resetUntrustedConsentFlags(&imported.dockPreview)
             WindowManagerConfigSanitizer.resetUntrustedConsentFlags(&imported.windowManager)
-            return sanitizeFullConfig(imported)
+            merged = sanitizeFullConfig(imported)
 
         case .appProfilesOnly:
             guard let profiles = envelope.appProfiles else {
@@ -336,7 +338,7 @@ public enum SideClickBackupCodec: Sendable {
             }
             var updated = current
             updated.appButtonProfiles = sanitizeAppProfiles(profiles)
-            return ConfigStore.sanitize(updated)
+            merged = ConfigStore.sanitize(updated)
 
         case .gesturesOnly:
             guard let gestures = envelope.gestures else {
@@ -344,7 +346,7 @@ public enum SideClickBackupCodec: Sendable {
             }
             var updated = current
             updated.gestures = sanitizeGestures(gestures)
-            return ConfigStore.sanitize(updated)
+            merged = ConfigStore.sanitize(updated)
 
         case .macrosOnly:
             guard let macros = envelope.macros else {
@@ -352,8 +354,15 @@ public enum SideClickBackupCodec: Sendable {
             }
             var updated = current
             updated.macros = macros.sanitized()
-            return ConfigStore.sanitize(updated)
+            merged = ConfigStore.sanitize(updated)
         }
+
+        // Backups may be larger than the settings file limit. Settings above that limit would be treated as
+        // corrupt and reset on the next launch, so reject them here while the current settings are untouched.
+        guard try ConfigStore.encodedForStorage(merged).count <= ConfigStore.maxConfigFileBytes else {
+            throw SideClickBackupError.fileTooLarge
+        }
+        return merged
     }
 
     // MARK: - Validation & Decoding Helpers

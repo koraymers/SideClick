@@ -78,10 +78,36 @@ public final class ClipboardHistoryManager: @unchecked Sendable {
 
     public init(maxItems: Int = AppWheelDynamicModesConfig.defaultMaxItems) {
         self.maxItemsStorage = min(max(maxItems, AppWheelDynamicModesConfig.minItems), AppWheelDynamicModesConfig.maxItems)
+        installPrivacyObservers()
     }
 
     deinit {
         stopMonitoring()
+        if let screenSleepObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(screenSleepObserver)
+        }
+        if let screenLockObserver {
+            DistributedNotificationCenter.default().removeObserver(screenLockObserver)
+        }
+    }
+
+    /// Ekran uykusu / kilitlenme gözlemcilerini nesne ömrü boyunca bir kez kurar (yalnızca `init` içinden çağrılır).
+    /// Yoklama duraklatılmış olsa bile RAM'deki kayıtlar uyku veya kilitte silinir.
+    private func installPrivacyObservers() {
+        screenSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.handleSessionSleepOrLock()
+        }
+        screenLockObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Self.screenLockedNotificationName,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.handleSessionSleepOrLock()
+        }
     }
 
     public var entries: [ClipboardHistoryEntry] {
@@ -128,7 +154,7 @@ public final class ClipboardHistoryManager: @unchecked Sendable {
         return active
     }
 
-    /// 0.5 saniyelik hafif `changeCount` yoklamasını başlatır ve ekran uykusu / kilitlenme bildirimlerini izler.
+    /// 0.5 saniyelik hafif `changeCount` yoklamasını başlatır.
     /// Açıldığında veya devam ettirildiğinde mevcut `changeCount`'u taban alır; önceden panoda bulunan verileri okumaz.
     public func startMonitoring(pollIntervalSeconds: TimeInterval = 0.5) {
         lock.lock()
@@ -153,27 +179,10 @@ public final class ClipboardHistoryManager: @unchecked Sendable {
             _ = self.ingestSnapshot(snapshot)
         }
 
-        let sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.screensDidSleepNotification,
-            object: nil,
-            queue: nil
-        ) { [weak self] _ in
-            self?.handleSessionSleepOrLock()
-        }
-        let lockObserver = DistributedNotificationCenter.default().addObserver(
-            forName: Self.screenLockedNotificationName,
-            object: nil,
-            queue: nil
-        ) { [weak self] _ in
-            self?.handleSessionSleepOrLock()
-        }
-
         var installed = false
         lock.lock()
         if pollTimer == nil {
             pollTimer = timer
-            screenSleepObserver = sleepObserver
-            screenLockObserver = lockObserver
             installed = true
         }
         lock.unlock()
@@ -182,28 +191,17 @@ public final class ClipboardHistoryManager: @unchecked Sendable {
             timer.resume()
         } else {
             timer.cancel()
-            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
-            DistributedNotificationCenter.default().removeObserver(lockObserver)
         }
     }
 
+    /// Yalnızca yoklamayı durdurur; kayıtlar korunur ve uyku / kilit gözlemcileri etkin kalır.
     public func stopMonitoring() {
         lock.lock()
         let timer = pollTimer
         pollTimer = nil
-        let sleepObserver = screenSleepObserver
-        screenSleepObserver = nil
-        let lockObserver = screenLockObserver
-        screenLockObserver = nil
         lock.unlock()
 
         timer?.cancel()
-        if let sleepObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
-        }
-        if let lockObserver {
-            DistributedNotificationCenter.default().removeObserver(lockObserver)
-        }
     }
 
     /// Ekran uykuya geçtiğinde veya oturum kilitlendiğinde RAM'deki pano geçmişini gizlilik için anında temizler.
