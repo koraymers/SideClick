@@ -4,13 +4,15 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="SideClick"
 VERSION="${VERSION:-2.3.0}"
-BUILD_NUMBER="${BUILD_NUMBER:-34}"
+BUILD_NUMBER="$("${ROOT_DIR}/Scripts/resolve_build_number.sh")"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
+FRAMEWORKS_DIR="${CONTENTS_DIR}/Frameworks"
+REQUIRE_SPARKLE="${REQUIRE_SPARKLE:-0}"
 
 echo "==> SideClick ${VERSION} (${BUILD_NUMBER}) derleniyor (arm64)..."
 swift build \
@@ -36,7 +38,7 @@ fi
 echo "==> Kullanilan binary: ${BIN_PATH}"
 echo "==> .app paketi olusturuluyor: ${APP_BUNDLE}"
 rm -rf "${APP_BUNDLE}"
-mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
+mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}" "${FRAMEWORKS_DIR}"
 
 cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
 chmod +x "${MACOS_DIR}/${APP_NAME}"
@@ -64,6 +66,9 @@ fi
 cp "${ROOT_DIR}/Resources/Info.plist" "${CONTENTS_DIR}/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString \"${VERSION}\"" "${CONTENTS_DIR}/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion \"${BUILD_NUMBER}\"" "${CONTENTS_DIR}/Info.plist"
+if [[ -n "${SPARKLE_PUBLIC_ED_KEY:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :SUPublicEDKey \"${SPARKLE_PUBLIC_ED_KEY}\"" "${CONTENTS_DIR}/Info.plist"
+fi
 
 # Baslangic sablonlarini paket icine kopyala (Resources/Templates)
 if [[ -d "${ROOT_DIR}/Resources/Templates" ]]; then
@@ -105,15 +110,48 @@ else
     swift "${ROOT_DIR}/Resources/generate_icon.swift" "${RESOURCES_DIR}/AppIcon.icns"
 fi
 
-# Kod imzalama (Ad-Hoc dahil Hardened Runtime '--options runtime' etkinlestirilir; DYLD_INSERT_LIBRARIES engellenir)
-echo "==> Kod imzalaniyor (kimlik: ${SIGN_IDENTITY})..."
-if [[ "${SIGN_IDENTITY}" == "-" ]]; then
-    codesign --force --deep --options runtime --sign - "${APP_BUNDLE}"
+embed_sparkle() {
+    local source_framework="$1"
+    echo "==> Sparkle.framework gomuluyor: ${source_framework}"
+    rm -rf "${FRAMEWORKS_DIR}/Sparkle.framework"
+    ditto "${source_framework}" "${FRAMEWORKS_DIR}/Sparkle.framework"
+    for required in \
+        "${FRAMEWORKS_DIR}/Sparkle.framework/Versions/B/Autoupdate" \
+        "${FRAMEWORKS_DIR}/Sparkle.framework/Versions/B/Updater.app" \
+        "${FRAMEWORKS_DIR}/Sparkle.framework/Versions/B/Resources"
+    do
+        if [[ ! -e "${required}" ]]; then
+            echo "HATA: Sparkle bileseni eksik: ${required}" >&2
+            exit 1
+        fi
+    done
+}
+
+SPARKLE_FRAMEWORK_PATH="${SPARKLE_FRAMEWORK_PATH:-}"
+if [[ -z "${SPARKLE_FRAMEWORK_PATH}" && -d "${ROOT_DIR}/Vendor/Sparkle.framework" ]]; then
+    SPARKLE_FRAMEWORK_PATH="${ROOT_DIR}/Vendor/Sparkle.framework"
+fi
+if [[ -z "${SPARKLE_FRAMEWORK_PATH}" && "${REQUIRE_SPARKLE}" == "1" ]]; then
+    PREPARE_OUT="$("${ROOT_DIR}/Scripts/prepare_sparkle.sh")"
+    SPARKLE_FRAMEWORK_PATH="$(printf '%s\n' "${PREPARE_OUT}" | awk -F= '/^SPARKLE_FRAMEWORK=/{print $2}')"
+fi
+if [[ -n "${SPARKLE_FRAMEWORK_PATH}" ]]; then
+    embed_sparkle "${SPARKLE_FRAMEWORK_PATH}"
+elif [[ "${REQUIRE_SPARKLE}" == "1" ]]; then
+    echo "HATA: Sparkle.framework bulunamadi." >&2
+    exit 1
 else
-    codesign --force --deep --options runtime --timestamp --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
+    rmdir "${FRAMEWORKS_DIR}" 2>/dev/null || true
 fi
 
-echo "==> Imza dogrulaniyor..."
-codesign --verify --deep --strict "${APP_BUNDLE}"
+if [[ -d "${FRAMEWORKS_DIR}/Sparkle.framework" ]]; then
+    if ! otool -l "${MACOS_DIR}/${APP_NAME}" | grep -q '@executable_path/../Frameworks'; then
+        install_name_tool -add_rpath '@executable_path/../Frameworks' "${MACOS_DIR}/${APP_NAME}"
+    fi
+fi
+
+# Kod imzalama: ic ice bilesenler icerden disariya imzalanir. --deep ile imza yok.
+echo "==> Kod imzalaniyor (kimlik: ${SIGN_IDENTITY})..."
+SIGN_IDENTITY="${SIGN_IDENTITY}" "${ROOT_DIR}/Scripts/sign_app_bundle.sh" "${APP_BUNDLE}"
 
 echo "==> Hazir: ${APP_BUNDLE}"

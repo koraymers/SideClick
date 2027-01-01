@@ -13,7 +13,10 @@ if [[ -f "${PLIST_PATH}" ]]; then
     PLIST_BUILD="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${PLIST_PATH}" 2>/dev/null || true)"
 fi
 VERSION="${VERSION:-${PLIST_VERSION:-2.3.0}}"
-BUILD_NUMBER="${BUILD_NUMBER:-${PLIST_BUILD:-34}}"
+BUILD_NUMBER="${BUILD_NUMBER:-${PLIST_BUILD:-}}"
+if [[ -z "${BUILD_NUMBER}" ]]; then
+    BUILD_NUMBER="$("${ROOT_DIR}/Scripts/resolve_build_number.sh")"
+fi
 DMG_NAME="${APP_NAME}-${VERSION}.dmg"
 DMG_PATH="${DIST_DIR}/${DMG_NAME}"
 SHA_PATH="${DMG_PATH}.sha256"
@@ -57,12 +60,31 @@ cp "${BG_IMAGE}" "${BG_1X}"
 sips -z 412 660 -s dpiWidth 72 -s dpiHeight 72 "${BG_1X}" >/dev/null
 tiffutil -cathidpicheck "${BG_1X}" "${BG_2X}" -out "${BG_TIFF}" >/dev/null
 
-if command -v create-dmg >/dev/null 2>&1; then
+create_functional_dmg() {
+    echo "==> Finder gerektirmeyen kurulum DMG paketi olusturuluyor..."
+    rm -rf "${STAGING_DIR}"
+    mkdir -p "${STAGING_DIR}"
+    ditto "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
+    ln -s /Applications "${STAGING_DIR}/Applications"
+    hdiutil create \
+        -volname "${VOL_NAME}" \
+        -srcfolder "${STAGING_DIR}" \
+        -ov \
+        -format UDZO \
+        -imagekey zlib-level=9 \
+        "${DMG_PATH}"
+}
+
+# GitHub Actions runners cannot drive Finder AppleScript reliably.
+# create-dmg failed on run 53139914163 with Finder error -10006.
+if [[ "${GITHUB_ACTIONS:-}" == "true" || "${SIDECLICK_DMG_SIMPLE:-}" == "1" ]]; then
+    create_functional_dmg
+elif command -v create-dmg >/dev/null 2>&1; then
     echo "==> create-dmg ile surukle-birak DMG kurulum paketi olusturuluyor..."
     rm -rf "${STAGING_DIR}"
     mkdir -p "${STAGING_DIR}"
-    cp -R "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
-    create-dmg \
+    ditto "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
+    if ! create-dmg \
         --volname "${VOL_NAME}" \
         --volicon "${APP_BUNDLE}/Contents/Resources/AppIcon.icns" \
         --background "${BG_TIFF}" \
@@ -75,13 +97,17 @@ if command -v create-dmg >/dev/null 2>&1; then
         --app-drop-link 486 192 \
         --no-internet-enable \
         "${DMG_PATH}" \
-        "${STAGING_DIR}"
+        "${STAGING_DIR}"; then
+        echo "==> create-dmg basarisiz; Finder gerektirmeyen DMG yoluna dusuluyor..."
+        rm -f "${DMG_PATH}"
+        create_functional_dmg
+    fi
 else
     echo "==> Yerel macOS Finder duzenli (surukle-birak) DMG kurulum paketi olusturuluyor..."
     rm -rf "${STAGING_DIR}" "${RW_DMG}"
     mkdir -p "${STAGING_DIR}/.background"
 
-    cp -R "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
+    ditto "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
     ln -s /Applications "${STAGING_DIR}/Applications"
     cp "${BG_TIFF}" "${STAGING_DIR}/.background/background.tiff"
 
