@@ -1909,7 +1909,11 @@ public final class AppState: ObservableObject {
     }
 
     public func updateCmdTabConfig(_ mutate: (inout CmdTabConfig) -> Void) {
+        let wasEnabled = config.cmdTab.isEnabled
         mutate(&config.cmdTab)
+        if !wasEnabled && config.cmdTab.isEnabled && config.cmdTab.nativeMode == .off {
+            config.cmdTab.nativeMode = cmdTabRuntime.canOverrideNativeCommandTab ? .replace : .enhance
+        }
         config.cmdTab = CmdTabConfigSanitizer.sanitize(config.cmdTab)
         persistAndSync()
     }

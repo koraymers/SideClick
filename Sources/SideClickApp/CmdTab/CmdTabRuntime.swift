@@ -31,6 +31,7 @@ public final class CmdTabRuntime: ObservableObject {
     private var thumbnailTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
     private var heroCaptureTask: Task<Void, Never>?
+    private var prewarmTask: Task<Void, Never>?
     private var dockBadgesTask: Task<Void, Never>?
     private var browserTabsTask: Task<Void, Never>?
     private var removalTask: Task<Void, Never>?
@@ -39,6 +40,7 @@ public final class CmdTabRuntime: ObservableObject {
     private var heroTransitionDirection: Int = 0
     private var sessionGeneration: UInt64 = 0
     private var thumbnailGeneration: UInt64 = 0
+    private var activeInteractiveCaptureID: UInt64?
 
     nonisolated(unsafe) private var appActivationObserver: NSObjectProtocol?
     nonisolated(unsafe) private var activeKeyMonitor: Any?
@@ -66,6 +68,7 @@ public final class CmdTabRuntime: ObservableObject {
         thumbnailTask?.cancel()
         previewTask?.cancel()
         heroCaptureTask?.cancel()
+        prewarmTask?.cancel()
         dockBadgesTask?.cancel()
         browserTabsTask?.cancel()
         removalTask?.cancel()
@@ -136,6 +139,8 @@ public final class CmdTabRuntime: ObservableObject {
             installActivationObserverIfNeeded()
         } else {
             removeActivationObserver()
+            prewarmTask?.cancel()
+            prewarmTask = nil
             cancelActiveSession(restorePreviousApp: false)
             CmdTabThumbnailCaptureService.shared.clearCache()
         }
@@ -328,7 +333,7 @@ public final class CmdTabRuntime: ObservableObject {
         initialReverse: Bool,
         holdModifiers: ModifierFlags,
         forceImmediate: Bool,
-        includeOwnWindow: Bool = false,
+        includeOwnWindow: Bool = true,
         isPreviewDemo: Bool = false
     ) {
         guard configProvider?() != nil else { return }
@@ -495,6 +500,9 @@ public final class CmdTabRuntime: ObservableObject {
                 self.heroTransitionDirection = idx >= self.session.selectedIndex ? 1 : -1
                 self.session.select(index: idx)
                 self.refreshOverlayIfVisible()
+                if config.cmdTab.appearance.style == .list {
+                    self.loadThumbnailsIfAllowed(config: config)
+                }
             },
             onActivateIndex: { [weak self] idx in
                 guard let self else { return }
@@ -541,6 +549,9 @@ public final class CmdTabRuntime: ObservableObject {
         heroTransitionDirection = delta >= 0 ? 1 : -1
         session.cycle(delta: delta)
         refreshOverlayIfVisible()
+        if let config = configProvider?(), config.cmdTab.appearance.style == .list {
+            loadThumbnailsIfAllowed(config: config)
+        }
     }
 
     public func confirmActiveSession() {
@@ -556,7 +567,7 @@ public final class CmdTabRuntime: ObservableObject {
         guard let item = selected else { return }
         if let tab = item.browserTab {
             recordMRU(bundleIdentifier: tab.bundleIdentifier)
-            CmdTabBrowserTabsService.activateTab(tab)
+            CmdTabBrowserTabsService.activateTab(tab, customChromiumBundleIDs: config.cmdTab.appearance.customChromiumBrowserBundleIDs)
             return
         }
         let follow = config.cmdTab.controls.cursorFollowFocus
@@ -777,9 +788,10 @@ public final class CmdTabRuntime: ObservableObject {
         guard config.cmdTab.appearance.searchBrowserTabs, !didRequestBrowserTabsInSession else { return }
         didRequestBrowserTabsInSession = true
         let gen = sessionGeneration
+        let customIDs = config.cmdTab.appearance.customChromiumBrowserBundleIDs
         browserTabsTask?.cancel()
         browserTabsTask = Task { @MainActor [weak self] in
-            let tabs = await CmdTabBrowserTabsService.fetchBackgroundTabs()
+            let tabs = await CmdTabBrowserTabsService.fetchBackgroundTabs(customChromiumBundleIDs: customIDs)
             guard !Task.isCancelled, let self, self.sessionGeneration == gen, self.session.isActive, !tabs.isEmpty else { return }
             self.session.appendSupplementalItems(tabs)
             self.rebuildModels()
@@ -805,7 +817,7 @@ public final class CmdTabRuntime: ObservableObject {
 
         stripTask = Task { @MainActor [weak self] in
             let snapshot = await Task.detached(priority: .userInitiated) {
-                catalog.fetchSnapshot(mruBundleOrder: mruCopy, activeBundleID: targetBundle, includeOwnWindow: false)
+                catalog.fetchSnapshot(mruBundleOrder: mruCopy, activeBundleID: targetBundle, includeOwnWindow: true)
             }.value
             guard !Task.isCancelled, let self, let liveCfg = self.configProvider?(), liveCfg.cmdTab.nativeMode == .enhance else { return }
 
@@ -928,9 +940,12 @@ public final class CmdTabRuntime: ObservableObject {
         thumbnailTask?.cancel(); thumbnailTask = nil
         previewTask?.cancel(); previewTask = nil
         heroCaptureTask?.cancel(); heroCaptureTask = nil
+        prewarmTask?.cancel(); prewarmTask = nil
         dockBadgesTask?.cancel(); dockBadgesTask = nil
         browserTabsTask?.cancel(); browserTabsTask = nil
         removalTask?.cancel(); removalTask = nil
+        activeInteractiveCaptureID = nil
+        CmdTabThumbnailCaptureService.shared.cancelInteractiveCaptures()
         removingIDs.removeAll()
         didRequestBrowserTabsInSession = false
         removeActiveSessionMonitors()
@@ -997,10 +1012,12 @@ public final class CmdTabRuntime: ObservableObject {
         thumbnailGeneration &+= 1
         let thumbGen = thumbnailGeneration
         let cachedIDs = Set(activeModels.compactMap { $0.thumbnail != nil ? $0.item.windowID : nil })
-        let windowIDs = CmdTabThumbnailCapturePlanner.prioritizedWindowIDs(
+        let windowIDs = CmdTabThumbnailCapturePlanner.scopedWindowIDs(
             items: session.filteredItems,
             selectedIndex: session.selectedIndex,
-            cachedWindowIDs: cachedIDs
+            style: style,
+            cachedWindowIDs: cachedIDs,
+            listNeighborRadius: 2
         )
         guard !windowIDs.isEmpty else {
             thumbnailTask = nil
@@ -1008,7 +1025,9 @@ public final class CmdTabRuntime: ObservableObject {
         }
 
         let thumbService = CmdTabThumbnailCaptureService.shared
-        let maxConcurrent = 4
+        let captureSessionID = activeInteractiveCaptureID ?? thumbService.beginInteractiveSession()
+        activeInteractiveCaptureID = captureSessionID
+        let maxConcurrent = (style == .list) ? 2 : 4
         thumbnailTask = Task { @MainActor [weak self] in
             await thumbService.prefetchShareableWindows()
             guard !Task.isCancelled, let self, self.thumbnailGeneration == thumbGen, self.session.isActive else {
@@ -1022,7 +1041,11 @@ public final class CmdTabRuntime: ObservableObject {
                     let wid = windowIDs[nextIndex]
                     nextIndex += 1
                     group.addTask {
-                        let img = await thumbService.captureThumbnail(windowID: wid, maxDimension: 420)
+                        let img = await thumbService.captureThumbnail(
+                            windowID: wid,
+                            maxDimension: 420,
+                            interactiveSession: captureSessionID
+                        )
                         return (wid, img)
                     }
                 }
@@ -1044,7 +1067,11 @@ public final class CmdTabRuntime: ObservableObject {
                         let nextWID = windowIDs[nextIndex]
                         nextIndex += 1
                         group.addTask {
-                            let nextImg = await thumbService.captureThumbnail(windowID: nextWID, maxDimension: 420)
+                            let nextImg = await thumbService.captureThumbnail(
+                                windowID: nextWID,
+                                maxDimension: 420,
+                                interactiveSession: captureSessionID
+                            )
                             return (nextWID, nextImg)
                         }
                     }
@@ -1212,6 +1239,9 @@ public final class CmdTabRuntime: ObservableObject {
             session.moveGrid(dx: dx, dy: dy, columns: cols)
         }
         refreshOverlayIfVisible()
+        if config.cmdTab.appearance.style == .list {
+            loadThumbnailsIfAllowed(config: config)
+        }
     }
 
     private func handleActiveKeyDown(_ event: NSEvent) -> Bool {
@@ -1333,8 +1363,57 @@ public final class CmdTabRuntime: ObservableObject {
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   let bundle = app.bundleIdentifier else { return }
             Task { @MainActor [weak self] in
-                self?.recordMRU(bundleIdentifier: bundle)
+                guard let self else { return }
+                let previousBundle = self.mruBundleOrder.first
+                self.recordMRU(bundleIdentifier: bundle)
+                if let previousBundle, previousBundle.caseInsensitiveCompare(bundle) != .orderedSame {
+                    self.scheduleBackgroundPrewarmIfAllowed(forBundleID: previousBundle)
+                }
             }
+        }
+    }
+
+    private func scheduleBackgroundPrewarmIfAllowed(forBundleID bundleID: String) {
+        guard let config = configProvider?(),
+              config.cmdTab.isEnabled,
+              !config.isPaused,
+              !isSessionActive,
+              config.cmdTab.appearance.backgroundPrewarm,
+              screenRecordingStatus == .granted else {
+            return
+        }
+        let style = config.cmdTab.appearance.style
+        // Explicitly skip pre-warming in layouts that don't show a grid of thumbnails.
+        guard style == .thumbnails || style == .stage else { return }
+
+        prewarmTask?.cancel()
+        let catalog = catalogService
+        let mruCopy = mruBundleOrder
+        prewarmTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, let self, !self.isSessionActive,
+                  let liveCfg = self.configProvider?(),
+                  liveCfg.cmdTab.isEnabled,
+                  !liveCfg.isPaused,
+                  liveCfg.cmdTab.appearance.backgroundPrewarm,
+                  liveCfg.cmdTab.appearance.style == .thumbnails || liveCfg.cmdTab.appearance.style == .stage else {
+                return
+            }
+            let targetWID: CGWindowID? = await Task.detached(priority: .utility) {
+                let snapshot = catalog.fetchSnapshot(mruBundleOrder: mruCopy, activeBundleID: mruCopy.first, includeOwnWindow: true)
+                return snapshot.items.first(where: {
+                    !$0.isWindowlessApp && $0.windowID != 0 && $0.bundleIdentifier.caseInsensitiveCompare(bundleID) == .orderedSame
+                })?.windowID
+            }.value
+            guard !Task.isCancelled, let wid = targetWID, !self.isSessionActive,
+                  CmdTabThumbnailCaptureService.shared.cachedThumbnail(for: wid) == nil else {
+                return
+            }
+            _ = await CmdTabThumbnailCaptureService.shared.captureThumbnail(
+                windowID: wid,
+                maxDimension: 420,
+                priority: .utility
+            )
         }
     }
 

@@ -161,9 +161,40 @@ public enum WindowAXBridge {
         CGPoint(x: point.x, y: primaryScreenMaxY() - point.y)
     }
 
+    private static func ownStandardWindows() -> [NSWindow] {
+        NSApp.windows.filter {
+            $0.isVisible && !($0 is NSPanel) && $0.level == .normal
+                && $0.styleMask.contains(.titled)
+                && $0.frame.width >= 100 && $0.frame.height >= 80
+        }
+    }
+
+    private static func ownWindowRef(for win: NSWindow) -> WMWindowRef? {
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        let wid = CGWindowID(max(0, win.windowNumber))
+        guard wid != 0 else { return nil }
+        return WMWindowRef(
+            element: AXUIElementCreateApplication(selfPID),
+            windowID: wid,
+            pid: selfPID,
+            bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.sideclick.app",
+            appName: NSRunningApplication.current.localizedName ?? "SideClick",
+            title: win.title.isEmpty ? "SideClick" : win.title,
+            frameAppKit: win.frame
+        )
+    }
+
     public static func focusedWindow() -> WMWindowRef? {
-        guard AXIsProcessTrusted() else { return nil }
         guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        if app.processIdentifier == selfPID {
+            let wins = ownStandardWindows()
+            if let win = wins.first(where: { $0.isKeyWindow || $0.isMainWindow }) ?? wins.first {
+                return ownWindowRef(for: win)
+            }
+            return nil
+        }
+        guard AXIsProcessTrusted() else { return nil }
         let appEl = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(appEl, axTimeout)
         var winRef: CFTypeRef?
@@ -176,16 +207,16 @@ public enum WindowAXBridge {
     }
 
     public static func windowUnderCursor(appKitPoint: CGPoint = NSEvent.mouseLocation) -> WMWindowRef? {
-        guard AXIsProcessTrusted() else { return nil }
         let quartzPt = pointAppKitToQuartz(appKitPoint)
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return nil
         }
         let selfPID = ProcessInfo.processInfo.processIdentifier
+        let axTrusted = AXIsProcessTrusted()
         for info in list {
             guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
                   let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
-                  pid > 0, pid != selfPID,
+                  pid > 0,
                   let winID = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
                   let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
                   let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
@@ -193,6 +224,14 @@ public enum WindowAXBridge {
                   bounds.width >= 80, bounds.height >= 60 else {
                 continue
             }
+            if pid == selfPID {
+                if let win = ownStandardWindows().first(where: { CGWindowID($0.windowNumber) == winID }),
+                   let ref = ownWindowRef(for: win) {
+                    return ref
+                }
+                continue
+            }
+            guard axTrusted else { continue }
             if let axWin = axWindow(pid: pid, matchingWindowID: winID, fallbackFrameQuartz: bounds) {
                 let app = NSRunningApplication(processIdentifier: pid)
                 return makeRef(element: axWin, pid: pid, app: app, knownID: winID)
@@ -202,9 +241,9 @@ public enum WindowAXBridge {
     }
 
     public static func visibleWindows(on screen: NSScreen? = nil, activeAppOnly: Bool = false) -> [WMWindowRef] {
-        guard AXIsProcessTrusted() else { return [] }
         let selfPID = ProcessInfo.processInfo.processIdentifier
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let axTrusted = AXIsProcessTrusted()
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return []
         }
@@ -215,7 +254,7 @@ public enum WindowAXBridge {
             guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
                   let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha > 0.05,
                   let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
-                  pid > 0, pid != selfPID,
+                  pid > 0,
                   let winID = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
                   seenIDs.insert(winID).inserted,
                   let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
@@ -231,6 +270,14 @@ public enum WindowAXBridge {
                 let center = CGPoint(x: frameAppKit.midX, y: frameAppKit.midY)
                 guard screen.frame.contains(center) else { continue }
             }
+            if pid == selfPID {
+                if let win = ownStandardWindows().first(where: { CGWindowID($0.windowNumber) == winID }),
+                   let ref = ownWindowRef(for: win) {
+                    refs.append(ref)
+                }
+                continue
+            }
+            guard axTrusted else { continue }
             guard let axWin = axWindow(pid: pid, matchingWindowID: winID, fallbackFrameQuartz: bounds) else {
                 continue
             }
@@ -270,6 +317,16 @@ public enum WindowAXBridge {
     /// `AXEnhancedUserInterface` for Electron/Chromium reliability.
     @discardableResult
     public static func setFrameAppKit(_ target: CGRect, on ref: WMWindowRef) -> (actual: CGRect?, hitMinimumSize: Bool, writeSucceeded: Bool) {
+        if ref.isSelf {
+            guard let win = ownStandardWindows().first(where: { CGWindowID($0.windowNumber) == ref.windowID }) else {
+                return (nil, false, false)
+            }
+            win.setFrame(target, display: true, animate: false)
+            let actual = win.frame
+            let hitMin = actual.width > target.width + minSizeDeviationTolerance
+                || actual.height > target.height + minSizeDeviationTolerance
+            return (actual, hitMin, true)
+        }
         let q = appKitToQuartz(target)
         let appEl = AXUIElementCreateApplication(ref.pid)
         AXUIElementSetMessagingTimeout(appEl, axTimeout)
@@ -319,6 +376,15 @@ public enum WindowAXBridge {
     }
 
     public static func raiseAndFocus(_ ref: WMWindowRef) {
+        if ref.isSelf {
+            if NSApp.isHidden { NSApp.unhide(nil) }
+            if let win = NSApp.windows.first(where: { CGWindowID($0.windowNumber) == ref.windowID }) {
+                if win.isMiniaturized { win.deminiaturize(nil) }
+                win.makeKeyAndOrderFront(nil)
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
         AXUIElementPerformAction(ref.element, kAXRaiseAction as CFString)
         AXUIElementSetAttributeValue(ref.element, kAXMainAttribute as CFString, kCFBooleanTrue)
         NSRunningApplication(processIdentifier: ref.pid)?.activate(options: [.activateIgnoringOtherApps])
@@ -349,9 +415,34 @@ public enum WindowAXBridge {
         return orient == "left" ? .right : .left
     }
 
+    public static func titleBarFrameAppKit(of ref: WMWindowRef) -> CGRect? {
+        if ref.isSelf {
+            guard let win = ownStandardWindows().first(where: { CGWindowID($0.windowNumber) == ref.windowID }) else {
+                return nil
+            }
+            let f = win.frame
+            return CGRect(x: f.minX, y: f.maxY - 38, width: f.width, height: 38)
+        }
+        return titleBarFrameAppKit(of: ref.element)
+    }
+
     public static func titleBarFrameAppKit(of element: AXUIElement) -> CGRect? {
         guard let winFrame = frameAppKit(of: element) else { return nil }
         return CGRect(x: winFrame.minX, y: winFrame.maxY - 38, width: winFrame.width, height: 38)
+    }
+
+    public static func isZoomButtonHit(on ref: WMWindowRef, quartzPoint: CGPoint) -> Bool {
+        if ref.isSelf {
+            guard let win = ownStandardWindows().first(where: { CGWindowID($0.windowNumber) == ref.windowID }),
+                  let zoomBtn = win.standardWindowButton(.zoomButton) else {
+                return false
+            }
+            let rectInWindow = zoomBtn.convert(zoomBtn.bounds, to: nil)
+            let rectOnScreenAppKit = win.convertToScreen(rectInWindow)
+            let rectQuartz = appKitToQuartz(rectOnScreenAppKit)
+            return rectQuartz.insetBy(dx: -4, dy: -4).contains(quartzPoint)
+        }
+        return isZoomButtonHit(on: ref.element, quartzPoint: quartzPoint)
     }
 
     public static func isZoomButtonHit(on windowElement: AXUIElement, quartzPoint: CGPoint) -> Bool {

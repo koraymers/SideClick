@@ -221,4 +221,19 @@ final class SideClickAppDelegate: NSObject, NSApplicationDelegate {
         sender.activate(ignoringOtherApps: true)
         return true
     }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let wantsSettings = urls.contains { url in
+            guard url.scheme?.lowercased() == "sideclick" else { return false }
+            let host = url.host?.lowercased() ?? ""
+            return host.isEmpty || host == "settings"
+        }
+        guard wantsSettings else { return }
+        DockVisibilityController.showInDock()
+        NotificationCenter.default.post(name: .sideClickReopenSettingsRequested, object: nil)
+        for window in application.windows where DockVisibilityController.isMainAppWindow(window) {
+            window.makeKeyAndOrderFront(nil)
+        }
+        application.activate(ignoringOtherApps: true)
+    }
 }

@@ -218,6 +218,12 @@ public enum CmdTabStringKey: String, CaseIterable, Sendable {
     case nativeOffBannerAction
     case tabBadgeLabel
     case dropToOpenHint
+    case listPanelWidthLabel
+    case backgroundPrewarmToggle
+    case backgroundPrewarmSubtitle
+    case customBrowsersLabel
+    case customBrowsersHint
+    case customBrowsersApplyButton
 }
 
 /// 8-language (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`) strings for SideClick Cmd+Tab.
@@ -446,6 +452,12 @@ public enum CmdTabStrings: Sendable {
         case .nativeOffBannerAction: return "Enable ⌘Tab Mode"
         case .tabBadgeLabel: return "Tab"
         case .dropToOpenHint: return "Drop to open"
+        case .listPanelWidthLabel: return "List panel width"
+        case .backgroundPrewarmToggle: return "Background thumbnail pre-warm"
+        case .backgroundPrewarmSubtitle: return "Quietly refreshes the window you just left in Deck and Stage layouts. Automatically skipped in List, Titles, and App Icons."
+        case .customBrowsersLabel: return "Extra Chromium browsers"
+        case .customBrowsersHint: return "Arc, Dia, Helium, and Opera are already supported. Add comma-separated app identifiers if needed."
+        case .customBrowsersApplyButton: return "Apply"
         }
     }
 
@@ -655,6 +667,12 @@ public enum CmdTabStrings: Sendable {
         case .nativeOffBannerAction: return "⌘Tab Modunu Aç"
         case .tabBadgeLabel: return "Sekme"
         case .dropToOpenHint: return "Açmak için bırak"
+        case .listPanelWidthLabel: return "Liste paneli genişliği"
+        case .backgroundPrewarmToggle: return "Arka planda önizleme ön-ısıtma"
+        case .backgroundPrewarmSubtitle: return "Kart ve Sahne düzenlerinde yeni ayrıldığınız pencerenin önizlemesini sessizce hazırlar. Liste, Başlıklar ve Uygulama Simgeleri düzenlerinde otomatik olarak atlanır."
+        case .customBrowsersLabel: return "Ek Chromium tarayıcıları"
+        case .customBrowsersHint: return "Arc, Dia, Helium ve Opera varsayılan olarak desteklenir. Gerekirse virgülle ayrılmış uygulama tanımlayıcıları ekleyin."
+        case .customBrowsersApplyButton: return "Uygula"
         }
     }
 
@@ -855,6 +873,12 @@ public enum CmdTabStrings: Sendable {
         case .nativeOffBannerAction: return "Activar modo ⌘Tab"
         case .tabBadgeLabel: return "Pestaña"
         case .dropToOpenHint: return "Soltar para abrir"
+        case .listPanelWidthLabel: return "Ancho del panel de lista"
+        case .backgroundPrewarmToggle: return "Precarga en segundo plano"
+        case .backgroundPrewarmSubtitle: return "Prepara silenciosamente la ventana que acabas de dejar en Mosaico y Escenario. Se omite en Lista, Títulos e Iconos."
+        case .customBrowsersLabel: return "Navegadores Chromium adicionales"
+        case .customBrowsersHint: return "Arc, Dia, Helium y Opera ya son compatibles. Añade identificadores de app separados por comas si hace falta."
+        case .customBrowsersApplyButton: return "Aplicar"
         }
     }
 
@@ -1055,6 +1079,12 @@ public enum CmdTabStrings: Sendable {
         case .nativeOffBannerAction: return "开启 ⌘Tab 模式"
         case .tabBadgeLabel: return "标签页"
         case .dropToOpenHint: return "拖放以打开"
+        case .listPanelWidthLabel: return "列表面板宽度"
+        case .backgroundPrewarmToggle: return "后台缩略图预热"
+        case .backgroundPrewarmSubtitle: return "在卡片和舞台布局中静默预热刚离开的窗口缩略图。列表、标题和图标布局会自动跳过。"
+        case .customBrowsersLabel: return "额外 Chromium 浏览器"
+        case .customBrowsersHint: return "已内置支持 Arc、Dia、Helium 和 Opera。如有需要可输入逗号分隔的应用标识符。"
+        case .customBrowsersApplyButton: return "应用"
         }
     }
 
@@ -1255,6 +1285,12 @@ public enum CmdTabStrings: Sendable {
         case .nativeOffBannerAction: return "⌘Tab-Modus aktivieren"
         case .tabBadgeLabel: return "Tab"
         case .dropToOpenHint: return "Zum Öffnen ablegen"
+        case .listPanelWidthLabel: return "Breite der Listenansicht"
+        case .backgroundPrewarmToggle: return "Vorschauen im Hintergrund vorladen"
+        case .backgroundPrewarmSubtitle: return "Bereitet das zuletzt verlassene Fenster in Deck und Bühne leise vor. In Liste, Titel und App-Symbolen automatisch übersprungen."
+        case .customBrowsersLabel: return "Zusätzliche Chromium-Browser"
+        case .customBrowsersHint: return "Arc, Dia, Helium und Opera werden bereits unterstützt. Bei Bedarf kommagetrennte App-Kennungen hinzufügen."
+        case .customBrowsersApplyButton: return "Anwenden"
         }
     }
 
@@ -1455,6 +1491,12 @@ public enum CmdTabStrings: Sendable {
         case .nativeOffBannerAction: return "Activer le mode ⌘Tab"
         case .tabBadgeLabel: return "Onglet"
         case .dropToOpenHint: return "Déposer pour ouvrir"
+        case .listPanelWidthLabel: return "Largeur du panneau liste"
+        case .backgroundPrewarmToggle: return "Préchargement en arrière-plan"
+        case .backgroundPrewarmSubtitle: return "Prépare discrètement la fenêtre que vous venez de quitter dans Grille et Scène. Ignoré automatiquement en Liste, Titres et Icônes."
+        case .customBrowsersLabel: return "Navigateurs Chromium supplémentaires"
+        case .customBrowsersHint: return "Arc, Dia, Helium et Opera sont déjà pris en charge. Ajoutez des identifiants d'app séparés par des virgules si besoin."
+        case .customBrowsersApplyButton: return "Appliquer"
         }
     }
 
@@ -1655,6 +1697,12 @@ public enum CmdTabStrings: Sendable {
         case .nativeOffBannerAction: return "Attiva modalità ⌘Tab"
         case .tabBadgeLabel: return "Scheda"
         case .dropToOpenHint: return "Rilascia per aprire"
+        case .listPanelWidthLabel: return "Larghezza pannello elenco"
+        case .backgroundPrewarmToggle: return "Pre-caricamento anteprime in background"
+        case .backgroundPrewarmSubtitle: return "Prepara silenziosamente la finestra appena lasciata in Griglia e Palco. Saltato automaticamente in Elenco, Titoli e Icone."
+        case .customBrowsersLabel: return "Browser Chromium aggiuntivi"
+        case .customBrowsersHint: return "Arc, Dia, Helium e Opera sono già supportati. Aggiungi identificativi app separati da virgole se necessario."
+        case .customBrowsersApplyButton: return "Applica"
         }
     }
 
@@ -1855,6 +1903,12 @@ public enum CmdTabStrings: Sendable {
         case .nativeOffBannerAction: return "Включить режим ⌘Tab"
         case .tabBadgeLabel: return "Вкладка"
         case .dropToOpenHint: return "Перетащите для открытия"
+        case .listPanelWidthLabel: return "Ширина панели списка"
+        case .backgroundPrewarmToggle: return "Фоновая предзагрузка миниатюр"
+        case .backgroundPrewarmSubtitle: return "Тихо готовит миниатюру только что покинутого окна в режимах Карточки и Сцена. В Списке, Заголовках и Значках отключается автоматически."
+        case .customBrowsersLabel: return "Дополнительные браузеры Chromium"
+        case .customBrowsersHint: return "Arc, Dia, Helium и Opera уже поддерживаются. При необходимости добавьте идентификаторы приложений через запятую."
+        case .customBrowsersApplyButton: return "Применить"
         }
     }
 }

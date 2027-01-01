@@ -4,8 +4,8 @@ import SideClickCore
 import SwiftUI
 
 private enum CmdTabSubtab: String, CaseIterable, Identifiable {
-    case shortcuts
     case appearance
+    case shortcuts
     case exceptions
     case permissions
 
@@ -13,8 +13,8 @@ private enum CmdTabSubtab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .shortcuts: return CmdTabStrings.text(.subtabShortcuts)
         case .appearance: return CmdTabStrings.text(.subtabAppearance)
+        case .shortcuts: return CmdTabStrings.text(.subtabShortcuts)
         case .exceptions: return CmdTabStrings.text(.subtabExceptions)
         case .permissions: return CmdTabStrings.text(.subtabPermissions)
         }
@@ -29,12 +29,14 @@ struct CmdTabWorkspaceView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
-    @State private var selectedSubtab: CmdTabSubtab = .shortcuts
+    @State private var selectedSubtab: CmdTabSubtab = .appearance
     @State private var showResetConfirm: Bool = false
     @State private var showAppPickerSheet: Bool = false
     @State private var recordingSlotID: UUID?
     @State private var keyRecordMonitor: Any?
     @State private var deniedBrowserNames: [String] = []
+    @State private var customBrowsersDraft: String = ""
+    @State private var didLoadCustomBrowsersDraft: Bool = false
 
     private var tokens: SideClickTokens {
         SideClickTokens.resolve(
@@ -159,10 +161,10 @@ struct CmdTabWorkspaceView: View {
 
                 // Subtab Body
                 switch selectedSubtab {
-                case .shortcuts:
-                    shortcutsAndControlsTab
                 case .appearance:
                     appearanceTab
+                case .shortcuts:
+                    shortcutsAndControlsTab
                 case .exceptions:
                     exceptionsTab
                 case .permissions:
@@ -407,116 +409,260 @@ struct CmdTabWorkspaceView: View {
     }
 
     private var livePreviewCard: some View {
-        let samples = [
-            CmdTabWindowItem(
-                windowID: 1,
-                ownerPID: 1,
-                bundleIdentifier: "com.apple.Safari",
-                appName: "Safari",
-                title: "SideClick — Releases",
-                bounds: CGRect(x: 0, y: 0, width: 1440, height: 900),
-                spaceNumber: 1,
-                dockBadge: "3"
-            ),
-            CmdTabWindowItem(
-                windowID: 2,
-                ownerPID: 2,
-                bundleIdentifier: "com.microsoft.VSCode",
-                appName: "VS Code",
-                title: "CmdTabEngine.swift",
-                bounds: CGRect(x: 0, y: 0, width: 1280, height: 840),
-                spaceNumber: 1,
-                isFullscreen: false
-            ),
-            CmdTabWindowItem(
-                windowID: 3,
-                ownerPID: 3,
-                bundleIdentifier: "com.apple.finder",
-                appName: "Finder",
-                title: "Applications",
-                bounds: CGRect(x: 0, y: 0, width: 1080, height: 760),
-                spaceNumber: 2,
-                isMinimized: true
-            )
-        ]
-        let models = samples.map { item in
-            let symbol = item.bundleIdentifier.contains("Safari") ? "safari.fill"
-                : (item.bundleIdentifier.contains("VSCode") ? "chevron.left.forwardslash.chevron.right" : "folder.fill")
-            let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: item.appName)
-            let thumb: CGImage? = item.bundleIdentifier.contains("Safari") ? Self.sampleSafariThumb
-                : (item.bundleIdentifier.contains("VSCode") ? Self.sampleCodeThumb : Self.sampleFinderThumb)
-            return CmdTabOverlayItemModel(item: item, appIcon: icon, thumbnail: thumb)
-        }
+        let styleSymbol: String = {
+            switch cCfg.appearance.style {
+            case .thumbnails: return "square.grid.2x2"
+            case .stage: return "rectangle.topthird.inset.filled"
+            case .list: return "sidebar.left"
+            case .appIcons: return "circle.grid.3x3"
+            case .titles: return "list.bullet"
+            }
+        }()
+        let hudIsDark: Bool = {
+            switch cCfg.appearance.theme {
+            case .dark: return true
+            case .light: return false
+            case .system: return tokens.isDark
+            }
+        }()
+        let hudBg = hudIsDark ? Color.black.opacity(0.62) : Color.white.opacity(0.82)
+        let hudBorder = hudIsDark ? Color.white.opacity(0.18) : Color.black.opacity(0.12)
+        let cardFill = hudIsDark ? Color.white.opacity(0.10) : Color.black.opacity(0.06)
 
-        return SCSectionCard(tokens: tokens, padding: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    SCSectionOverline(title: CmdTabStrings.text(.livePreviewTitle), tokens: tokens)
-                    Spacer()
-                    Text(cCfg.appearance.style.localizedTitle)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(tokens.textMuted)
+        return SCSectionCard(tokens: tokens) {
+            HStack(spacing: 16) {
+                MacDesktopMiniFrame(tokens: tokens) { size in
+                    ZStack {
+                        VStack(spacing: 0) {
+                            compactMiniHUD(
+                                isDark: hudIsDark,
+                                cardFill: cardFill,
+                                hudSize: CGSize(width: size.width * 0.86, height: size.height * 0.62)
+                            )
+                        }
+                        .padding(6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(hudBg)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(hudBorder, lineWidth: 0.75)
+                        )
+                        .shadow(color: Color.black.opacity(0.28), radius: 6, x: 0, y: 3)
+                    }
+                    .frame(width: size.width, height: size.height)
+                }
+                .frame(width: 248, height: 152)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(CmdTabStrings.text(.livePreviewTitle))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(tokens.textPrimary)
+
+                    HStack(spacing: 8) {
+                        Image(systemName: styleSymbol)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(tokens.accentText)
+                            .frame(width: 22, height: 22)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(tokens.accentSoft)
+                            )
+                        Text(cCfg.appearance.style.localizedTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(tokens.accentText)
+                    }
+
+                    Text("\(cCfg.appearance.size.localizedTitle) · \(cCfg.appearance.titleDisplay.localizedTitle) · \(cCfg.appearance.windowDisplayDelayMs) ms")
+                        .font(.system(size: 12))
+                        .foregroundStyle(tokens.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button(CmdTabStrings.text(.testButton)) {
+                        appState.cmdTabRuntime.summonPreview()
+                    }
+                    .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
                 }
 
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: tokens.isDark
-                                    ? [Color(red: 0.14, green: 0.15, blue: 0.24), Color(red: 0.10, green: 0.12, blue: 0.18)]
-                                    : [Color(red: 0.87, green: 0.90, blue: 0.97), Color(red: 0.93, green: 0.91, blue: 0.96)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(minHeight: 168)
+                Spacer(minLength: 0)
+            }
+        }
+    }
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        CmdTabOverlayView(
-                            items: models,
-                            selectedIndex: 1,
-                            isSearching: false,
-                            searchQuery: .constant(""),
-                            appearance: CmdTabAppearanceConfig(
-                                style: cCfg.appearance.style,
-                                size: cCfg.appearance.size,
-                                theme: cCfg.appearance.theme,
-                                showOnScreen: cCfg.appearance.showOnScreen,
-                                titleDisplay: cCfg.appearance.titleDisplay,
-                                titleTruncation: cCfg.appearance.titleTruncation,
-                                showStatusIcons: cCfg.appearance.showStatusIcons,
-                                showSpaceBadges: cCfg.appearance.showSpaceBadges,
-                                showTrafficLightsOnHover: cCfg.appearance.showTrafficLightsOnHover,
-                                previewSelectedWindow: false,
-                                fadeOutAnimation: false,
-                                panelAnimations: cCfg.appearance.panelAnimations,
-                                showDockBadges: cCfg.appearance.showDockBadges,
-                                liveThumbnailRefresh: false,
-                                searchBrowserTabs: false,
-                                windowDisplayDelayMs: 0
-                            ),
-                            controls: cCfg.controls,
-                            themeConfig: appState.config.theme,
-                            hasScreenRecording: true,
-                            onSelectIndex: { _ in },
-                            onActivateIndex: { _ in },
-                            onCloseItem: { _ in },
-                            onMinimizeItem: { _ in },
-                            onToggleFullscreenItem: { _ in },
-                            onToggleHideItem: { _ in },
-                            onQuitItem: { _ in },
-                            onForceQuitItem: { _ in },
-                            onContextMenuOpenChanged: { _ in },
-                            onDismiss: {},
-                            onClearSearch: {}
+    @ViewBuilder
+    private func compactMiniHUD(isDark: Bool, cardFill: Color, hudSize: CGSize) -> some View {
+        let accents: [Color] = [
+            Color(red: 0.28, green: 0.54, blue: 0.96),
+            tokens.accent,
+            Color(red: 0.34, green: 0.72, blue: 0.52)
+        ]
+        let fgPrimary = isDark ? Color.white : Color.black.opacity(0.86)
+        let fgMuted = isDark ? Color.white.opacity(0.55) : Color.black.opacity(0.45)
+
+        switch cCfg.appearance.style {
+        case .thumbnails:
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { idx in
+                    let isSel = idx == 1
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 3) {
+                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                .fill(accents[idx])
+                                .frame(width: 9, height: 9)
+                            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                .fill(fgPrimary.opacity(0.65))
+                                .frame(width: 24, height: 3.5)
+                            Spacer(minLength: 0)
+                            if cCfg.appearance.showDockBadges && idx == 0 {
+                                Circle().fill(Color.red).frame(width: 5, height: 5)
+                            }
+                        }
+                        ZStack(alignment: .topTrailing) {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(accents[idx].opacity(isDark ? 0.34 : 0.22))
+                                .frame(height: hudSize.height * 0.50)
+                            if cCfg.appearance.showTrafficLightsOnHover && isSel {
+                                HStack(spacing: 2) {
+                                    Circle().fill(Color.red).frame(width: 3.5, height: 3.5)
+                                    Circle().fill(Color.yellow).frame(width: 3.5, height: 3.5)
+                                }
+                                .padding(3)
+                            }
+                            if cCfg.appearance.showSpaceBadges && idx == 2 {
+                                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                    .fill(Color.black.opacity(0.55))
+                                    .frame(width: 8, height: 6)
+                                    .padding(2)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                            }
+                        }
+                    }
+                    .padding(4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(isSel ? tokens.accent.opacity(0.22) : cardFill)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .stroke(isSel ? tokens.accent : Color.clear, lineWidth: 1.2)
+                    )
+                }
+            }
+            .frame(width: hudSize.width * 0.94)
+
+        case .stage:
+            VStack(spacing: 5) {
+                ZStack(alignment: .topTrailing) {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(tokens.accent.opacity(isDark ? 0.35 : 0.22))
+                        .frame(width: hudSize.width * 0.80, height: hudSize.height * 0.54)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .stroke(tokens.accent.opacity(0.8), lineWidth: 1)
                         )
-                        .allowsHitTesting(false)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
+                    if cCfg.appearance.showTrafficLightsOnHover {
+                        HStack(spacing: 2) {
+                            Circle().fill(Color.red).frame(width: 4, height: 4)
+                            Circle().fill(Color.yellow).frame(width: 4, height: 4)
+                        }
+                        .padding(4)
                     }
                 }
-                .clipped()
+                HStack(spacing: 4) {
+                    ForEach(0..<4, id: \.self) { idx in
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(idx == 1 ? tokens.accent : cardFill)
+                            .frame(width: 24, height: 14)
+                    }
+                }
             }
+            .frame(width: hudSize.width * 0.94)
+
+        case .list:
+            HStack(spacing: 6) {
+                VStack(spacing: 4) {
+                    ForEach(0..<4, id: \.self) { idx in
+                        let isSel = idx == 1
+                        HStack(spacing: 4) {
+                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                .fill(accents[idx % accents.count])
+                                .frame(width: 10, height: 10)
+                            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                .fill(isSel ? fgPrimary : fgMuted)
+                                .frame(height: 4)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(isSel ? tokens.accent.opacity(0.28) : Color.clear)
+                        )
+                    }
+                }
+                .frame(width: hudSize.width * 0.42)
+
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(tokens.accent.opacity(isDark ? 0.34 : 0.22))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .stroke(tokens.accent.opacity(0.75), lineWidth: 1)
+                    )
+                    .frame(width: hudSize.width * 0.48, height: hudSize.height * 0.72)
+            }
+            .frame(width: hudSize.width * 0.94)
+
+        case .appIcons:
+            HStack(spacing: 10) {
+                ForEach(0..<3, id: \.self) { idx in
+                    let isSel = idx == 1
+                    ZStack(alignment: .topTrailing) {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(accents[idx])
+                            .frame(width: 30, height: 30)
+                        if cCfg.appearance.showDockBadges && idx == 0 {
+                            Circle().fill(Color.red).frame(width: 7, height: 7).offset(x: 2, y: -2)
+                        }
+                    }
+                    .padding(4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(isSel ? tokens.accent.opacity(0.26) : Color.clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .stroke(isSel ? tokens.accent : Color.clear, lineWidth: 1.2)
+                    )
+                }
+            }
+            .frame(width: hudSize.width * 0.88, height: hudSize.height * 0.62)
+
+        case .titles:
+            VStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { idx in
+                    let isSel = idx == 1
+                    HStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                            .fill(accents[idx])
+                            .frame(width: 11, height: 11)
+                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                            .fill(isSel ? fgPrimary : fgMuted)
+                            .frame(width: idx == 1 ? 82 : 66, height: 4.5)
+                        Spacer(minLength: 0)
+                        if cCfg.appearance.showStatusIcons && idx == 2 {
+                            Circle().fill(fgMuted).frame(width: 5, height: 5)
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(isSel ? tokens.accent.opacity(0.28) : cardFill.opacity(0.5))
+                    )
+                }
+            }
+            .frame(width: hudSize.width * 0.90)
         }
     }
 
@@ -945,6 +1091,35 @@ struct CmdTabWorkspaceView: View {
                     toggleRow(CmdTabStrings.text(.dockBadgesToggle), isOn: Binding(get: { cCfg.appearance.showDockBadges }, set: { v in appState.updateCmdTabConfig { $0.appearance.showDockBadges = v } }))
                     SCHairlineDivider(tokens: tokens)
                     toggleRow(CmdTabStrings.text(.liveRefreshToggle), isOn: Binding(get: { cCfg.appearance.liveThumbnailRefresh }, set: { v in appState.updateCmdTabConfig { $0.appearance.liveThumbnailRefresh = v } }))
+                    if cCfg.appearance.style == .list {
+                        SCHairlineDivider(tokens: tokens)
+                        SCThinSliderRow(
+                            title: CmdTabStrings.text(.listPanelWidthLabel),
+                            valueText: "\(Int((cCfg.appearance.listPanelWidthScale * 100).rounded()))%",
+                            value: Binding(
+                                get: { cCfg.appearance.listPanelWidthScale },
+                                set: { v in
+                                    let clamped = min(max(v, CmdTabAppearanceConfig.minListPanelWidthScale), CmdTabAppearanceConfig.maxListPanelWidthScale)
+                                    appState.updateCmdTabConfig { $0.appearance.listPanelWidthScale = clamped }
+                                }
+                            ),
+                            range: CmdTabAppearanceConfig.minListPanelWidthScale...CmdTabAppearanceConfig.maxListPanelWidthScale,
+                            step: 0.05,
+                            tokens: tokens
+                        )
+                    }
+                    SCHairlineDivider(tokens: tokens)
+                    SCSettingRow(
+                        title: CmdTabStrings.text(.backgroundPrewarmToggle),
+                        subtitle: CmdTabStrings.text(.backgroundPrewarmSubtitle),
+                        tokens: tokens
+                    ) {
+                        Toggle("", isOn: Binding(get: { cCfg.appearance.backgroundPrewarm }, set: { v in appState.updateCmdTabConfig { $0.appearance.backgroundPrewarm = v } }))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .accessibilityLabel(CmdTabStrings.text(.backgroundPrewarmToggle))
+                    }
                     SCHairlineDivider(tokens: tokens)
                     VStack(alignment: .leading, spacing: 6) {
                         SCSettingRow(
@@ -957,8 +1132,9 @@ struct CmdTabWorkspaceView: View {
                                 set: { enabled in
                                     appState.updateCmdTabConfig { $0.appearance.searchBrowserTabs = enabled }
                                     if enabled {
+                                        let customIDs = cCfg.appearance.customChromiumBrowserBundleIDs
                                         Task { @MainActor in
-                                            deniedBrowserNames = await CmdTabBrowserTabsService.requestAutomationForRunningBrowsers()
+                                            deniedBrowserNames = await CmdTabBrowserTabsService.requestAutomationForRunningBrowsers(customChromiumBundleIDs: customIDs)
                                         }
                                     } else {
                                         deniedBrowserNames = []
@@ -969,6 +1145,36 @@ struct CmdTabWorkspaceView: View {
                             .toggleStyle(.switch)
                             .controlSize(.small)
                             .accessibilityLabel(CmdTabStrings.text(.browserTabsToggle))
+                        }
+                        if cCfg.appearance.searchBrowserTabs {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(CmdTabStrings.text(.customBrowsersLabel))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(tokens.textSecondary)
+                                HStack(spacing: 8) {
+                                    TextField("company.thebrowser.Browser, net.imput.helium", text: $customBrowsersDraft)
+                                        .textFieldStyle(.roundedBorder)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .onSubmit {
+                                            applyCustomBrowsersDraft()
+                                        }
+                                        .accessibilityLabel(CmdTabStrings.text(.customBrowsersLabel))
+                                    Button(CmdTabStrings.text(.customBrowsersApplyButton)) {
+                                        applyCustomBrowsersDraft()
+                                    }
+                                    .buttonStyle(SCSecondaryButtonStyle(tokens: tokens))
+                                }
+                                Text(CmdTabStrings.text(.customBrowsersHint))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(tokens.textMuted)
+                            }
+                            .padding(.top, 4)
+                            .onAppear {
+                                if !didLoadCustomBrowsersDraft {
+                                    customBrowsersDraft = cCfg.appearance.customChromiumBrowserBundleIDs.joined(separator: ", ")
+                                    didLoadCustomBrowsersDraft = true
+                                }
+                            }
                         }
                         if cCfg.appearance.searchBrowserTabs && !deniedBrowserNames.isEmpty {
                             HStack(spacing: 8) {
@@ -1180,6 +1386,17 @@ struct CmdTabWorkspaceView: View {
     }
 
     // MARK: - Helpers
+
+    private func applyCustomBrowsersDraft() {
+        let sanitized = CmdTabBrowserTabsService.parseCustomBundleIDsCSV(customBrowsersDraft)
+        appState.updateCmdTabConfig { $0.appearance.customChromiumBrowserBundleIDs = sanitized }
+        customBrowsersDraft = sanitized.joined(separator: ", ")
+        if cCfg.appearance.searchBrowserTabs && !sanitized.isEmpty {
+            Task { @MainActor in
+                deniedBrowserNames = await CmdTabBrowserTabsService.requestAutomationForRunningBrowsers(customChromiumBundleIDs: sanitized)
+            }
+        }
+    }
 
     private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
         SCSettingRow(title: title, subtitle: nil, tokens: tokens) {

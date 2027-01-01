@@ -51,6 +51,19 @@
     <true/>
     <key>OSAScriptingDefinition</key>
     <string>SideClick.sdef</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLName</key>
+            <string>com.sideclick.app.url</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>sideclick</string>
+            </array>
+        </dict>
+    </array>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>

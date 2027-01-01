@@ -481,6 +481,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
 
     // Genel Ayarlar & Gelişmiş App Wheel Tercihleri
     case generalHideMenuBarIconDesc
+    case generalMenuBarHiddenHint
     case generalShowPreferencesOnLaunch
     case generalShowPreferencesOnLaunchDesc
     case wheelHideOtherAppsGlobal

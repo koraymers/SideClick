@@ -17,6 +17,8 @@ public enum CmdTabBrowserTabsService: Sendable {
         case notAsked
     }
 
+    public static let maxCustomBrowsers = 20
+
     public static let supportedBrowsers: [String: BrowserFamily] = [
         "com.apple.Safari": .safari,
         "com.apple.SafariTechnologyPreview": .safari,
@@ -25,8 +27,61 @@ public enum CmdTabBrowserTabsService: Sendable {
         "com.google.Chrome.canary": .chromium,
         "com.brave.Browser": .chromium,
         "com.microsoft.edgemac": .chromium,
-        "com.vivaldi.Vivaldi": .chromium
+        "com.vivaldi.Vivaldi": .chromium,
+        "company.thebrowser.Browser": .chromium,
+        "company.thebrowser.dia": .chromium,
+        "net.imput.helium": .chromium,
+        "com.operasoftware.Opera": .chromium
     ]
+
+    /// Strict reverse-DNS allowlist (`^[A-Za-z0-9._-]{3,128}$`) preventing AppleScript injection.
+    public static func isValidBundleIdentifier(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 3, trimmed.count <= 128 else { return false }
+        guard trimmed.contains("."), !trimmed.hasPrefix("."), !trimmed.hasSuffix("."), !trimmed.contains("..") else {
+            return false
+        }
+        return trimmed.unicodeScalars.allSatisfy { scalar in
+            let v = scalar.value
+            return (v >= 0x30 && v <= 0x39) // 0-9
+                || (v >= 0x41 && v <= 0x5A) // A-Z
+                || (v >= 0x61 && v <= 0x7A) // a-z
+                || v == 0x2E || v == 0x5F || v == 0x2D // . _ -
+        }
+    }
+
+    public static func sanitizeCustomBundleIDs(_ raw: [String]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for entry in raw {
+            let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard isValidBundleIdentifier(trimmed) else { continue }
+            let key = trimmed.lowercased()
+            if seen.insert(key).inserted {
+                result.append(trimmed)
+                if result.count >= maxCustomBrowsers { break }
+            }
+        }
+        return result
+    }
+
+    public static func parseCustomBundleIDsCSV(_ input: String) -> [String] {
+        let parts = input
+            .components(separatedBy: CharacterSet(charactersIn: ",;\n\r"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return sanitizeCustomBundleIDs(parts)
+    }
+
+    public static func mergedSupportedBrowsers(customChromiumBundleIDs: [String]) -> [String: BrowserFamily] {
+        var merged = supportedBrowsers
+        for bundleID in sanitizeCustomBundleIDs(customChromiumBundleIDs) {
+            if merged[bundleID] == nil {
+                merged[bundleID] = .chromium
+            }
+        }
+        return merged
+    }
 
     private static let fieldSeparator = Character(UnicodeScalar(31))
     private static let rowSeparator = Character(UnicodeScalar(30))
@@ -89,15 +144,16 @@ public enum CmdTabBrowserTabsService: Sendable {
         return items
     }
 
-    public static func fetchBackgroundTabs() async -> [CmdTabWindowItem] {
-        let running = runningSupportedBrowsers()
+    public static func fetchBackgroundTabs(customChromiumBundleIDs: [String] = []) async -> [CmdTabWindowItem] {
+        let allowedBrowsers = mergedSupportedBrowsers(customChromiumBundleIDs: customChromiumBundleIDs)
+        let running = runningSupportedBrowsers(allowedBrowsers: allowedBrowsers)
         guard !running.isEmpty else { return [] }
 
         return await withTaskGroup(of: [CmdTabWindowItem].self) { group in
             for browser in running {
                 group.addTask {
-                    guard automationConsent(bundleID: browser.bundleID, ask: false) == .allowed,
-                          let script = listScript(bundleID: browser.bundleID, family: browser.family),
+                    guard automationConsent(bundleID: browser.bundleID, allowedBrowsers: allowedBrowsers, ask: false) == .allowed,
+                          let script = listScript(bundleID: browser.bundleID, family: browser.family, allowedBrowsers: allowedBrowsers),
                           let output = runOSAScript(script, timeoutSeconds: 2.0) else {
                         return []
                     }
@@ -119,16 +175,17 @@ public enum CmdTabBrowserTabsService: Sendable {
 
     /// Prompts Automation access ONLY from Settings when the user enables browser tab search.
     /// Returns display names of browsers whose Automation permission is denied.
-    public static func requestAutomationForRunningBrowsers() async -> [String] {
-        let running = runningSupportedBrowsers()
+    public static func requestAutomationForRunningBrowsers(customChromiumBundleIDs: [String] = []) async -> [String] {
+        let allowedBrowsers = mergedSupportedBrowsers(customChromiumBundleIDs: customChromiumBundleIDs)
+        let running = runningSupportedBrowsers(allowedBrowsers: allowedBrowsers)
         guard !running.isEmpty else { return [] }
 
         return await Task.detached(priority: .userInitiated) {
             var deniedNames: [String] = []
             for browser in running {
-                var status = automationConsent(bundleID: browser.bundleID, ask: false)
+                var status = automationConsent(bundleID: browser.bundleID, allowedBrowsers: allowedBrowsers, ask: false)
                 if status == .notAsked {
-                    status = automationConsent(bundleID: browser.bundleID, ask: true)
+                    status = automationConsent(bundleID: browser.bundleID, allowedBrowsers: allowedBrowsers, ask: true)
                 }
                 if status == .denied {
                     deniedNames.append(browser.name)
@@ -138,11 +195,12 @@ public enum CmdTabBrowserTabsService: Sendable {
         }.value
     }
 
-    public static func activateTab(_ ref: CmdTabBrowserTabRef) {
-        guard let family = supportedBrowsers[ref.bundleIdentifier],
+    public static func activateTab(_ ref: CmdTabBrowserTabRef, customChromiumBundleIDs: [String] = []) {
+        let allowedBrowsers = mergedSupportedBrowsers(customChromiumBundleIDs: customChromiumBundleIDs)
+        guard let family = allowedBrowsers[ref.bundleIdentifier],
               ref.windowID > 0,
               ref.tabIndex > 0,
-              let script = selectScript(bundleID: ref.bundleIdentifier, family: family, windowID: ref.windowID, tabIndex: ref.tabIndex) else {
+              let script = selectScript(bundleID: ref.bundleIdentifier, family: family, windowID: ref.windowID, tabIndex: ref.tabIndex, allowedBrowsers: allowedBrowsers) else {
             return
         }
         Task.detached(priority: .userInitiated) {
@@ -150,19 +208,19 @@ public enum CmdTabBrowserTabsService: Sendable {
         }
     }
 
-    private static func runningSupportedBrowsers() -> [(pid: pid_t, bundleID: String, name: String, family: BrowserFamily)] {
+    private static func runningSupportedBrowsers(allowedBrowsers: [String: BrowserFamily]) -> [(pid: pid_t, bundleID: String, name: String, family: BrowserFamily)] {
         NSWorkspace.shared.runningApplications.compactMap { app in
             guard !app.isTerminated,
                   let bundleID = app.bundleIdentifier,
-                  let family = supportedBrowsers[bundleID] else {
+                  let family = allowedBrowsers[bundleID] else {
                 return nil
             }
             return (app.processIdentifier, bundleID, app.localizedName ?? bundleID, family)
         }
     }
 
-    private static func automationConsent(bundleID: String, ask: Bool) -> AutomationConsent? {
-        guard supportedBrowsers[bundleID] != nil else { return nil }
+    private static func automationConsent(bundleID: String, allowedBrowsers: [String: BrowserFamily], ask: Bool) -> AutomationConsent? {
+        guard allowedBrowsers[bundleID] != nil, isValidBundleIdentifier(bundleID) else { return nil }
         let descriptor = NSAppleEventDescriptor(bundleIdentifier: bundleID)
         guard let aeDesc = descriptor.aeDesc else { return nil }
         switch AEDeterminePermissionToAutomateTarget(aeDesc, typeWildCard, typeWildCard, ask) {
@@ -177,8 +235,8 @@ public enum CmdTabBrowserTabsService: Sendable {
         }
     }
 
-    private static func listScript(bundleID: String, family: BrowserFamily) -> String? {
-        guard supportedBrowsers[bundleID] == family else { return nil }
+    private static func listScript(bundleID: String, family: BrowserFamily, allowedBrowsers: [String: BrowserFamily]) -> String? {
+        guard allowedBrowsers[bundleID] == family, isValidBundleIdentifier(bundleID) else { return nil }
         let currentExpr = (family == .safari) ? "index of current tab of w" : "active tab index of w"
         let titlesExpr = (family == .safari) ? "name of tabs of w" : "title of tabs of w"
         return """
@@ -216,9 +274,10 @@ public enum CmdTabBrowserTabsService: Sendable {
         bundleID: String,
         family: BrowserFamily,
         windowID: Int,
-        tabIndex: Int
+        tabIndex: Int,
+        allowedBrowsers: [String: BrowserFamily]
     ) -> String? {
-        guard supportedBrowsers[bundleID] == family, windowID > 0, tabIndex > 0 else { return nil }
+        guard allowedBrowsers[bundleID] == family, isValidBundleIdentifier(bundleID), windowID > 0, tabIndex > 0 else { return nil }
         let idLiteral = (family == .safari) ? "\(windowID)" : "\"\(windowID)\""
         let winRef = "(first window whose id is \(idLiteral))"
         let activateLine = (family == .safari)

@@ -600,8 +600,7 @@ public final class DockAXObserverService {
 
             // Resolve Dock app target BEFORE throttling so normal app scrolling near the Dock edge is never swallowed
             guard case let .app(_, _, pid, _, _, _) = resolveDockItemAtCursor(),
-                  let pid,
-                  pid != ProcessInfo.processInfo.processIdentifier else {
+                  let pid else {
                 return false
             }
 
@@ -745,19 +744,59 @@ public enum DockWindowSnapExecutor: Sendable {
         public let element: AXUIElement
         public let pid: pid_t
         public let initialFrameQuartz: CGRect
+        public let selfWindowNumber: Int?
 
-        public init(element: AXUIElement, pid: pid_t, initialFrameQuartz: CGRect) {
+        public init(element: AXUIElement, pid: pid_t, initialFrameQuartz: CGRect, selfWindowNumber: Int? = nil) {
             self.element = element
             self.pid = pid
             self.initialFrameQuartz = initialFrameQuartz
+            self.selfWindowNumber = selfWindowNumber
         }
     }
 
     public static func windowTarget(atCursorAppKit cursorAppKit: CGPoint) -> WindowTarget? {
-        guard AXIsProcessTrusted() else { return nil }
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        let systemWide = AXUIElementCreateSystemWide()
         let quartzPt = DockCoordinateSpace.appKitToQuartz(point: cursorAppKit)
+
+        // Check SideClick's own normal titled window directly on the main thread (never synchronous self-AX)
+        if Thread.isMainThread,
+           let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+            for info in list {
+                guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
+                      let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                      let winID = (info[kCGWindowNumber as String] as? NSNumber)?.intValue,
+                      let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
+                      let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
+                      bounds.contains(quartzPt),
+                      bounds.width >= 100, bounds.height >= 80 else {
+                    continue
+                }
+                if pid == ownPID {
+                    let matched = MainActor.assumeIsolated {
+                        NSApp.windows.first {
+                            $0.isVisible && !($0 is NSPanel) && $0.level == .normal
+                                && $0.styleMask.contains(.titled)
+                                && $0.windowNumber == winID
+                        }
+                    }
+                    if let win = matched {
+                        let frameQ = MainActor.assumeIsolated {
+                            DockCoordinateSpace.appKitToQuartz(rect: win.frame)
+                        }
+                        return WindowTarget(
+                            element: AXUIElementCreateApplication(ownPID),
+                            pid: ownPID,
+                            initialFrameQuartz: frameQ,
+                            selfWindowNumber: winID
+                        )
+                    }
+                }
+                break
+            }
+        }
+
+        guard AXIsProcessTrusted() else { return nil }
+        let systemWide = AXUIElementCreateSystemWide()
 
         var elementRef: AXUIElement?
         guard AXUIElementCopyElementAtPosition(systemWide, Float(quartzPt.x), Float(quartzPt.y), &elementRef) == .success,
@@ -789,7 +828,21 @@ public enum DockWindowSnapExecutor: Sendable {
     /// Applies an AppKit-coordinate frame using `Size -> Position -> Size` with temporary
     /// `AXEnhancedUserInterface = false` workaround for Chromium/Electron apps.
     public static func applyFrameAppKit(_ appKitFrame: CGRect, to target: WindowTarget) {
-        guard target.pid != ProcessInfo.processInfo.processIdentifier else { return }
+        if target.pid == ProcessInfo.processInfo.processIdentifier {
+            guard appKitFrame.width >= 120, appKitFrame.height >= 80,
+                  appKitFrame.origin.x.isFinite, appKitFrame.origin.y.isFinite,
+                  appKitFrame.size.width.isFinite, appKitFrame.size.height.isFinite else { return }
+            let winNum = target.selfWindowNumber
+            DispatchQueue.main.async {
+                if let win = NSApp.windows.first(where: {
+                    !($0 is NSPanel) && $0.styleMask.contains(.titled)
+                        && (winNum == nil || $0.windowNumber == winNum)
+                }) {
+                    win.setFrame(appKitFrame, display: true)
+                }
+            }
+            return
+        }
         let quartzFrame = DockCoordinateSpace.appKitToQuartz(rect: appKitFrame)
         applyFrameQuartz(quartzFrame, to: target.element, pid: target.pid)
     }

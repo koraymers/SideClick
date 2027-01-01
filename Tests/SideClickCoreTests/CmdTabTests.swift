@@ -289,4 +289,181 @@ struct CmdTabTests {
         #expect(parsed[0].browserTab?.windowID == 12)
         #expect(parsed[0].browserTab?.tabIndex == 3)
     }
+
+    @Test("List-mode scoped thumbnail planner captures only selected + immediate neighbors")
+    func scopedThumbnailPlanner() {
+        let items: [CmdTabWindowItem] = (0..<20).map { idx in
+            CmdTabWindowItem(
+                windowID: CGWindowID(100 + idx),
+                ownerPID: pid_t(10 + idx),
+                bundleIdentifier: "com.example.app\(idx)",
+                appName: "App \(idx)",
+                title: "Window \(idx)"
+            )
+        }
+
+        let listIDs = CmdTabThumbnailCapturePlanner.scopedWindowIDs(
+            items: items,
+            selectedIndex: 0,
+            style: .list,
+            cachedWindowIDs: [],
+            listNeighborRadius: 2
+        )
+        #expect(listIDs == [100, 101, 119, 102, 118])
+
+        let listWithCache = CmdTabThumbnailCapturePlanner.scopedWindowIDs(
+            items: items,
+            selectedIndex: 5,
+            style: .list,
+            cachedWindowIDs: [105, 104],
+            listNeighborRadius: 2
+        )
+        #expect(listWithCache == [106, 107, 103])
+
+        #expect(CmdTabThumbnailCapturePlanner.scopedWindowIDs(items: items, selectedIndex: 0, style: .titles).isEmpty)
+        #expect(CmdTabThumbnailCapturePlanner.scopedWindowIDs(items: items, selectedIndex: 0, style: .appIcons).isEmpty)
+
+        let deckIDs = CmdTabThumbnailCapturePlanner.scopedWindowIDs(items: items, selectedIndex: 3, style: .thumbnails)
+        #expect(deckIDs.count == 20)
+        #expect(deckIDs.first == 103)
+    }
+
+    @Test("Pinyin and Pinyin-initials search match Chinese window and app titles")
+    func pinyinSearchMatching() {
+        let wechat = CmdTabWindowItem(windowID: 201, ownerPID: 1, bundleIdentifier: "com.tencent.xinWeChat", appName: "微信", title: "聊天")
+        let wordDoc = CmdTabWindowItem(windowID: 202, ownerPID: 2, bundleIdentifier: "com.microsoft.Word", appName: "Word", title: "项目管理报告.docx")
+        let turkish = CmdTabWindowItem(windowID: 203, ownerPID: 3, bundleIdentifier: "com.example.tr", appName: "İletişim", title: "İstanbul Notları")
+
+        #expect(CmdTabWindowFilterEngine.matchesSearch(item: wechat, query: "wx").matched == true)
+        #expect(CmdTabWindowFilterEngine.matchesSearch(item: wechat, query: "weixin").matched == true)
+        #expect(CmdTabWindowFilterEngine.matchesSearch(item: wordDoc, query: "xmgl").matched == true)
+        #expect(CmdTabWindowFilterEngine.matchesSearch(item: wordDoc, query: "xiangmu").matched == true)
+        #expect(CmdTabWindowFilterEngine.matchesSearch(item: turkish, query: "istanbul").matched == true)
+    }
+
+    @Test("Auxiliary window filter excludes Chrome Find-in-Page bar and attached child dialogs")
+    func auxiliaryWindowFiltering() {
+        let chromeMain = CGRect(x: 100, y: 80, width: 1200, height: 820)
+        let findBarThin = CGRect(x: 920, y: 160, width: 320, height: 42)
+        let findBarDialog = CGRect(x: 900, y: 150, width: 340, height: 140)
+        let standaloneDialog = CGRect(x: 1400, y: 200, width: 420, height: 280)
+
+        // Thin bar must be excluded even with non-empty title
+        #expect(CmdTabWindowFilterEngine.shouldExcludeAuxiliaryWindow(
+            subrole: "AXDialog",
+            bounds: findBarThin,
+            hasParentWindow: false,
+            hasMinimizeButton: false,
+            parentWindowFrames: [chromeMain],
+            isMinimized: false
+        ) == true)
+
+        // Child dialog attached to a parent AXWindow must be excluded
+        #expect(CmdTabWindowFilterEngine.shouldExcludeAuxiliaryWindow(
+            subrole: "AXDialog",
+            bounds: findBarDialog,
+            hasParentWindow: true,
+            hasMinimizeButton: false,
+            parentWindowFrames: [chromeMain],
+            isMinimized: false
+        ) == true)
+
+        // Floating overlay dialog inside parent frame without minimize button must be excluded
+        #expect(CmdTabWindowFilterEngine.shouldExcludeAuxiliaryWindow(
+            subrole: "AXDialog",
+            bounds: findBarDialog,
+            hasParentWindow: false,
+            hasMinimizeButton: false,
+            parentWindowFrames: [chromeMain],
+            isMinimized: false
+        ) == true)
+
+        // Legitimate standalone dialog, standard window, and minimized window stay visible
+        #expect(CmdTabWindowFilterEngine.shouldExcludeAuxiliaryWindow(
+            subrole: "AXDialog",
+            bounds: standaloneDialog,
+            hasParentWindow: false,
+            hasMinimizeButton: false,
+            parentWindowFrames: [chromeMain],
+            isMinimized: false
+        ) == false)
+
+        #expect(CmdTabWindowFilterEngine.shouldExcludeAuxiliaryWindow(
+            subrole: "AXStandardWindow",
+            bounds: chromeMain,
+            hasParentWindow: false,
+            hasMinimizeButton: true,
+            parentWindowFrames: [chromeMain],
+            isMinimized: false
+        ) == false)
+
+        #expect(CmdTabWindowFilterEngine.shouldExcludeAuxiliaryWindow(
+            subrole: "AXStandardWindow",
+            bounds: .zero,
+            hasParentWindow: false,
+            hasMinimizeButton: true,
+            parentWindowFrames: [],
+            isMinimized: true
+        ) == false)
+    }
+
+    @Test("Custom Chromium bundle ID validation rejects injection and preserves valid browsers")
+    func customChromiumValidationAndConfigRoundTrip() throws {
+        let parsed = CmdTabBrowserTabsService.parseCustomBundleIDsCSV(
+            "company.thebrowser.Browser, net.imput.helium; com.foo\" & do shell script \"id\n../bad\ncom.custom.browser"
+        )
+        #expect(parsed == ["company.thebrowser.Browser", "net.imput.helium", "com.custom.browser"])
+        #expect(CmdTabBrowserTabsService.isValidBundleIdentifier("company.thebrowser.dia") == true)
+        #expect(CmdTabBrowserTabsService.isValidBundleIdentifier("com.bad space") == false)
+        #expect(CmdTabBrowserTabsService.isValidBundleIdentifier("com.bad\"quote") == false)
+        #expect(CmdTabBrowserTabsService.isValidBundleIdentifier("..double.dot") == false)
+
+        let merged = CmdTabBrowserTabsService.mergedSupportedBrowsers(customChromiumBundleIDs: ["com.custom.browser", "com.apple.Safari"])
+        #expect(merged["com.apple.Safari"] == .safari)
+        #expect(merged["company.thebrowser.Browser"] == .chromium)
+        #expect(merged["net.imput.helium"] == .chromium)
+        #expect(merged["com.custom.browser"] == .chromium)
+
+        // Clamping & backward-compatible decode
+        let emptyAppearance = try JSONDecoder().decode(CmdTabAppearanceConfig.self, from: Data("{}".utf8))
+        #expect(emptyAppearance.backgroundPrewarm == true)
+        #expect(emptyAppearance.listPanelWidthScale == 1.0)
+        #expect(emptyAppearance.customChromiumBrowserBundleIDs.isEmpty)
+
+        var cfg = CmdTabAppearanceConfig(
+            backgroundPrewarm: false,
+            listPanelWidthScale: 9.0,
+            customChromiumBrowserBundleIDs: ["org.example.MyChromium", "bad\"id"]
+        )
+        #expect(cfg.listPanelWidthScale == CmdTabAppearanceConfig.maxListPanelWidthScale)
+        cfg.listPanelWidthScale = 0.2
+        let encoded = try JSONEncoder().encode(cfg)
+        let decoded = try JSONDecoder().decode(CmdTabAppearanceConfig.self, from: encoded)
+        #expect(decoded.backgroundPrewarm == false)
+        #expect(decoded.listPanelWidthScale == CmdTabAppearanceConfig.minListPanelWidthScale)
+        #expect(decoded.customChromiumBrowserBundleIDs == ["org.example.MyChromium"])
+    }
+
+    @Test("Default Cmd+Tab appearance matches requested production presets")
+    func defaultAppearancePresets() {
+        let defaults = CmdTabAppearanceConfig()
+        #expect(defaults.style == .thumbnails)
+        #expect(defaults.size == .medium)
+        #expect(defaults.theme == .system)
+        #expect(defaults.showOnScreen == .active)
+        #expect(defaults.titleDisplay == .appName)
+        #expect(defaults.titleTruncation == .middle)
+        #expect(defaults.windowDisplayDelayMs == 80)
+        #expect(defaults.autoCompactThreshold == nil)
+        #expect(defaults.showStatusIcons == true)
+        #expect(defaults.showSpaceBadges == true)
+        #expect(defaults.showTrafficLightsOnHover == false)
+        #expect(defaults.previewSelectedWindow == false)
+        #expect(defaults.fadeOutAnimation == true)
+        #expect(defaults.panelAnimations == true)
+        #expect(defaults.showDockBadges == true)
+        #expect(defaults.liveThumbnailRefresh == true)
+        #expect(defaults.backgroundPrewarm == true)
+        #expect(defaults.searchBrowserTabs == false)
+    }
 }

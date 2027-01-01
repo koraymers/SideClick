@@ -217,11 +217,90 @@ public enum CmdTabWindowFilterEngine: Sendable {
             return (true, 640 - tokens.count * 5)
         }
 
+        // Pinyin / CJK transliteration matching (e.g. "wx" / "weixin" -> "微信", "xmgl" -> "项目管理")
+        if isLatinSearchQuery(needle) {
+            let appPinyin = latinTransliteration(for: item.appName)
+            let titlePinyin = latinTransliteration(for: item.title)
+
+            if let appPinyin {
+                let compact = appPinyin.replacingOccurrences(of: " ", with: "")
+                let initials = wordInitials(appPinyin)
+                if compact.hasPrefix(needle) || appPinyin.hasPrefix(needle) {
+                    return (true, 745 - compact.count)
+                }
+                if initials.hasPrefix(needle) {
+                    return (true, 715 - initials.count)
+                }
+                if compact.contains(needle) || appPinyin.contains(needle) {
+                    return (true, 695 - compact.count)
+                }
+            }
+            if let titlePinyin {
+                let compact = titlePinyin.replacingOccurrences(of: " ", with: "")
+                let initials = wordInitials(titlePinyin)
+                if compact.hasPrefix(needle) || titlePinyin.hasPrefix(needle) {
+                    return (true, 685 - compact.count)
+                }
+                if initials.hasPrefix(needle) {
+                    return (true, 655 - initials.count)
+                }
+                if compact.contains(needle) || titlePinyin.contains(needle) {
+                    return (true, 635 - compact.count)
+                }
+            }
+            if appPinyin != nil || titlePinyin != nil {
+                let pinyinCombined = "\(appPinyin ?? appHay) \(titlePinyin ?? titleHay)"
+                let pinyinInitials = wordInitials(pinyinCombined)
+                if !pinyinInitials.isEmpty && pinyinInitials.contains(needle) {
+                    return (true, 610)
+                }
+                if tokens.count > 1 && tokens.allSatisfy({ tok in pinyinCombined.contains(tok) || pinyinCombined.replacingOccurrences(of: " ", with: "").contains(tok) }) {
+                    return (true, 625 - tokens.count * 5)
+                }
+            }
+        }
+
         // Ordered subsequence fuzzy match across combined label
         if let gapPenalty = subsequencePenalty(needle: needle, haystack: combined) {
             return (true, max(100, 500 - gapPenalty))
         }
         return (false, 0)
+    }
+
+    /// Pure filter deciding whether an Accessibility window should be excluded as an auxiliary
+    /// overlay bar or child dialog (e.g. Chrome's Find-in-Page `⌘F` bar).
+    public static func shouldExcludeAuxiliaryWindow(
+        subrole: String?,
+        bounds: CGRect,
+        hasParentWindow: Bool,
+        hasMinimizeButton: Bool,
+        parentWindowFrames: [CGRect],
+        isMinimized: Bool
+    ) -> Bool {
+        if isMinimized { return false }
+        if bounds.width < 100 || bounds.height < 80 {
+            return true
+        }
+        if subrole == "AXDialog" {
+            if hasParentWindow { return true }
+            if bounds.width < 200 || bounds.height < 120 { return true }
+            if !hasMinimizeButton {
+                let dialogArea = bounds.width * bounds.height
+                if dialogArea > 0 {
+                    for parent in parentWindowFrames {
+                        let parentArea = parent.width * parent.height
+                        guard parentArea > 0 else { continue }
+                        let inter = bounds.intersection(parent)
+                        guard !inter.isNull, !inter.isEmpty else { continue }
+                        let interArea = inter.width * inter.height
+                        if interArea >= 0.80 * dialogArea && dialogArea < 0.70 * parentArea {
+                            return true
+                        }
+                    }
+                }
+            }
+        }
+        return false
     }
 
     private static func wordInitials(_ text: String) -> String {
@@ -416,6 +495,35 @@ public enum CmdTabWindowFilterEngine: Sendable {
             .replacingOccurrences(of: "ı", with: "i")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             .lowercased()
+    }
+
+    private static func isLatinSearchQuery(_ query: String) -> Bool {
+        query.unicodeScalars.contains { $0.isASCII && CharacterSet.letters.contains($0) }
+    }
+
+    private static func containsCJK(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            let v = scalar.value
+            return (v >= 0x4E00 && v <= 0x9FFF)
+                || (v >= 0x3400 && v <= 0x4DBF)
+                || (v >= 0xF900 && v <= 0xFAFF)
+                || (v >= 0x3040 && v <= 0x30FF)
+                || (v >= 0xAC00 && v <= 0xD7AF)
+        }
+    }
+
+    private static func latinTransliteration(for text: String) -> String? {
+        guard containsCJK(text) else { return nil }
+        let mutable = NSMutableString(string: text)
+        guard CFStringTransform(mutable, nil, kCFStringTransformToLatin, false) else {
+            return nil
+        }
+        CFStringTransform(mutable, nil, kCFStringTransformStripDiacritics, false)
+        let collapsed = (mutable as String)
+            .lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .joined(separator: " ")
+        return collapsed.isEmpty ? nil : collapsed
     }
 
     private static func subsequencePenalty(needle: String, haystack: String) -> Int? {
@@ -645,6 +753,51 @@ public enum CmdTabThumbnailCapturePlanner: Sendable {
             appendIfEligible(item)
         }
         return prioritized
+    }
+
+    /// Scopes thumbnail captures by layout:
+    /// - `.list`: selected window plus `listNeighborRadius` immediate neighbors (wrapped modulo count).
+    /// - `.titles` / `.appIcons`: none (no thumbnails displayed).
+    /// - `.thumbnails` / `.stage`: full prioritized capture list.
+    public static func scopedWindowIDs(
+        items: [CmdTabWindowItem],
+        selectedIndex: Int,
+        style: CmdTabAppearanceStyle,
+        cachedWindowIDs: Set<CGWindowID> = [],
+        listNeighborRadius: Int = 2
+    ) -> [CGWindowID] {
+        guard !items.isEmpty else { return [] }
+        switch style {
+        case .titles, .appIcons:
+            return []
+        case .thumbnails, .stage:
+            return prioritizedWindowIDs(items: items, selectedIndex: selectedIndex, cachedWindowIDs: cachedWindowIDs)
+        case .list:
+            let count = items.count
+            let base = ((selectedIndex % count) + count) % count
+            var indices: [Int] = [base]
+            let radius = max(0, listNeighborRadius)
+            if radius > 0 {
+                for step in 1...radius {
+                    indices.append((base + step) % count)
+                    indices.append(((base - step) % count + count) % count)
+                }
+            }
+            var seen = Set<CGWindowID>()
+            var result: [CGWindowID] = []
+            for idx in indices {
+                let item = items[idx]
+                guard !item.isWindowlessApp,
+                      !item.isBrowserTab,
+                      item.windowID != 0,
+                      !cachedWindowIDs.contains(item.windowID),
+                      seen.insert(item.windowID).inserted else {
+                    continue
+                }
+                result.append(item.windowID)
+            }
+            return result
+        }
     }
 }
 

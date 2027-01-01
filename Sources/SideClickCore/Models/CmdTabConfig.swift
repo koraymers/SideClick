@@ -215,6 +215,8 @@ public struct CmdTabShortcutSlot: Codable, Equatable, Identifiable, Sendable {
 public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
     public static let minAutoCompactThreshold = 3
     public static let maxAutoCompactThreshold = 12
+    public static let minListPanelWidthScale: Double = 0.75
+    public static let maxListPanelWidthScale: Double = 1.60
 
     public var style: CmdTabAppearanceStyle
     public var size: CmdTabAppearanceSize
@@ -231,26 +233,32 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
     public var showDockBadges: Bool
     public var liveThumbnailRefresh: Bool
     public var searchBrowserTabs: Bool
+    public var backgroundPrewarm: Bool
+    public var listPanelWidthScale: Double
+    public var customChromiumBrowserBundleIDs: [String]
     public var windowDisplayDelayMs: Int
     public var autoCompactThreshold: Int?
 
     public init(
         style: CmdTabAppearanceStyle = .thumbnails,
-        size: CmdTabAppearanceSize = .auto,
+        size: CmdTabAppearanceSize = .medium,
         theme: CmdTabThemeMode = .system,
         showOnScreen: CmdTabShowOnScreen = .active,
-        titleDisplay: CmdTabTitleDisplay = .windowTitle,
-        titleTruncation: CmdTabTitleTruncation = .end,
+        titleDisplay: CmdTabTitleDisplay = .appName,
+        titleTruncation: CmdTabTitleTruncation = .middle,
         showStatusIcons: Bool = true,
         showSpaceBadges: Bool = true,
-        showTrafficLightsOnHover: Bool = true,
+        showTrafficLightsOnHover: Bool = false,
         previewSelectedWindow: Bool = false,
         fadeOutAnimation: Bool = true,
         panelAnimations: Bool = true,
         showDockBadges: Bool = true,
         liveThumbnailRefresh: Bool = true,
         searchBrowserTabs: Bool = false,
-        windowDisplayDelayMs: Int = 100,
+        backgroundPrewarm: Bool = true,
+        listPanelWidthScale: Double = 1.0,
+        customChromiumBrowserBundleIDs: [String] = [],
+        windowDisplayDelayMs: Int = 80,
         autoCompactThreshold: Int? = nil
     ) {
         self.style = style
@@ -268,6 +276,9 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         self.showDockBadges = showDockBadges
         self.liveThumbnailRefresh = liveThumbnailRefresh
         self.searchBrowserTabs = searchBrowserTabs
+        self.backgroundPrewarm = backgroundPrewarm
+        self.listPanelWidthScale = min(max(listPanelWidthScale, Self.minListPanelWidthScale), Self.maxListPanelWidthScale)
+        self.customChromiumBrowserBundleIDs = CmdTabBrowserTabsService.sanitizeCustomBundleIDs(customChromiumBrowserBundleIDs)
         self.windowDisplayDelayMs = windowDisplayDelayMs
         self.autoCompactThreshold = autoCompactThreshold
     }
@@ -277,27 +288,33 @@ public struct CmdTabAppearanceConfig: Codable, Equatable, Sendable {
         case showStatusIcons, showSpaceBadges, showTrafficLightsOnHover
         case previewSelectedWindow, fadeOutAnimation
         case panelAnimations, showDockBadges, liveThumbnailRefresh, searchBrowserTabs
+        case backgroundPrewarm, listPanelWidthScale, customChromiumBrowserBundleIDs
         case windowDisplayDelayMs, autoCompactThreshold
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.style = try c.decodeIfPresent(CmdTabAppearanceStyle.self, forKey: .style) ?? .thumbnails
-        self.size = try c.decodeIfPresent(CmdTabAppearanceSize.self, forKey: .size) ?? .auto
+        self.size = try c.decodeIfPresent(CmdTabAppearanceSize.self, forKey: .size) ?? .medium
         self.theme = try c.decodeIfPresent(CmdTabThemeMode.self, forKey: .theme) ?? .system
         self.showOnScreen = try c.decodeIfPresent(CmdTabShowOnScreen.self, forKey: .showOnScreen) ?? .active
-        self.titleDisplay = try c.decodeIfPresent(CmdTabTitleDisplay.self, forKey: .titleDisplay) ?? .windowTitle
-        self.titleTruncation = try c.decodeIfPresent(CmdTabTitleTruncation.self, forKey: .titleTruncation) ?? .end
+        self.titleDisplay = try c.decodeIfPresent(CmdTabTitleDisplay.self, forKey: .titleDisplay) ?? .appName
+        self.titleTruncation = try c.decodeIfPresent(CmdTabTitleTruncation.self, forKey: .titleTruncation) ?? .middle
         self.showStatusIcons = try c.decodeIfPresent(Bool.self, forKey: .showStatusIcons) ?? true
         self.showSpaceBadges = try c.decodeIfPresent(Bool.self, forKey: .showSpaceBadges) ?? true
-        self.showTrafficLightsOnHover = try c.decodeIfPresent(Bool.self, forKey: .showTrafficLightsOnHover) ?? true
+        self.showTrafficLightsOnHover = try c.decodeIfPresent(Bool.self, forKey: .showTrafficLightsOnHover) ?? false
         self.previewSelectedWindow = try c.decodeIfPresent(Bool.self, forKey: .previewSelectedWindow) ?? false
         self.fadeOutAnimation = try c.decodeIfPresent(Bool.self, forKey: .fadeOutAnimation) ?? true
         self.panelAnimations = try c.decodeIfPresent(Bool.self, forKey: .panelAnimations) ?? true
         self.showDockBadges = try c.decodeIfPresent(Bool.self, forKey: .showDockBadges) ?? true
         self.liveThumbnailRefresh = try c.decodeIfPresent(Bool.self, forKey: .liveThumbnailRefresh) ?? true
         self.searchBrowserTabs = try c.decodeIfPresent(Bool.self, forKey: .searchBrowserTabs) ?? false
-        self.windowDisplayDelayMs = try c.decodeIfPresent(Int.self, forKey: .windowDisplayDelayMs) ?? 100
+        self.backgroundPrewarm = try c.decodeIfPresent(Bool.self, forKey: .backgroundPrewarm) ?? true
+        let rawScale = try c.decodeIfPresent(Double.self, forKey: .listPanelWidthScale) ?? 1.0
+        self.listPanelWidthScale = min(max(rawScale, Self.minListPanelWidthScale), Self.maxListPanelWidthScale)
+        let rawCustomIDs = try c.decodeIfPresent([String].self, forKey: .customChromiumBrowserBundleIDs) ?? []
+        self.customChromiumBrowserBundleIDs = CmdTabBrowserTabsService.sanitizeCustomBundleIDs(rawCustomIDs)
+        self.windowDisplayDelayMs = try c.decodeIfPresent(Int.self, forKey: .windowDisplayDelayMs) ?? 80
         self.autoCompactThreshold = try c.decodeIfPresent(Int.self, forKey: .autoCompactThreshold)
     }
 }
