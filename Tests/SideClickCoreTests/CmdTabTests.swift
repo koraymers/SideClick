@@ -182,4 +182,33 @@ struct CmdTabTests {
             #expect(!SystemAction.openCmdTab.localizedTitle(language: lang).isEmpty)
         }
     }
+
+    @Test("CmdTabThumbnailCapturePlanner prioritizes selected and visible windows and skips ineligible IDs")
+    func thumbnailCapturePlannerOrdering() {
+        let items: [CmdTabWindowItem] = [
+            CmdTabWindowItem(windowID: 10, ownerPID: 1, bundleIdentifier: "com.app.min", appName: "Min", title: "Minimized", isMinimized: true),
+            CmdTabWindowItem(windowID: 20, ownerPID: 2, bundleIdentifier: "com.app.vis1", appName: "Vis1", title: "Visible 1"),
+            CmdTabWindowItem(windowID: 0, ownerPID: 3, bundleIdentifier: "com.app.zero", appName: "Zero", title: "ZeroID"),
+            CmdTabWindowItem(windowID: 30, ownerPID: 4, bundleIdentifier: "com.app.hid", appName: "Hid", title: "Hidden", isHidden: true),
+            CmdTabWindowItem(windowID: 40, ownerPID: 5, bundleIdentifier: "com.app.winless", appName: "Winless", title: "Winless", isWindowlessApp: true),
+            CmdTabWindowItem(windowID: 50, ownerPID: 6, bundleIdentifier: "com.app.vis2", appName: "Vis2", title: "Selected Visible"),
+            CmdTabWindowItem(windowID: 20, ownerPID: 2, bundleIdentifier: "com.app.vis1", appName: "Vis1", title: "Duplicate"),
+            CmdTabWindowItem(windowID: 60, ownerPID: 7, bundleIdentifier: "com.app.cached", appName: "Cached", title: "Already Cached")
+        ]
+
+        let ordered = CmdTabThumbnailCapturePlanner.prioritizedWindowIDs(
+            items: items,
+            selectedIndex: 5,
+            cachedWindowIDs: [60]
+        )
+        #expect(ordered == [50, 20, 10, 30])
+
+        // Out-of-bounds selectedIndex falls back to visible-then-minimized/hidden
+        let noSelection = CmdTabThumbnailCapturePlanner.prioritizedWindowIDs(
+            items: items,
+            selectedIndex: 99,
+            cachedWindowIDs: []
+        )
+        #expect(noSelection == [20, 50, 60, 10, 30])
+    }
 }
