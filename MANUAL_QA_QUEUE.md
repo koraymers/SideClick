@@ -36,3 +36,8 @@ Physical-device, sleep/wake, ProMotion 120 Hz, and multi-monitor verification ch
 17. [ ] Devices tab (with a Logitech mouse connected): confirm non-intrusive opt-in banner appears while module is OFF; test enabling Thumb Wheel, Gesture Button, Restore After Sleep, and Bluetooth Multi-Device Compatibility.
 18. [ ] Settings → Backup: test Full Backup and Selective Export (`.sideclick.json`); import a backup containing `Type Text` or `Lock Screen` and verify the warning confirmation dialog lists the sensitive actions before applying, and confirm exported JSON contains zero clipboard/downloads entries.
 19. [ ] Launch `open dist/SideClick.app`, verify menu bar icon, Light/Dark/High Contrast/Reduce Motion, and language switching across all 8 languages (`en`, `tr`, `es`, `zh-Hans`, `de`, `fr`, `it`, `ru`).
+
+## Release packaging — Sparkle pipeline
+20. [ ] On a Mac, install `dist/SideClick.app` from the DMG by dragging to Applications, then confirm Accessibility and Input Monitoring still match the pre-update grants after a later Sparkle update.
+21. [ ] Confirm Gatekeeper first-launch behavior for the ad-hoc DMG, then confirm a Sparkle zip update relaunches without a second quarantine prompt.
+22. [ ] Confirm the packaged app loads with Hardened Runtime and embedded Sparkle helpers (`Autoupdate`, `Updater.app`) after inside-out signing.

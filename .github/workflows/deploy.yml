@@ -22,13 +22,12 @@ jobs:
           persist-credentials: false
 
       - name: Build SideClick.app and DMG artifact
-        env:
-          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
           chmod +x Scripts/*.sh
-          VERSION="${VERSION}" BUILD_NUMBER="${BUILD_NUMBER}" ./Scripts/build_app.sh
+          BUILD_NUMBER="$(./Scripts/resolve_build_number.sh)"
+          VERSION="${VERSION}" BUILD_NUMBER="${BUILD_NUMBER}" SIDECLICK_SPARKLE=0 ./Scripts/build_app.sh
           VERSION="${VERSION}" BUILD_NUMBER="${BUILD_NUMBER}" ./Scripts/create_dmg.sh
 
       - name: Upload DMG artifact

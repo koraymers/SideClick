@@ -10,9 +10,14 @@ DerivedData/
 
 # Build & Release Artifacts
 dist/
+.sparkle/
+Dependencies/Sparkle/artifacts/
 *.app/
 *.dmg
 *.dmg.sha256
+*.zip
+*.zip.sha256
+appcast.xml
 *.icns
 *.iconset/
 

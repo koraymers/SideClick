@@ -13,7 +13,10 @@ if [[ -f "${PLIST_PATH}" ]]; then
     PLIST_BUILD="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${PLIST_PATH}" 2>/dev/null || true)"
 fi
 VERSION="${VERSION:-${PLIST_VERSION:-2.3.0}}"
-BUILD_NUMBER="${BUILD_NUMBER:-${PLIST_BUILD:-34}}"
+BUILD_NUMBER="${BUILD_NUMBER:-${PLIST_BUILD:-}}"
+if [[ -z "${BUILD_NUMBER}" ]]; then
+    BUILD_NUMBER="$("${ROOT_DIR}/Scripts/resolve_build_number.sh")"
+fi
 DMG_NAME="${APP_NAME}-${VERSION}.dmg"
 DMG_PATH="${DIST_DIR}/${DMG_NAME}"
 SHA_PATH="${DMG_PATH}.sha256"
@@ -22,9 +25,10 @@ VOL_NAME="${APP_NAME} ${VERSION} (${BUILD_NUMBER})"
 
 STAGING_DIR="${DIST_DIR}/dmg-staging"
 RW_DMG="${DIST_DIR}/${APP_NAME}-temp-rw.dmg"
-BG_1X="${DIST_DIR}/.dmg-background-1x.png"
-BG_2X="${DIST_DIR}/.dmg-background-2x.png"
-BG_TIFF="${DIST_DIR}/.dmg-background.tiff"
+BG_TMP_DIR="${DIST_DIR}/dmg-bg-tmp"
+BG_1X="${BG_TMP_DIR}/background-1x.png"
+BG_2X="${BG_TMP_DIR}/background-2x.png"
+BG_TIFF="${BG_TMP_DIR}/background.tiff"
 MOUNT_DIR=""
 DEVICE=""
 
@@ -32,7 +36,7 @@ cleanup() {
     if [[ -n "${MOUNT_DIR}" ]] && mount | grep -Fq "on ${MOUNT_DIR} "; then
         hdiutil detach "${DEVICE:-${MOUNT_DIR}}" -quiet || hdiutil detach "${MOUNT_DIR}" -force || true
     fi
-    rm -rf "${STAGING_DIR}" "${RW_DMG}" "${BG_1X}" "${BG_2X}" "${BG_TIFF}"
+    rm -rf "${STAGING_DIR}" "${RW_DMG}" "${BG_TMP_DIR}"
 }
 trap cleanup EXIT
 
@@ -46,7 +50,8 @@ if [[ ! -f "${BG_IMAGE}" ]]; then
     exit 1
 fi
 
-rm -f "${DMG_PATH}" "${SHA_PATH}" "${BG_1X}" "${BG_2X}" "${BG_TIFF}"
+rm -rf "${DMG_PATH}" "${SHA_PATH}" "${BG_TMP_DIR}"
+mkdir -p "${BG_TMP_DIR}"
 
 # Cok cozunurluklu HiDPI TIFF (660x412 @1x + 1320x824 @2x) olustur;
 # boylece Finder arka plani hem Retina hem standart ekranlarda tam pencereye oturtur.
@@ -61,7 +66,7 @@ if command -v create-dmg >/dev/null 2>&1; then
     echo "==> create-dmg ile surukle-birak DMG kurulum paketi olusturuluyor..."
     rm -rf "${STAGING_DIR}"
     mkdir -p "${STAGING_DIR}"
-    cp -R "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
+    ditto "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
     create-dmg \
         --volname "${VOL_NAME}" \
         --volicon "${APP_BUNDLE}/Contents/Resources/AppIcon.icns" \
@@ -81,7 +86,7 @@ else
     rm -rf "${STAGING_DIR}" "${RW_DMG}"
     mkdir -p "${STAGING_DIR}/.background"
 
-    cp -R "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
+    ditto "${APP_BUNDLE}" "${STAGING_DIR}/${APP_NAME}.app"
     ln -s /Applications "${STAGING_DIR}/Applications"
     cp "${BG_TIFF}" "${STAGING_DIR}/.background/background.tiff"
 
