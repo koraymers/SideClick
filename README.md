@@ -10,8 +10,6 @@
 
 **All-in-One, Privacy-First Native macOS Productivity & Desktop Enhancement Suite**
 
-> **If SideClick helps replace multiple separate utilities on your Mac, please consider giving it a ⭐ Star on GitHub!** It keeps the project discoverable and motivates ongoing development.
-
 [![macOS](https://img.shields.io/badge/macOS-13.0%2B-000000?logo=apple&logoColor=white)](https://github.com/koraymers/SideClick/releases/latest)
 [![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-6D4AFF?logo=apple&logoColor=white)](https://github.com/koraymers/SideClick/releases/latest)
 [![Swift](https://img.shields.io/badge/Swift-6-FA7343?logo=swift&logoColor=white)](https://swift.org)
@@ -19,10 +17,20 @@
 [![Languages](https://img.shields.io/badge/Languages-8%20(EN%20%7C%20TR%20%7C%20ES%20%7C%20%E7%AE%80%E4%B8%AD%20%7C%20DE%20%7C%20FR%20%7C%20IT%20%7C%20RU)-3B82F6)](#languages)
 [![Privacy](https://img.shields.io/badge/100%25%20Local-Zero%20Background%20AI-8B6EFF)](#privacy-first--least-privilege-architecture)
 
+</div>
+
+> [!TIP]
+> ### ⭐ Support SideClick with a GitHub Star
+> **If SideClick helps replace multiple separate utilities on your Mac, please consider giving it a ⭐ [Star on GitHub](https://github.com/koraymers/SideClick)!**
+> It keeps the project discoverable and motivates ongoing development.
+
+<div align="center">
+
 SideClick started as a mouse remapper and grew into **one calm, native Swift 6 desktop suite** that brings together **11 everyday macOS productivity tools** — Window Manager, multi-window Cmd+Tab Switcher, Dock Previews & Widgets, Mouse Button Remapping, 120 Hz Smooth Scrolling, Radial App Wheel, Gestures & Macros, Focus & Indicator Shield, Contextual Text Bar, System Tools, and Unified Settings.
 
 **100% Local Processing • Zero Background AI • Zero Telemetry • Least-Privilege Permissions**
 
+[![Star on GitHub](https://img.shields.io/github/stars/koraymers/SideClick?style=for-the-badge&logo=github&label=Star%20on%20GitHub&color=6D4AFF)](https://github.com/koraymers/SideClick)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/koraymers)
 
 <sub>SideClick is <b>100% free, open-source, and non-profit</b>. Every coffee simply helps cover the AI and development tooling costs used to keep building, testing, and maintaining this project.</sub>
